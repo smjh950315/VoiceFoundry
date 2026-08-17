@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -8,6 +8,19 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <NativeFfmpegConfiguration Condition="'$(NativeFfmpegConfiguration)' == ''">$(Configuration)</NativeFfmpegConfiguration>
+    <NativeFfmpegOutputDirectory>$(MSBuildProjectDirectory)\..\x64\$(NativeFfmpegConfiguration)</NativeFfmpegOutputDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(NativeFfmpegOutputDirectory)\*.dll"
+          Condition="Exists('$(NativeFfmpegOutputDirectory)')"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
