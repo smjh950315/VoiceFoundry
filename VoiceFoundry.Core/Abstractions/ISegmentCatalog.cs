@@ -1,6 +1,6 @@
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Data.Abstractions;
+namespace VoiceFoundry.Core.Abstractions;
 
 /// <summary>Stores and retrieves extracted voice segments and their review state.</summary>
 public interface ISegmentCatalog
