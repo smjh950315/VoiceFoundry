@@ -33,21 +33,40 @@ VoiceFoundry.Core/
   Pipeline/        Dependency-free sequential coordinator
 
 VoiceFoundry.Data/
-  Concrete source, segment, and dataset storage implementations (planned)
+  Sqlite/          SQLite-backed source, segment, and dataset catalogs
+
+VoiceFoundry.Workers/
+  Stage adapter project boundary (implementations planned)
+
+FFMpegAdaptor.Native/
+  Native FFmpeg boundary (implementation planned)
+
+VoiceFoundry.App/
+  Application composition root and data smoke host
 ```
 
-`VoiceFoundry.Data` references Core. Core does not reference Data, so storage can later be implemented with files, SQLite, or another backend without changing the pipeline contracts.
+`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. The only direct third-party package reference in the solution is `Microsoft.Data.Sqlite`, and it is declared only by `VoiceFoundry.Data`.
 
 ## Build
 
-Use the solution build with serialized project execution in this Windows checkout:
+Use the solution build with serialized project execution and an absolute project-local NuGet home:
 
 ```powershell
-$env:DOTNET_CLI_HOME = '.dotnet'
-dotnet build VoiceFoundry.sln --nologo -m:1
+$taskDotnetHome = (Resolve-Path .dotnet).Path
+$env:DOTNET_CLI_HOME = $taskDotnetHome
+dotnet restore VoiceFoundry.sln --force --no-cache -m:1
+dotnet build VoiceFoundry.sln --nologo -m:1 --no-restore
 ```
 
-The solution targets .NET 8 and currently builds the Core library and the Data infrastructure shell.
+The solution targets .NET 8 and builds the Core, Data, Workers, native-boundary, and App projects.
+
+To verify the SQLite data-management path:
+
+```powershell
+$taskDotnetHome = (Resolve-Path .dotnet).Path
+$env:DOTNET_CLI_HOME = $taskDotnetHome
+dotnet run --project VoiceFoundry.App --no-restore -- --data-smoke .dotnet\smoke\catalog.sqlite
+```
 
 ## Documentation
 

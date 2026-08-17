@@ -10,16 +10,19 @@ The architecture is intentionally dependency-light. A worker may be implemented 
 
 ```mermaid
 flowchart LR
-    Host[Application host or CLI] --> Core[VoiceFoundry.Core]
+    Host[VoiceFoundry.App] --> Core[VoiceFoundry.Core]
     Host --> Data[VoiceFoundry.Data]
+    Host --> Workers[VoiceFoundry.Workers]
     Data --> Core
-    Adapters[Worker adapter projects] --> Core
+    Workers --> Core
+    Workers --> Ffmpeg[FFMpegAdaptor.Native]
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
-- `VoiceFoundry.Data` implements the Core catalog contracts and may later add file, SQLite, or server-backed storage.
-- Worker adapter projects implement `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
-- The application host is the composition root. It creates workers, catalogs, and `VoiceFoundryPipeline`.
+- `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
+- `VoiceFoundry.Workers` is the stage-adapter project boundary for `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
+- `FFMpegAdaptor.Native` is the low-level native FFmpeg boundary and currently has no third-party package reference.
+- `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
 ## Core ownership
@@ -80,7 +83,7 @@ The Core catalog ports are intentionally small:
 - `ISegmentCatalog` stores extracted segments and their review/authorization state.
 - `IDatasetCatalog` records exported manifest metadata.
 
-The current `VoiceFoundry.Data` project is an implementation shell. A future implementation should persist these records and keep database-specific types behind the interfaces. It should not move persistence concerns into Core.
+The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
 
 ## External worker boundary
 
@@ -88,7 +91,7 @@ The stage interfaces allow adapters to wrap external processes or managed librar
 
 ## Composition example
 
-The future application host will compose the pipeline approximately as follows:
+The application host will compose the pipeline approximately as follows:
 
 ```csharp
 var pipeline = new VoiceFoundryPipeline(
@@ -107,10 +110,13 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
+The current host exposes `--data-smoke <database-path>` to verify source, segment, and dataset catalog persistence without requiring worker adapters.
+
 ## Design constraints
 
 1. Keep Core independent of infrastructure and vendor packages.
 2. Keep one public interface per source file.
 3. Preserve explicit stage status and diagnostics in run results.
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
-5. Mark a capability as implemented only after its adapter or persistence path is present and validated.
+5. Keep third-party package references in the project that owns the boundary; currently only Data may reference external packages.
+6. Mark a capability as implemented only after its adapter or persistence path is present and validated.

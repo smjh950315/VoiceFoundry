@@ -18,7 +18,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source catalog boundary | Contract only | `ISourceCatalog` in Core |
 | Segment catalog boundary | Contract only | `ISegmentCatalog` in Core |
 | Dataset catalog boundary | Contract only | `IDatasetCatalog` in Core |
-| Data persistence | Planned | `VoiceFoundry.Data` is currently an infrastructure shell |
+| Data persistence | Implemented | SQLite-backed source, segment, and dataset catalogs in `VoiceFoundry.Data/Sqlite` |
 | Audio extraction adapter | Contract only | `IAudioExtractor`; no concrete adapter yet |
 | Vocal separation adapter | Contract only | `IVocalSeparator`; no concrete adapter yet |
 | VAD adapter | Contract only | `IVadWorker`; no concrete adapter yet |
@@ -28,10 +28,11 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Quality worker | Contract only | `IQualityWorker`; no concrete adapter yet |
 | Manual review worker | Contract only | `IReviewWorker`; no concrete adapter yet |
 | Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
-| CLI, service, or GUI host | Planned | No application project exists yet |
-| Source-management workflow | Planned | Requires a host plus `ISourceCatalog` implementation |
-| Segment review workflow | Planned | Requires a host plus `ISegmentCatalog` implementation |
-| Dataset-management workflow | Planned | Requires persistence, export, and authorization integration |
+| Application host | Scaffold implemented | `VoiceFoundry.App` provides composition boundary and `--data-smoke` |
+| Source-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
+| Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
+| Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
+| Solution project structure | Implemented | Core, Data, Workers, FFMpegAdaptor.Native, and App projects are grouped in solution folders |
 
 ## Pipeline-stage indicator
 
@@ -50,23 +51,24 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 
 ## What is genuinely runnable today
 
-The current repository can build the Core and Data projects and can execute the coordinator when callers provide concrete worker implementations. It cannot yet process media end-to-end by itself because no worker adapters, catalog persistence, or application host are included.
+The current repository can build the full solution, persist source/segment/dataset records through SQLite, and execute the coordinator when callers provide concrete worker implementations. It cannot yet process media end-to-end by itself because worker adapters and the full application run flow are not included.
 
 ## Next implementation order
 
-1. Add a concrete `VoiceFoundry.Data` persistence implementation, starting with source and segment catalog operations.
-2. Add a composition-root application project with configuration and cancellation handling.
-3. Add one external-worker adapter and validate the complete JSON/model boundary.
-4. Add review and authorization persistence before enabling dataset export in a host.
-5. Add the remaining worker adapters and end-to-end fixtures.
+1. Add configuration and cancellation handling around the existing application composition boundary.
+2. Add one external-worker adapter and validate the complete JSON/model boundary.
+3. Add review and authorization persistence before enabling dataset export in a host.
+4. Add the remaining worker adapters and end-to-end fixtures.
 
 ## Validation baseline
 
 The current solution validation command is:
 
 ```powershell
-$env:DOTNET_CLI_HOME = '.dotnet'
-dotnet build VoiceFoundry.sln --nologo -m:1
+$taskDotnetHome = (Resolve-Path .dotnet).Path
+$env:DOTNET_CLI_HOME = $taskDotnetHome
+dotnet restore VoiceFoundry.sln --force --no-cache -m:1
+dotnet build VoiceFoundry.sln --nologo -m:1 --no-restore
 ```
 
 Documentation must continue to distinguish a successful library build from a linked, configured, end-to-end processing run.
