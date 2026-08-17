@@ -22,6 +22,10 @@ namespace cyh::media {
 		void UnloadMedia() override;
 		bool IsLoaded() const;
 		bool GetFrameFormat(int &width, int &height, PixelFormat &format) const override;
+		// Selects the converted format returned by GetAudioSegmentData.
+		// The setting may be changed before or after LoadMedia and applies to
+		// subsequent audio extraction calls.
+		bool SetAudioFormat(int sampleRate, int channels, SampleFormat format);
 		bool GetAudioFormat(int &sampleRate, int &channels, SampleFormat &format) const override;
         // Returns false if frame count is not available
 		bool GetTotalFrameCount(size_t &frameCount) const override;

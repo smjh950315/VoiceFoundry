@@ -1,5 +1,34 @@
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
+using VoiceFoundry.Workers.FFmpeg;
+
+if (args.Length == 3 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
+{
+    var sourcePath = Path.GetFullPath(args[1]);
+    var source = new SourceMedia
+    {
+        Id = $"source-{Guid.NewGuid():N}",
+        Path = sourcePath,
+        FileName = Path.GetFileName(sourcePath),
+    };
+
+    var extractor = new FFmpegAudioExtractor();
+    var result = await extractor.RunAsync(new ExtractAudioArguments
+    {
+        RunId = Guid.NewGuid().ToString("N"),
+        Source = source,
+        OutputDirectory = args[2],
+    });
+
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    Console.WriteLine($"Audio extraction passed: {result.Output.Path}");
+    return 0;
+}
 
 if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
 {

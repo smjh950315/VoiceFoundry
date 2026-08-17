@@ -76,6 +76,12 @@ FFMPEGWRAPPER_API media_result FFMPEGWRAPPER_CALL media_load(
     media_handle* handle,
     const char* utf8_file_path);
 
+FFMPEGWRAPPER_API media_result FFMPEGWRAPPER_CALL media_set_audio_format(
+    media_handle* handle,
+    int32_t sample_rate,
+    int32_t channels,
+    media_sample_format format);
+
 FFMPEGWRAPPER_API void FFMPEGWRAPPER_CALL media_unload(media_handle* handle);
 FFMPEGWRAPPER_API uint8_t FFMPEGWRAPPER_CALL media_is_loaded(const media_handle* handle);
 

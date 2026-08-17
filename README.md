@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-This repository is currently the foundation of the merge. The Core contracts and coordinator are implemented, while concrete media/ML workers, persistence, and application hosts are still separate implementation work.
+This repository is currently the foundation of the merge. The Core contracts and coordinator are implemented, along with the native FFmpeg audio-extraction worker; the remaining ML workers and full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -38,14 +38,22 @@ VoiceFoundry.Data/
 VoiceFoundry.Workers/
   Stage adapter project boundary (implementations planned)
 
-FFMpegAdaptor.Native/
-  Native FFmpeg boundary (implementation planned)
+FFmpegWrapper.Native/
+  Native FFmpeg C ABI boundary
 
 VoiceFoundry.App/
   Application composition root and data smoke host
 ```
 
 `VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. The only direct third-party package reference in the solution is `Microsoft.Data.Sqlite`, and it is declared only by `VoiceFoundry.Data`.
+
+The native extraction smoke command is:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --extract-audio <source-media> <output-directory>
+```
+
+The native DLL and FFmpeg runtime DLLs must be built for x64 before running the command. The requested sample rate, channels, and PCM codec are passed to the native wrapper through `SetAudioFormat`.
 
 ## Build
 

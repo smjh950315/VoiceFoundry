@@ -19,7 +19,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Segment catalog boundary | Contract only | `ISegmentCatalog` in Core |
 | Dataset catalog boundary | Contract only | `IDatasetCatalog` in Core |
 | Data persistence | Implemented | SQLite-backed source, segment, and dataset catalogs in `VoiceFoundry.Data/Sqlite` |
-| Audio extraction adapter | Contract only | `IAudioExtractor`; no concrete adapter yet |
+| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses the native C ABI and writes decoded WAV output; runtime requires the native DLL and FFmpeg dependencies |
 | Vocal separation adapter | Contract only | `IVocalSeparator`; no concrete adapter yet |
 | VAD adapter | Contract only | `IVadWorker`; no concrete adapter yet |
 | Diarization adapter | Contract only | `IDiarizationWorker`; no concrete adapter yet |
@@ -32,13 +32,13 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, Workers, FFMpegAdaptor.Native, and App projects are grouped in solution folders |
+| Solution project structure | Implemented | Core, Data, Workers, FFmpegWrapper.Native, and App projects are grouped in solution folders |
 
 ## Pipeline-stage indicator
 
 | SoundExtractPipeline stage | .NET merge representation | Current state |
 | --- | --- | --- |
-| Media/audio extraction | `IAudioExtractor` and `ExtractAudioArguments` | Contract only |
+| Media/audio extraction | `IAudioExtractor` and `ExtractAudioArguments` | Native FFmpeg adapter configures sample rate, channels, and sample format through `SetAudioFormat` |
 | Source separation | `IVocalSeparator` and `SeparateAudioArguments` | Contract only |
 | Voice activity detection | `IVadWorker` and `VadArguments` | Contract only |
 | Diarization | `IDiarizationWorker` and `DiarizationArguments` | Contract only |
@@ -51,12 +51,12 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 
 ## What is genuinely runnable today
 
-The current repository can build the full solution, persist source/segment/dataset records through SQLite, and execute the coordinator when callers provide concrete worker implementations. It cannot yet process media end-to-end by itself because worker adapters and the full application run flow are not included.
+The current repository can build the managed solution, persist source/segment/dataset records through SQLite, and run the native audio extraction command when the native DLL and its FFmpeg dependencies are beside the application. The remaining pipeline stages and full application run flow are not included.
 
 ## Next implementation order
 
 1. Add configuration and cancellation handling around the existing application composition boundary.
-2. Add one external-worker adapter and validate the complete JSON/model boundary.
+2. Add the remaining external-worker adapters and validate their model boundaries.
 3. Add review and authorization persistence before enabling dataset export in a host.
 4. Add the remaining worker adapters and end-to-end fixtures.
 

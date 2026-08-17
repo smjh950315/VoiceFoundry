@@ -238,6 +238,41 @@ media_result FFMPEGWRAPPER_CALL media_load(
     }
 }
 
+media_result FFMPEGWRAPPER_CALL media_set_audio_format(
+    media_handle* handle,
+    int32_t sample_rate,
+    int32_t channels,
+    media_sample_format format)
+{
+    if (!handle || sample_rate <= 0 || channels <= 0 ||
+        format < MEDIA_SAMPLE_S16 || format > MEDIA_SAMPLE_F32) {
+        return MEDIA_INVALID_ARGUMENT;
+    }
+
+    try {
+        std::lock_guard lock(handle->mutex);
+        if (!handle->wrapper) {
+            return MEDIA_INVALID_ARGUMENT;
+        }
+
+        if (!handle->wrapper->SetAudioFormat(
+                sample_rate,
+                channels,
+                static_cast<cyh::media::SampleFormat>(format))) {
+            set_error_locked(handle, "FFmpeg rejected the requested audio format.");
+            return MEDIA_FAILED;
+        }
+
+        handle->last_error.clear();
+        return MEDIA_OK;
+    }
+    catch (...) {
+        std::lock_guard lock(handle->mutex);
+        set_exception_locked(handle);
+        return MEDIA_FAILED;
+    }
+}
+
 void FFMPEGWRAPPER_CALL media_unload(media_handle* handle)
 {
     if (!handle) {

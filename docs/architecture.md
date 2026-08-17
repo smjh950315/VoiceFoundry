@@ -15,13 +15,13 @@ flowchart LR
     Host --> Workers[VoiceFoundry.Workers]
     Data --> Core
     Workers --> Core
-    Workers --> Ffmpeg[FFMpegAdaptor.Native]
+    Workers --> Ffmpeg[FFmpegWrapper.Native]
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
 - `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
 - `VoiceFoundry.Workers` is the stage-adapter project boundary for `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
-- `FFMpegAdaptor.Native` is the low-level native FFmpeg boundary and currently has no third-party package reference.
+- `FFmpegWrapper.Native` is the low-level native FFmpeg boundary. `VoiceFoundry.Workers` owns the C# P/Invoke and SafeHandle adapter over its C ABI.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
