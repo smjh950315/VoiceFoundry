@@ -8,9 +8,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Data", "VoiceFoundry.Data\VoiceFoundry.Data.csproj", "{D0A3A5A1-6BE7-4AAE-8F6D-9D24C1E8B2C7}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Workers", "VoiceFoundry.Workers\VoiceFoundry.Workers.csproj", "{7E4A13B2-9D8C-4B6E-AF21-3C5D8E70B4A9}"
-	ProjectSection(ProjectDependencies) = postProject
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C} = {E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}
-	EndProjectSection
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.App", "VoiceFoundry.App\VoiceFoundry.App.csproj", "{E8F1C3A6-5B29-47D0-8E64-1A7C9B3D2F05}"
 EndProject
@@ -32,8 +29,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "doc", "doc", "{02EA681E-C7D
 		docs\architecture.md = docs\architecture.md
 		docs\implementation-status.md = docs\implementation-status.md
 	EndProjectSection
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "FFmpegWrapper.Native", "FFmpegWrapper.Native\FFmpegWrapper.Native.vcxproj", "{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -120,24 +115,6 @@ Global
 		{E8F1C3A6-5B29-47D0-8E64-1A7C9B3D2F05}.Release|x64.Build.0 = Release|Any CPU
 		{E8F1C3A6-5B29-47D0-8E64-1A7C9B3D2F05}.Release|x86.ActiveCfg = Release|Any CPU
 		{E8F1C3A6-5B29-47D0-8E64-1A7C9B3D2F05}.Release|x86.Build.0 = Release|Any CPU
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|Any CPU.ActiveCfg = Debug|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|Any CPU.Build.0 = Debug|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|x64.ActiveCfg = Debug|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|x64.Build.0 = Debug|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|x86.ActiveCfg = Debug|Win32
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Debug|x86.Build.0 = Debug|Win32
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|Any CPU.ActiveCfg = MTRelease|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|Any CPU.Build.0 = MTRelease|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|x64.ActiveCfg = MTRelease|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|x64.Build.0 = MTRelease|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|x86.ActiveCfg = MTRelease|Win32
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.MTRelease|x86.Build.0 = MTRelease|Win32
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|Any CPU.ActiveCfg = Release|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|Any CPU.Build.0 = Release|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|x64.ActiveCfg = Release|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|x64.Build.0 = Release|x64
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|x86.ActiveCfg = Release|Win32
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -148,7 +125,6 @@ Global
 		{7E4A13B2-9D8C-4B6E-AF21-3C5D8E70B4A9} = {C3E4A5B6-789A-4CDE-1FAB-23456789ABC3}
 		{E8F1C3A6-5B29-47D0-8E64-1A7C9B3D2F05} = {D4F5B6C7-89AB-4DEF-2ABC-3456789ABCD4}
 		{02EA681E-C7D8-13C7-8484-4AC65E1B71E8} = {E5A6C7D8-9ABC-4EFA-3BCD-456789ABCDE5}
-		{E497E94F-7A40-4EA1-9312-B2C7F9A80B4C} = {B2D3F4A5-6789-4BCD-0EFA-123456789AB2}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {78BA1A4F-6845-4D12-9465-695C2A8F6C30}

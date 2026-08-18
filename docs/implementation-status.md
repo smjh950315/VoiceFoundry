@@ -19,7 +19,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Segment catalog boundary | Contract only | `ISegmentCatalog` in Core |
 | Dataset catalog boundary | Contract only | `IDatasetCatalog` in Core |
 | Data persistence | Implemented | SQLite-backed source, segment, and dataset catalogs in `VoiceFoundry.Data/Sqlite` |
-| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses the native C ABI and writes decoded WAV output; runtime requires the native DLL and FFmpeg dependencies |
+| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses the `CyhFFmpeg.NET` managed API and writes decoded WAV output; x64 runtime assets come from the package |
 | Vocal separation adapter | Contract only | `IVocalSeparator`; no concrete adapter yet |
 | VAD adapter | Contract only | `IVadWorker`; no concrete adapter yet |
 | Diarization adapter | Contract only | `IDiarizationWorker`; no concrete adapter yet |
@@ -32,13 +32,13 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, Workers, FFmpegWrapper.Native, and App projects are grouped in solution folders |
+| Solution project structure | Implemented | Core, Data, Workers, and App projects are grouped in solution folders; FFmpeg is consumed as a NuGet package |
 
 ## Pipeline-stage indicator
 
 | SoundExtractPipeline stage | .NET merge representation | Current state |
 | --- | --- | --- |
-| Media/audio extraction | `IAudioExtractor` and `ExtractAudioArguments` | Native FFmpeg adapter configures sample rate, channels, and sample format through `SetAudioFormat` |
+| Media/audio extraction | `IAudioExtractor` and `ExtractAudioArguments` | `CyhFFmpeg.NET` adapter configures sample rate, channels, and sample format through `SetAudioFormat` |
 | Source separation | `IVocalSeparator` and `SeparateAudioArguments` | Contract only |
 | Voice activity detection | `IVadWorker` and `VadArguments` | Contract only |
 | Diarization | `IDiarizationWorker` and `DiarizationArguments` | Contract only |
@@ -51,7 +51,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 
 ## What is genuinely runnable today
 
-The current repository can build the managed solution, persist source/segment/dataset records through SQLite, and run the native audio extraction command when the native DLL and its FFmpeg dependencies are beside the application. The remaining pipeline stages and full application run flow are not included.
+The current repository can build the managed solution, persist source/segment/dataset records through SQLite, and run the audio extraction command when it is run or published for `win-x64` so the `CyhFFmpeg.NET` native assets are beside the application. The remaining pipeline stages and full application run flow are not included.
 
 ## Next implementation order
 

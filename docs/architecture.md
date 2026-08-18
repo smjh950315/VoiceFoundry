@@ -15,13 +15,13 @@ flowchart LR
     Host --> Workers[VoiceFoundry.Workers]
     Data --> Core
     Workers --> Core
-    Workers --> Ffmpeg[FFmpegWrapper.Native]
+    Workers --> Ffmpeg[CyhFFmpeg.NET package]
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
 - `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
 - `VoiceFoundry.Workers` is the stage-adapter project boundary for `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
-- `FFmpegWrapper.Native` is the low-level native FFmpeg boundary. `VoiceFoundry.Workers` owns the C# P/Invoke and SafeHandle adapter over its C ABI.
+- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes its public managed API through `FFmpegAudioExtractor`.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
@@ -118,5 +118,5 @@ The current host exposes `--data-smoke <database-path>` to verify source, segmen
 2. Keep one public interface per source file.
 3. Preserve explicit stage status and diagnostics in run results.
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
-5. Keep third-party package references in the project that owns the boundary; currently only Data may reference external packages.
+5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite and `VoiceFoundry.Workers` owns the FFmpeg package.
 6. Mark a capability as implemented only after its adapter or persistence path is present and validated.

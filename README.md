@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-This repository is currently the foundation of the merge. The Core contracts and coordinator are implemented, along with the native FFmpeg audio-extraction worker; the remaining ML workers and full pipeline host are still separate implementation work.
+This repository is currently the foundation of the merge. The Core contracts and coordinator are implemented, along with the `CyhFFmpeg.NET`-backed FFmpeg audio-extraction worker; the remaining ML workers and full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -36,24 +36,21 @@ VoiceFoundry.Data/
   Sqlite/          SQLite-backed source, segment, and dataset catalogs
 
 VoiceFoundry.Workers/
-  Stage adapter project boundary (implementations planned)
-
-FFmpegWrapper.Native/
-  Native FFmpeg C ABI boundary
+  Stage adapters, including the CyhFFmpeg.NET audio extractor
 
 VoiceFoundry.App/
   Application composition root and data smoke host
 ```
 
-`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. The only direct third-party package reference in the solution is `Microsoft.Data.Sqlite`, and it is declared only by `VoiceFoundry.Data`.
+`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`, while `CyhFFmpeg.NET` is declared by `VoiceFoundry.Workers`.
 
 The native extraction smoke command is:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --extract-audio <source-media> <output-directory>
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --extract-audio <source-media> <output-directory>
 ```
 
-The native DLL and FFmpeg runtime DLLs must be built for x64 before running the command. The requested sample rate, channels, and PCM codec are passed to the native wrapper through `SetAudioFormat`.
+`CyhFFmpeg.NET` supplies the managed binding and x64 native runtime assets. Run or publish the application for `win-x64` so the package's native assets are selected. The requested sample rate, channels, and PCM codec are passed through `SetAudioFormat`.
 
 ## Build
 
@@ -66,7 +63,7 @@ dotnet restore VoiceFoundry.sln --force --no-cache -m:1
 dotnet build VoiceFoundry.sln --nologo -m:1 --no-restore
 ```
 
-The solution targets .NET 8 and builds the Core, Data, Workers, native-boundary, and App projects.
+The solution targets .NET 8 and builds the Core, Data, Workers, and App projects. The FFmpeg native boundary is consumed from the `CyhFFmpeg.NET` package rather than built as a solution project.
 
 To verify the SQLite data-management path:
 

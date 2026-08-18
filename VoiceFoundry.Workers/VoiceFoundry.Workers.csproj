@@ -7,20 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
+    <PackageReference Include="CyhFFmpeg.NET" Version="1.0.0" />
   </ItemGroup>
-
-  <PropertyGroup>
-    <NativeFfmpegConfiguration Condition="'$(NativeFfmpegConfiguration)' == ''">$(Configuration)</NativeFfmpegConfiguration>
-    <NativeFfmpegOutputDirectory>$(MSBuildProjectDirectory)\..\x64\$(NativeFfmpegConfiguration)</NativeFfmpegOutputDirectory>
-  </PropertyGroup>
 
   <ItemGroup>
-    <None Include="$(NativeFfmpegOutputDirectory)\*.dll"
-          Condition="Exists('$(NativeFfmpegOutputDirectory)')"
-          Link="%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
   </ItemGroup>
-
+  <PropertyGroup>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
 </Project>

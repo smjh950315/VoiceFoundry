@@ -1,5 +1,5 @@
-using System.Runtime.InteropServices;
 using System.Text;
+using CyhFFmpeg;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -9,7 +9,7 @@ namespace VoiceFoundry.Workers.FFmpeg;
 public sealed class FFmpegAudioExtractor : IAudioExtractor
 {
     private const ulong SegmentDurationMillis = 10_000;
-    private const int CopyBufferSize = 64 * 1024;
+    private const int FileBufferSize = 64 * 1024;
 
     public string Name => "ffmpeg.native";
 
@@ -49,39 +49,23 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             outputPath = BuildOutputPath(arguments);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-            using var media = NativeMediaHandle.Create();
+            using var media = new FFmpegWrapper();
             var requestedFormat = GetRequestedFormat(arguments.AudioCodec);
-            EnsureNativeResult(
-                media,
-                NativeMethods.MediaSetAudioFormat(
-                    media,
-                    arguments.SampleRate,
-                    arguments.Channels,
-                    requestedFormat),
+            EnsureNativeSuccess(
+                media.SetAudioFormat(arguments.SampleRate, arguments.Channels, requestedFormat),
                 "configure audio format");
 
-            EnsureNativeResult(
-                media,
-                NativeMethods.MediaLoad(media, sourcePath),
-                "load media");
+            EnsureNativeSuccess(media.LoadMedia(sourcePath), "load media");
 
-            EnsureNativeResult(
-                media,
-                NativeMethods.MediaGetAudioFormat(media, out var sampleRate, out var channels, out var format),
-                "read audio format");
+            EnsureNativeSuccess(media.TryGetAudioFormat(out var audioFormat), "read audio format");
 
             ValidateConfiguredFormat(
                 arguments.SampleRate,
                 arguments.Channels,
                 requestedFormat,
-                sampleRate,
-                channels,
-                format);
+                audioFormat);
 
-            EnsureNativeResult(
-                media,
-                NativeMethods.MediaGetTotalDuration(media, out var durationMillis),
-                "read media duration");
+            EnsureNativeSuccess(media.TryGetTotalDuration(out var durationMillis), "read media duration");
 
             if (durationMillis == 0)
             {
@@ -90,15 +74,13 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
                     "EmptyAudio");
             }
 
-            var bytesPerSample = GetBytesPerSample(format);
-            var blockAlign = checked(channels * bytesPerSample);
+            var bytesPerSample = GetBytesPerSample(audioFormat.Format);
+            var blockAlign = checked(audioFormat.Channels * bytesPerSample);
             var dataBytes = ExtractAudio(
                 media,
                 outputPath,
                 durationMillis,
-                sampleRate,
-                channels,
-                format,
+                audioFormat,
                 blockAlign,
                 cancellationToken);
 
@@ -113,8 +95,8 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             var artifact = new AudioArtifact
             {
                 Path = outputPath,
-                SampleRate = sampleRate,
-                Channels = channels,
+                SampleRate = audioFormat.SampleRate,
+                Channels = audioFormat.Channels,
                 Duration = TimeSpan.FromMilliseconds(checked((long)durationMillis)),
             };
 
@@ -140,12 +122,10 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
     }
 
     private static ulong ExtractAudio(
-        NativeMediaHandle media,
+        FFmpegWrapper media,
         string outputPath,
         ulong durationMillis,
-        int sampleRate,
-        int channels,
-        NativeSampleFormat format,
+        AudioFormat audioFormat,
         int blockAlign,
         CancellationToken cancellationToken)
     {
@@ -154,11 +134,10 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             FileMode.Create,
             FileAccess.ReadWrite,
             FileShare.Read,
-            CopyBufferSize,
+            FileBufferSize,
             FileOptions.SequentialScan);
 
         output.Position = 44;
-        var copyBuffer = new byte[CopyBufferSize];
         ulong offsetMillis = 0;
         ulong dataBytes = 0;
 
@@ -170,74 +149,44 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
                 SegmentDurationMillis,
                 durationMillis - offsetMillis);
 
-            NativeAudioSegment segment = default;
-            try
-            {
-                var result = NativeMethods.MediaGetAudioSegment(
-                    media,
+            EnsureNativeSuccess(
+                media.TryGetAudioSegment(
                     offsetMillis,
-                    requestedDuration,
-                    out segment,
-                    out var fetchedDurationMillis);
+                    out var segment,
+                    out var fetchedDurationMillis,
+                    requestedDuration),
+                "decode audio segment");
 
-                EnsureNativeResult(media, result, "decode audio segment");
-
-                if (fetchedDurationMillis == 0)
-                {
-                    break;
-                }
-
-                if (segment.DataSize == 0 || segment.Data == IntPtr.Zero)
-                {
-                    throw new InvalidDataException(
-                        "The native decoder reported duration but returned no audio data.");
-                }
-
-                if (segment.DataSize % (ulong)blockAlign != 0)
-                {
-                    throw new InvalidDataException(
-                        "The native audio segment is not aligned to a complete sample frame.");
-                }
-
-                WriteNativeBuffer(output, segment.Data, segment.DataSize, copyBuffer);
-                dataBytes = checked(dataBytes + segment.DataSize);
-                offsetMillis = checked(offsetMillis + fetchedDurationMillis);
-            }
-            finally
+            if (fetchedDurationMillis == 0)
             {
-                NativeMethods.MediaFreeAudioSegment(ref segment);
+                break;
             }
+
+            if (segment is null || segment.Data.Length == 0)
+            {
+                throw new InvalidDataException(
+                    "The native decoder reported duration but returned no audio data.");
+            }
+
+            if (segment.Data.Length % blockAlign != 0)
+            {
+                throw new InvalidDataException(
+                    "The native audio segment is not aligned to a complete sample frame.");
+            }
+
+            output.Write(segment.Data, 0, segment.Data.Length);
+            dataBytes = checked(dataBytes + (ulong)segment.Data.Length);
+            offsetMillis = checked(offsetMillis + fetchedDurationMillis);
         }
 
-        WriteWaveHeader(output, sampleRate, channels, format, dataBytes);
+        WriteWaveHeader(output, audioFormat, dataBytes);
         output.Flush(flushToDisk: true);
         return dataBytes;
     }
 
-    private static void WriteNativeBuffer(
-        FileStream output,
-        IntPtr source,
-        ulong length,
-        byte[] buffer)
-    {
-        ulong copied = 0;
-        var sourceAddress = source.ToInt64();
-
-        while (copied < length)
-        {
-            var count = checked((int)Math.Min((ulong)buffer.Length, length - copied));
-            var address = new IntPtr(checked(sourceAddress + (long)copied));
-            Marshal.Copy(address, buffer, 0, count);
-            output.Write(buffer, 0, count);
-            copied += (ulong)count;
-        }
-    }
-
     private static void WriteWaveHeader(
         FileStream output,
-        int sampleRate,
-        int channels,
-        NativeSampleFormat format,
+        AudioFormat audioFormat,
         ulong dataBytes)
     {
         if (dataBytes > uint.MaxValue - 36)
@@ -245,9 +194,9 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             throw new InvalidDataException("The extracted audio exceeds the classic WAV size limit.");
         }
 
-        var bytesPerSample = GetBytesPerSample(format);
-        var blockAlign = checked(channels * bytesPerSample);
-        var formatTag = format == NativeSampleFormat.F32 ? (ushort)3 : (ushort)1;
+        var bytesPerSample = GetBytesPerSample(audioFormat.Format);
+        var blockAlign = checked(audioFormat.Channels * bytesPerSample);
+        var formatTag = audioFormat.Format == SampleFormat.F32 ? (ushort)3 : (ushort)1;
         var bitsPerSample = checked((ushort)(bytesPerSample * 8));
 
         output.Position = 0;
@@ -258,9 +207,9 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         writer.Write(Encoding.ASCII.GetBytes("fmt "));
         writer.Write((uint)16);
         writer.Write(formatTag);
-        writer.Write(checked((ushort)channels));
-        writer.Write((uint)sampleRate);
-        writer.Write(checked((uint)(sampleRate * blockAlign)));
+        writer.Write(checked((ushort)audioFormat.Channels));
+        writer.Write((uint)audioFormat.SampleRate);
+        writer.Write(checked((uint)(audioFormat.SampleRate * blockAlign)));
         writer.Write(checked((ushort)blockAlign));
         writer.Write(bitsPerSample);
         writer.Write(Encoding.ASCII.GetBytes("data"));
@@ -291,33 +240,31 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
     private static void ValidateConfiguredFormat(
         int requestedSampleRate,
         int requestedChannels,
-        NativeSampleFormat requestedFormat,
-        int sampleRate,
-        int channels,
-        NativeSampleFormat format)
+        SampleFormat requestedFormat,
+        AudioFormat actualFormat)
     {
-        if (requestedSampleRate != sampleRate || requestedChannels != channels)
+        if (requestedSampleRate != actualFormat.SampleRate || requestedChannels != actualFormat.Channels)
         {
             throw new InvalidOperationException(
-                $"The native decoder returned {sampleRate} Hz/{channels} channels after format configuration, " +
+                $"The native decoder returned {actualFormat.SampleRate} Hz/{actualFormat.Channels} channels after format configuration, " +
                 $"but {requestedSampleRate} Hz/{requestedChannels} channels were requested.");
         }
 
-        if (requestedFormat != format)
+        if (requestedFormat != actualFormat.Format)
         {
             throw new InvalidOperationException(
-                $"The native decoder returned {format} after format configuration, " +
+                $"The native decoder returned {actualFormat.Format} after format configuration, " +
                 $"but {requestedFormat} was requested.");
         }
     }
 
-    private static NativeSampleFormat GetRequestedFormat(string audioCodec)
+    private static SampleFormat GetRequestedFormat(string audioCodec)
     {
         return audioCodec.Trim().ToLowerInvariant() switch
         {
-            "pcm_s16le" => NativeSampleFormat.S16,
-            "pcm_s32le" => NativeSampleFormat.S32,
-            "pcm_f32le" => NativeSampleFormat.F32,
+            "pcm_s16le" => SampleFormat.S16,
+            "pcm_s32le" => SampleFormat.S32,
+            "pcm_f32le" => SampleFormat.F32,
             _ => throw new NotSupportedException(
                 $"Unsupported audio codec '{audioCodec}'. " +
                 "Supported values are pcm_s16le, pcm_s32le, and pcm_f32le."),
@@ -350,27 +297,24 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         return builder.ToString();
     }
 
-    private static int GetBytesPerSample(NativeSampleFormat format) => format switch
+    private static int GetBytesPerSample(SampleFormat format) => format switch
     {
-        NativeSampleFormat.S16 => 2,
-        NativeSampleFormat.S32 or NativeSampleFormat.F32 => 4,
+        SampleFormat.S16 => 2,
+        SampleFormat.S32 or SampleFormat.F32 => 4,
         _ => throw new NotSupportedException($"Unsupported native sample format: {format}."),
     };
 
-    private static void EnsureNativeResult(
-        NativeMediaHandle media,
-        NativeMediaResult result,
-        string operation)
+    private static void EnsureNativeSuccess(bool success, string operation)
     {
-        if (result == NativeMediaResult.Ok)
+        if (success)
         {
             return;
         }
 
-        var detail = NativeMethods.GetLastError(media);
+        var detail = FFmpegWrapper.LastError;
         var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : $": {detail}";
         throw new InvalidOperationException(
-            $"Native FFmpeg failed to {operation} ({result}){suffix}");
+            $"Native FFmpeg failed to {operation}{suffix}");
     }
 
     private static void TryDelete(string path)
