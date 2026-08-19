@@ -13,15 +13,17 @@ flowchart LR
     Host[VoiceFoundry.App] --> Core[VoiceFoundry.Core]
     Host --> Data[VoiceFoundry.Data]
     Host --> Workers[VoiceFoundry.Workers]
+    Workers --> Adapter[FFMpegAdaptor.Native]
+    Adapter --> Package[CyhFFmpeg.NET package]
     Data --> Core
     Workers --> Core
-    Workers --> Ffmpeg[CyhFFmpeg.NET package]
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
 - `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
 - `VoiceFoundry.Workers` is the stage-adapter project boundary for `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
-- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes its public managed API through `FFmpegAudioExtractor`.
+- `FFMpegAdaptor.Native` is the managed native-library boundary. It owns the `CyhFFmpeg.NET` package reference and translates its provider-specific types into a small audio-decoder API.
+- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes it only through `FFMpegAdaptor.Native`.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
@@ -37,7 +39,7 @@ The following records are shared by workers, orchestration, catalogs, and future
 | Speech analysis | `SpeechInterval`, `SpeakerTurn`, `SpeakerMatch` |
 | Transcript | `TranscriptSegment`, `WordTiming` |
 | Dataset segment | `VoiceSegment`, `QualityAssessment`, `ReviewDecision`, `AuthorizationDecision` |
-| Run results | `WorkerResult<T>`, `PipelineStageResult`, `PipelineRunResult`, `ExportedDataset` |
+| Run results | `WorkerResult<T>`, `PipelineStageResult`, `PipelineRunResult`, `AudioExtractionRecord`, `ExportedDataset` |
 | Configuration | `WorkerArguments` and the typed stage argument records |
 
 These are domain records, not database entities. A storage implementation may map them to its own persistence schema.
@@ -48,7 +50,7 @@ Every interface has its own `.cs` file under `VoiceFoundry.Core/Abstractions`.
 
 - Worker contracts isolate each processing stage.
 - `IVoiceFoundryPipeline` is the orchestration entry point.
-- `ISourceCatalog`, `ISegmentCatalog`, and `IDatasetCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
+- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, and `IAudioExtractionCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
 
 ## Pipeline data flow
 
@@ -82,8 +84,9 @@ The Core catalog ports are intentionally small:
 - `ISourceCatalog` registers and retrieves stable source metadata.
 - `ISegmentCatalog` stores extracted segments and their review/authorization state.
 - `IDatasetCatalog` records exported manifest metadata.
+- `IAudioExtractionCatalog` stores the artifact and completion metadata for a successful extraction run.
 
-The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
+The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction and persists the completed artifact through `SqliteAudioExtractionCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
 
 ## External worker boundary
 
@@ -110,7 +113,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--data-smoke <database-path>` to verify source, segment, and dataset catalog persistence without requiring worker adapters.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1 and `--extract-smoke <database-path> <workspace-directory>` for a deterministic native-decoder fixture. `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence.
 
 ## Design constraints
 
@@ -118,5 +121,5 @@ The current host exposes `--data-smoke <database-path>` to verify source, segmen
 2. Keep one public interface per source file.
 3. Preserve explicit stage status and diagnostics in run results.
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
-5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite and `VoiceFoundry.Workers` owns the FFmpeg package.
+5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite and `FFMpegAdaptor.Native` owns the FFmpeg package.
 6. Mark a capability as implemented only after its adapter or persistence path is present and validated.

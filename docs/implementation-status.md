@@ -13,13 +13,14 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Capability | Status | Current evidence |
 | --- | --- | --- |
 | Shared source/audio/segment/dataset models | Implemented | `VoiceFoundry.Core/Models` |
+| M1 extraction-run model and catalog contract | Implemented | `AudioExtractionRecord` and `IAudioExtractionCatalog` |
 | Typed worker contracts | Implemented | `VoiceFoundry.Core/Abstractions` |
 | Sequential pipeline coordinator | Implemented | `VoiceFoundry.Core/Pipeline/VoiceFoundryPipeline.cs` |
-| Source catalog boundary | Contract only | `ISourceCatalog` in Core |
-| Segment catalog boundary | Contract only | `ISegmentCatalog` in Core |
-| Dataset catalog boundary | Contract only | `IDatasetCatalog` in Core |
-| Data persistence | Implemented | SQLite-backed source, segment, and dataset catalogs in `VoiceFoundry.Data/Sqlite` |
-| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses the `CyhFFmpeg.NET` managed API and writes decoded WAV output; x64 runtime assets come from the package |
+| Source catalog boundary | Implemented | `ISourceCatalog` and `SqliteSourceCatalog` |
+| Segment catalog boundary | Implemented | `ISegmentCatalog` and `SqliteSegmentCatalog` |
+| Dataset catalog boundary | Implemented | `IDatasetCatalog` and `SqliteDatasetCatalog` |
+| Data persistence | Implemented | SQLite-backed source, segment, dataset, and extraction-result catalogs in `VoiceFoundry.Data/Sqlite` |
+| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses `FFMpegAdaptor.Native` to write decoded WAV output; x64 runtime assets come from `CyhFFmpeg.NET` |
 | Vocal separation adapter | Contract only | `IVocalSeparator`; no concrete adapter yet |
 | VAD adapter | Contract only | `IVadWorker`; no concrete adapter yet |
 | Diarization adapter | Contract only | `IDiarizationWorker`; no concrete adapter yet |
@@ -28,11 +29,11 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Quality worker | Contract only | `IQualityWorker`; no concrete adapter yet |
 | Manual review worker | Contract only | `IReviewWorker`; no concrete adapter yet |
 | Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
-| Application host | Scaffold implemented | `VoiceFoundry.App` provides composition boundary and `--data-smoke` |
-| Source-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
+| Application host | M1 implemented | `VoiceFoundry.App` registers sources, runs extraction, persists the result, and exposes `--extract-smoke` plus `--data-smoke` |
+| Source-management workflow | M1 implemented | Source registration is part of the extraction command; broader browsing/editing UI is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, Workers, and App projects are grouped in solution folders; FFmpeg is consumed as a NuGet package |
+| Solution project structure | Implemented | Core, Data, `FFMpegAdaptor.Native`, Workers, and App are grouped in solution folders |
 
 ## Pipeline-stage indicator
 
@@ -47,18 +48,18 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Quality filtering | `IQualityWorker` and `QualityArguments` | Contract only |
 | Manual review | `IReviewWorker` and `ReviewDecision` | Contract only |
 | Authorization-aware export | `IExportWorker`, `AuthorizationDecision`, and `ExportArguments` | Contract only |
-| Source/segment/dataset cataloging | `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog` | Contract only |
+| Source/segment/dataset cataloging | `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog` | SQLite persistence implemented; M1 extraction path verified |
 
 ## What is genuinely runnable today
 
-The current repository can build the managed solution, persist source/segment/dataset records through SQLite, and run the audio extraction command when it is run or published for `win-x64` so the `CyhFFmpeg.NET` native assets are beside the application. The remaining pipeline stages and full application run flow are not included.
+The current repository can build the managed solution, persist source/segment/dataset/extraction records through SQLite, and run the M1 extraction path against a real generated WAV fixture. The remaining pipeline stages and full application run flow are not included.
 
 ## Next implementation order
 
 1. Add configuration and cancellation handling around the existing application composition boundary.
-2. Add the remaining external-worker adapters and validate their model boundaries.
-3. Add review and authorization persistence before enabling dataset export in a host.
-4. Add the remaining worker adapters and end-to-end fixtures.
+2. Add the VAD adapter and persist speech intervals as the next vertical slice.
+3. Add diarization, speaker identification, and transcription adapters behind their Core contracts.
+4. Add review and authorization persistence before enabling dataset export in a host.
 
 ## Validation baseline
 

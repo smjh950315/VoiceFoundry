@@ -7,10 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CyhFFmpeg.NET" Version="1.0.0" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <ProjectReference Include="..\FFMpegAdaptor.Native\FFMpegAdaptor.Native.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
   </ItemGroup>
   <PropertyGroup>

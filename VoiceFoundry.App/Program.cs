@@ -1,33 +1,21 @@
+using System.Security.Cryptography;
+using System.Text;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Workers.FFmpeg;
 
-if (args.Length == 3 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
+if (args.Length == 4 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
 {
-    var sourcePath = Path.GetFullPath(args[1]);
-    var source = new SourceMedia
-    {
-        Id = $"source-{Guid.NewGuid():N}",
-        Path = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-    };
+    return await ExecuteExtractionAsync(args[1], args[2], args[3]);
+}
 
-    var extractor = new FFmpegAudioExtractor();
-    var result = await extractor.RunAsync(new ExtractAudioArguments
-    {
-        RunId = Guid.NewGuid().ToString("N"),
-        Source = source,
-        OutputDirectory = args[2],
-    });
-
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Audio extraction failed.");
-        return 1;
-    }
-
-    Console.WriteLine($"Audio extraction passed: {result.Output.Path}");
-    return 0;
+if (args.Length == 3 && string.Equals(args[0], "--extract-smoke", StringComparison.OrdinalIgnoreCase))
+{
+    var workspaceDirectory = Path.GetFullPath(args[2]);
+    Directory.CreateDirectory(workspaceDirectory);
+    var fixturePath = Path.Combine(workspaceDirectory, "m1-fixture.wav");
+    WriteTestWave(fixturePath);
+    return await ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1]);
 }
 
 if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
@@ -74,5 +62,101 @@ if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.
     return 0;
 }
 
-Console.WriteLine("VoiceFoundry host: configure worker adapters and catalogs before running the pipeline.");
+Console.WriteLine("VoiceFoundry host commands:");
+Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
+Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
+Console.WriteLine("  --data-smoke <databasePath>");
 return 0;
+
+static async Task<int> ExecuteExtractionAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath)
+{
+    var sourcePath = Path.GetFullPath(sourcePathArgument);
+    var source = new SourceMedia
+    {
+        Id = BuildStableSourceId(sourcePath),
+        Path = sourcePath,
+        FileName = Path.GetFileName(sourcePath),
+    };
+    var runId = Guid.NewGuid().ToString("N");
+    var sourceCatalog = new SqliteSourceCatalog(databasePath);
+    var extractionCatalog = new SqliteAudioExtractionCatalog(databasePath);
+    await sourceCatalog.UpsertAsync(source);
+
+    var result = await new FFmpegAudioExtractor().RunAsync(new ExtractAudioArguments
+    {
+        RunId = runId,
+        Source = source,
+        OutputDirectory = outputDirectoryArgument,
+    });
+
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var extraction = new AudioExtractionRecord
+    {
+        RunId = runId,
+        SourceId = source.Id,
+        Artifact = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    await extractionCatalog.UpsertAsync(extraction);
+
+    var storedSource = await sourceCatalog.GetAsync(source.Id);
+    var storedExtraction = await extractionCatalog.GetAsync(runId);
+    var latestExtraction = await extractionCatalog.GetLatestBySourceAsync(source.Id);
+    if (storedSource?.Id != source.Id ||
+        storedExtraction?.Artifact.Path != result.Output.Path ||
+        latestExtraction?.RunId != runId)
+    {
+        Console.Error.WriteLine("Audio extraction completed but its catalog record could not be verified.");
+        return 1;
+    }
+
+    Console.WriteLine($"Audio extraction passed: {result.Output.Path}");
+    Console.WriteLine($"Source registered: {source.Id}; run persisted: {runId}");
+    return 0;
+}
+
+static string BuildStableSourceId(string sourcePath)
+{
+    var normalizedPath = Path.GetFullPath(sourcePath).ToUpperInvariant();
+    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath)));
+    return $"source-{hash[..16].ToLowerInvariant()}";
+}
+
+static void WriteTestWave(string path)
+{
+    const int sampleRate = 44_100;
+    const short channels = 1;
+    const short bitsPerSample = 16;
+    const int sampleCount = sampleRate;
+    const short blockAlign = channels * (bitsPerSample / 8);
+    const int dataSize = sampleCount * blockAlign;
+
+    using var stream = File.Create(path);
+    using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: false);
+    writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+    writer.Write(36 + dataSize);
+    writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+    writer.Write(16);
+    writer.Write((short)1);
+    writer.Write(channels);
+    writer.Write(sampleRate);
+    writer.Write(sampleRate * blockAlign);
+    writer.Write(blockAlign);
+    writer.Write(bitsPerSample);
+    writer.Write(Encoding.ASCII.GetBytes("data"));
+    writer.Write(dataSize);
+
+    for (var sample = 0; sample < sampleCount; sample++)
+    {
+        var amplitude = Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2;
+        writer.Write((short)amplitude);
+    }
+}
