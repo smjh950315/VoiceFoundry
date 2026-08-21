@@ -118,7 +118,7 @@ public sealed class CyhOrtModelSession : IDisposable
             value.ElementType == CyhOrtTensorElementType.Float
                 ? NativeTensorElementType.Float32
                 : NativeTensorElementType.Undefined,
-            value.Shape.ToArray(),
+            value.Shape.Select(dimension => dimension.IsSymbolic ? -1 : dimension.Length).ToArray(),
             value.TypeName))
         .ToArray();
 
