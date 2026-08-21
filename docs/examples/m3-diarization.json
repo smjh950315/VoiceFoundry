@@ -1,0 +1,7 @@
+{
+  "diarizationBackend": "single_speaker",
+  "diarizationModel": "development.single_speaker",
+  "expectedSpeakerCount": 1,
+  "minimumSpeakerCount": 1,
+  "maximumSpeakerCount": 1
+}

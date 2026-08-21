@@ -17,6 +17,7 @@ flowchart LR
     Adapter --> Package[CyhFFmpeg.NET package]
     Workers --> OrtAdapter[CyhOrtAdapter.Native]
     OrtAdapter --> OrtPackage[CyhOrt.NET package]
+    Workers --> DevDiarization[Single-speaker development worker]
     Data --> Core
     Workers --> Core
 ```
@@ -27,6 +28,7 @@ flowchart LR
 - `FFMpegAdaptor.Native` is the managed native-library boundary. It owns the `CyhFFmpeg.NET` package reference and translates its provider-specific types into a small audio-decoder API.
 - `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes it only through `FFMpegAdaptor.Native`.
 - `CyhOrtAdapter.Native` is the managed ONNX Runtime boundary. It owns the `CyhOrt.NET` package reference and translates model metadata and float tensors into a neutral API for Workers. The `CyhOrt.NET` source checkout is inspected for API details only; it is not a project reference of this solution.
+- `SingleSpeakerDiarizationWorker` is a provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
@@ -42,7 +44,7 @@ The following records are shared by workers, orchestration, catalogs, and future
 | Speech analysis | `SpeechInterval`, `SpeechDetectionRecord`, `SpeakerTurn`, `SpeakerMatch` |
 | Transcript | `TranscriptSegment`, `WordTiming` |
 | Dataset segment | `VoiceSegment`, `QualityAssessment`, `ReviewDecision`, `AuthorizationDecision` |
-| Run results | `WorkerResult<T>`, `PipelineStageResult`, `PipelineRunResult`, `AudioExtractionRecord`, `AudioSeparationRecord`, `ExportedDataset` |
+| Run results | `WorkerResult<T>`, `PipelineStageResult`, `PipelineRunResult`, `AudioExtractionRecord`, `AudioSeparationRecord`, `SpeakerDiarizationRecord`, `ExportedDataset` |
 | Configuration | `WorkerArguments` and the typed stage argument records |
 
 These are domain records, not database entities. A storage implementation may map them to its own persistence schema.
@@ -53,7 +55,7 @@ Every interface has its own `.cs` file under `VoiceFoundry.Core/Abstractions`.
 
 - Worker contracts isolate each processing stage.
 - `IVoiceFoundryPipeline` is the orchestration entry point.
-- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, `IAudioSeparationCatalog`, and `ISpeechIntervalCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
+- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, `IAudioSeparationCatalog`, `ISpeechIntervalCatalog`, and `ISpeakerTurnCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
 
 ## Pipeline data flow
 
@@ -90,12 +92,13 @@ The Core catalog ports are intentionally small:
 - `IAudioExtractionCatalog` stores the artifact and completion metadata for a successful extraction run.
 - `IAudioSeparationCatalog` stores the selected stem artifact and completion metadata for a successful source-separation run.
 - `ISpeechIntervalCatalog` stores the intervals and output artifact for a completed VAD run.
+- `ISpeakerTurnCatalog` stores labeled speaker turns and the diarization output artifact for a completed diarization run.
 
-The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction, persists the completed artifact through `SqliteAudioExtractionCatalog`, persists separation output through `SqliteAudioSeparationCatalog`, then persists VAD output through `SqliteSpeechIntervalCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
+The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction, persists the completed artifact through `SqliteAudioExtractionCatalog`, persists separation output through `SqliteAudioSeparationCatalog`, persists VAD output through `SqliteSpeechIntervalCatalog`, then persists speaker turns through `SqliteSpeakerTurnCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
 
 ## External worker boundary
 
-The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. A future Silero process adapter should translate provider arguments into a stable command/input format and translate provider output into Core records; it must be selected by explicit executable/model configuration. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
+The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. A real multi-speaker diarization adapter should translate provider arguments into a stable command/input format and translate provider output into Core records; it must be selected by explicit executable/model configuration. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
 
 ## Composition example
 
@@ -118,7 +121,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, and `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b. `--extract-smoke`, `--vad-smoke`, and `--separate-smoke` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, and `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, and `--diarize-smoke <database-path> <workspace-directory> [config-path]` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 
@@ -126,5 +129,5 @@ The current host exposes `--extract-audio <source-path> <output-directory> <data
 2. Keep one public interface per source file.
 3. Preserve explicit stage status and diagnostics in run results.
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
-5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite, `FFMpegAdaptor.Native` owns the FFmpeg package, and `CyhOrtAdapter.Native` owns the ONNX package.
+5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite, `FFMpegAdaptor.Native` owns the FFmpeg package, and `CyhOrtAdapter.Native` owns the ONNX package. The provider-neutral M3 worker adds no package.
 6. Mark a capability as implemented only after its adapter or persistence path is present and validated.

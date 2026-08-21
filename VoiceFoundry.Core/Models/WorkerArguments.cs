@@ -44,8 +44,8 @@ public sealed record DiarizationArguments : WorkerArguments
     public required AudioArtifact InputAudio { get; init; }
     public required IReadOnlyList<SpeechInterval> SpeechIntervals { get; init; }
     public required string OutputPath { get; init; }
-    public string Backend { get; init; } = "pyannote";
-    public string Model { get; init; } = "pyannote/speaker-diarization-community-1";
+    public string Backend { get; init; } = "single_speaker";
+    public string Model { get; init; } = "development.single_speaker";
     public int? ExpectedSpeakerCount { get; init; }
     public int? MinimumSpeakerCount { get; init; }
     public int? MaximumSpeakerCount { get; init; }

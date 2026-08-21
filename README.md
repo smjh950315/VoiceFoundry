@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, and M2b vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, and durable result persistence are runnable through the application host. The remaining ML workers and full pipeline host are still separate implementation work.
+The M1, M2, M2b, and provider-neutral M3 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, single-speaker diarization development processing, and durable result persistence are runnable through the application host. Real multi-speaker ML workers and the full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -42,10 +42,11 @@ CyhOrtAdapter.Native/
   CyhOrtModelSession.cs   Managed boundary around CyhOrt.NET
 
 VoiceFoundry.Workers/
-  Stage adapters, including FFmpeg extraction, energy VAD, and Demucs separation
+  Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
+  and the dependency-free single-speaker diarization backend
 
 VoiceFoundry.App/
-  Application composition root and data smoke host
+  Application composition root, cancellation handling, and smoke host
 ```
 
 `VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; `CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET` is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is used for API inspection only and is not referenced by this solution.
@@ -87,6 +88,14 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-smoke <dat
 ```
 
 The sample model is `samples/demucs/htdemucs.onnx`. Its large binary should be managed through the project's model-artifact policy (for example Git LFS or external model storage), rather than ordinary source history.
+
+M3 currently provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --diarize-smoke <database-path> <workspace-directory> [config-path]
+```
+
+The optional JSON configuration selects the diarization backend/model and speaker-count bounds. `single_speaker` is intentionally not a real diarization model; adding multi-speaker inference is the next step that requires a provider-specific runtime.
 
 ## Build
 
