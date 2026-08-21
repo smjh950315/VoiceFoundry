@@ -18,8 +18,9 @@ public sealed record SeparateAudioArguments : WorkerArguments
 {
     public required AudioArtifact InputAudio { get; init; }
     public required string OutputDirectory { get; init; }
-    public string Backend { get; init; } = "python_demucs";
+    public string Backend { get; init; } = "cyh_ort";
     public string Model { get; init; } = "htdemucs";
+    public required string ModelPath { get; init; }
     public string Target { get; init; } = "vocals";
     public string Device { get; init; } = "auto";
     public double? SegmentSeconds { get; init; }

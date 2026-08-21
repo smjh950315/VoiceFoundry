@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1 and M2 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, and durable result persistence are runnable through the application host. The remaining ML workers and full pipeline host are still separate implementation work.
+The M1, M2, and M2b vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, and durable result persistence are runnable through the application host. The remaining ML workers and full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -38,14 +38,17 @@ VoiceFoundry.Data/
 FFMpegAdaptor.Native/
   NativeAudioDecoder.cs  Managed boundary around CyhFFmpeg.NET
 
+CyhOrtAdapter.Native/
+  CyhOrtModelSession.cs   Managed boundary around CyhOrt.NET
+
 VoiceFoundry.Workers/
-  Stage adapters, including FFmpeg extraction and the energy VAD worker
+  Stage adapters, including FFmpeg extraction, energy VAD, and Demucs separation
 
 VoiceFoundry.App/
   Application composition root and data smoke host
 ```
 
-`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; `CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`, which is consumed by `VoiceFoundry.Workers`.
+`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; `CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET` is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is used for API inspection only and is not referenced by this solution.
 
 The M1 extraction command is:
 
@@ -68,6 +71,22 @@ dotnet run --project VoiceFoundry.App -- --vad-smoke .dotnet\smoke\m2.sqlite .do
 `CyhFFmpeg.NET` supplies the managed binding and x64 native runtime assets. Run or publish the application for `win-x64` so the package's native assets are selected. The requested sample rate, channels, and PCM codec are passed through the `FFMpegAdaptor.Native` boundary.
 
 M2's `energy` backend is an explicit dependency-free development backend that reads normalized PCM/IEEE-float WAV data. The `silero` backend remains unimplemented until a pinned executable/model configuration is added; no installed package is selected implicitly.
+
+M2b's `cyh_ort` backend runs the local HT-Demucs ONNX model through `CyhOrtAdapter.Native`. It currently requires the model's 44.1 kHz stereo contract and writes the selected stem as a WAV artifact. The model path is explicit; it is never discovered from installed packages or selected implicitly.
+
+To run M2b against the prepared model:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-audio <source-media> <output-directory> <database-path> <model-path>
+```
+
+For a deterministic local model probe:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-smoke <database-path> <workspace-directory> <model-path>
+```
+
+The sample model is `samples/demucs/htdemucs.onnx`. Its large binary should be managed through the project's model-artifact policy (for example Git LFS or external model storage), rather than ordinary source history.
 
 ## Build
 

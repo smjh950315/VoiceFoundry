@@ -3,6 +3,7 @@ using System.Text;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Workers.FFmpeg;
+using VoiceFoundry.Workers.Separation;
 using VoiceFoundry.Workers.Vad;
 
 if (args.Length == 4 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
@@ -36,6 +37,25 @@ if (args.Length == 3 && string.Equals(args[0], "--vad-smoke", StringComparison.O
         args[1],
         Path.Combine(workspaceDirectory, "vad.json"),
         requireSpeech: true);
+}
+
+if (args.Length == 5 && string.Equals(args[0], "--separate-audio", StringComparison.OrdinalIgnoreCase))
+{
+    return await ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false);
+}
+
+if (args.Length == 4 && string.Equals(args[0], "--separate-smoke", StringComparison.OrdinalIgnoreCase))
+{
+    var workspaceDirectory = Path.GetFullPath(args[2]);
+    Directory.CreateDirectory(workspaceDirectory);
+    var fixturePath = Path.Combine(workspaceDirectory, "m2b-fixture.wav");
+    WriteTestWave(fixturePath);
+    return await ExecuteSeparationAsync(
+        fixturePath,
+        Path.Combine(workspaceDirectory, "audio"),
+        args[1],
+        args[3],
+        requireOutput: true);
 }
 
 if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
@@ -87,6 +107,8 @@ Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePat
 Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
 Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath>");
 Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory>");
+Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath>");
+Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath>");
 Console.WriteLine("  --data-smoke <databasePath>");
 return 0;
 
@@ -164,6 +186,69 @@ static async Task<int> ExecuteVadAsync(
 
     Console.WriteLine($"M2 VAD passed: {result.Output.Count} speech interval(s)");
     Console.WriteLine($"VAD result persisted: {detection.OutputPath}");
+    return 0;
+}
+
+static async Task<int> ExecuteSeparationAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath,
+    string modelPathArgument,
+    bool requireOutput)
+{
+    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var modelPath = Path.GetFullPath(modelPathArgument);
+    var result = await new DemucsVocalSeparator().RunAsync(new SeparateAudioArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        OutputDirectory = outputDirectoryArgument,
+        Backend = "cyh_ort",
+        Model = "htdemucs",
+        ModelPath = modelPath,
+        Target = "vocals",
+        Device = "cpu",
+    });
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Audio separation failed.");
+        return 1;
+    }
+
+    var separation = new AudioSeparationRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        Backend = "cyh_ort",
+        Model = "htdemucs",
+        Target = "vocals",
+        InputAudioPath = extraction.Artifact.Path,
+        Output = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var catalog = new SqliteAudioSeparationCatalog(databasePath);
+    await catalog.UpsertAsync(separation);
+
+    var storedSeparation = await catalog.GetAsync(extraction.RunId);
+    var latestSeparation = await catalog.GetLatestBySourceAsync(extraction.Source.Id, separation.Target);
+    if (storedSeparation?.Output.Path != result.Output.Path ||
+        latestSeparation?.RunId != extraction.RunId ||
+        !File.Exists(result.Output.Path) ||
+        (requireOutput && result.Output.Channels != 2))
+    {
+        Console.Error.WriteLine("Audio separation completed but its persisted result could not be verified.");
+        return 1;
+    }
+
+    Console.WriteLine($"M2b separation passed: {result.Output.Path}");
+    Console.WriteLine($"Separation result persisted: {extraction.RunId}");
     return 0;
 }
 
