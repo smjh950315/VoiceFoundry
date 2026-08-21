@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The first M1 vertical slice is implemented: source registration, native FFmpeg audio extraction, and durable extraction-result persistence are runnable through the application host. The remaining ML workers and full pipeline host are still separate implementation work.
+The M1 and M2 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, and durable result persistence are runnable through the application host. The remaining ML workers and full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -39,7 +39,7 @@ FFMpegAdaptor.Native/
   NativeAudioDecoder.cs  Managed boundary around CyhFFmpeg.NET
 
 VoiceFoundry.Workers/
-  Stage adapters, including the FFmpeg audio-extraction worker
+  Stage adapters, including FFmpeg extraction and the energy VAD worker
 
 VoiceFoundry.App/
   Application composition root and data smoke host
@@ -59,7 +59,15 @@ For a self-contained M1 runtime probe, use:
 dotnet run --project VoiceFoundry.App -- --extract-smoke .dotnet\smoke\m1.sqlite .dotnet\smoke\m1-workspace
 ```
 
+For the M2 extraction-to-VAD probe, use:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --vad-smoke .dotnet\smoke\m2.sqlite .dotnet\smoke\m2-workspace
+```
+
 `CyhFFmpeg.NET` supplies the managed binding and x64 native runtime assets. Run or publish the application for `win-x64` so the package's native assets are selected. The requested sample rate, channels, and PCM codec are passed through the `FFMpegAdaptor.Native` boundary.
+
+M2's `energy` backend is an explicit dependency-free development backend that reads normalized PCM/IEEE-float WAV data. The `silero` backend remains unimplemented until a pinned executable/model configuration is added; no installed package is selected implicitly.
 
 ## Build
 

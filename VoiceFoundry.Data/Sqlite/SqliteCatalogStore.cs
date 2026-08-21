@@ -50,8 +50,15 @@ internal sealed class SqliteCatalogStore
                 completed_at TEXT NOT NULL,
                 payload_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS vad_runs (
+                run_id TEXT NOT NULL PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                completed_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS ix_segments_source_id ON segments(source_id);
             CREATE INDEX IF NOT EXISTS ix_audio_extractions_source_id ON audio_extractions(source_id);
+            CREATE INDEX IF NOT EXISTS ix_vad_runs_source_id ON vad_runs(source_id);
             """;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return connection;

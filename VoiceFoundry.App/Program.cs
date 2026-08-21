@@ -3,6 +3,7 @@ using System.Text;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Workers.FFmpeg;
+using VoiceFoundry.Workers.Vad;
 
 if (args.Length == 4 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
 {
@@ -16,6 +17,25 @@ if (args.Length == 3 && string.Equals(args[0], "--extract-smoke", StringComparis
     var fixturePath = Path.Combine(workspaceDirectory, "m1-fixture.wav");
     WriteTestWave(fixturePath);
     return await ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1]);
+}
+
+if (args.Length == 5 && string.Equals(args[0], "--vad-audio", StringComparison.OrdinalIgnoreCase))
+{
+    return await ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false);
+}
+
+if (args.Length == 3 && string.Equals(args[0], "--vad-smoke", StringComparison.OrdinalIgnoreCase))
+{
+    var workspaceDirectory = Path.GetFullPath(args[2]);
+    Directory.CreateDirectory(workspaceDirectory);
+    var fixturePath = Path.Combine(workspaceDirectory, "m2-fixture.wav");
+    WriteTestWave(fixturePath);
+    return await ExecuteVadAsync(
+        fixturePath,
+        Path.Combine(workspaceDirectory, "audio"),
+        args[1],
+        Path.Combine(workspaceDirectory, "vad.json"),
+        requireSpeech: true);
 }
 
 if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
@@ -65,10 +85,89 @@ if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.
 Console.WriteLine("VoiceFoundry host commands:");
 Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
 Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
+Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath>");
+Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory>");
 Console.WriteLine("  --data-smoke <databasePath>");
 return 0;
 
 static async Task<int> ExecuteExtractionAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath)
+{
+    var execution = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath);
+    if (execution.Artifact is null)
+    {
+        Console.Error.WriteLine(execution.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    Console.WriteLine($"Audio extraction passed: {execution.Artifact.Path}");
+    Console.WriteLine($"Source registered: {execution.Source.Id}; run persisted: {execution.RunId}");
+    return 0;
+}
+
+static async Task<int> ExecuteVadAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath,
+    string vadOutputPath,
+    bool requireSpeech)
+{
+    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var result = await new EnergyVadWorker().RunAsync(new VadArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        OutputPath = vadOutputPath,
+        Backend = "energy",
+        SampleRate = extraction.Artifact.SampleRate,
+        Threshold = 0.05,
+        MinSpeechDurationMilliseconds = 250,
+        MinSilenceDurationMilliseconds = 150,
+    });
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Voice-activity detection failed.");
+        return 1;
+    }
+
+    var detection = new SpeechDetectionRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        OutputPath = Path.GetFullPath(vadOutputPath),
+        Intervals = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var catalog = new SqliteSpeechIntervalCatalog(databasePath);
+    await catalog.UpsertAsync(detection);
+
+    var storedDetection = await catalog.GetAsync(extraction.RunId);
+    var latestDetection = await catalog.GetLatestBySourceAsync(extraction.Source.Id);
+    if (storedDetection?.RunId != extraction.RunId ||
+        latestDetection?.RunId != extraction.RunId ||
+        storedDetection.Intervals.Count != result.Output.Count ||
+        !File.Exists(detection.OutputPath) ||
+        (requireSpeech && result.Output.Count == 0))
+    {
+        Console.Error.WriteLine("VAD completed but its persisted result could not be verified.");
+        return 1;
+    }
+
+    Console.WriteLine($"M2 VAD passed: {result.Output.Count} speech interval(s)");
+    Console.WriteLine($"VAD result persisted: {detection.OutputPath}");
+    return 0;
+}
+
+static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
     string sourcePathArgument,
     string outputDirectoryArgument,
     string databasePath)
@@ -94,8 +193,7 @@ static async Task<int> ExecuteExtractionAsync(
 
     if (!result.IsSuccessful || result.Output is null)
     {
-        Console.Error.WriteLine(result.Message ?? "Audio extraction failed.");
-        return 1;
+        return (source, runId, null, result.Message ?? "Audio extraction failed.");
     }
 
     var extraction = new AudioExtractionRecord
@@ -114,13 +212,10 @@ static async Task<int> ExecuteExtractionAsync(
         storedExtraction?.Artifact.Path != result.Output.Path ||
         latestExtraction?.RunId != runId)
     {
-        Console.Error.WriteLine("Audio extraction completed but its catalog record could not be verified.");
-        return 1;
+        return (source, runId, null, "Audio extraction completed but its catalog record could not be verified.");
     }
 
-    Console.WriteLine($"Audio extraction passed: {result.Output.Path}");
-    Console.WriteLine($"Source registered: {source.Id}; run persisted: {runId}");
-    return 0;
+    return (source, runId, result.Output, null);
 }
 
 static string BuildStableSourceId(string sourcePath)
@@ -156,7 +251,10 @@ static void WriteTestWave(string path)
 
     for (var sample = 0; sample < sampleCount; sample++)
     {
-        var amplitude = Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2;
+        var inTone = sample >= sampleRate / 4 && sample < sampleRate * 3 / 4;
+        var amplitude = inTone
+            ? Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2
+            : 0;
         writer.Write((short)amplitude);
     }
 }

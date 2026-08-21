@@ -36,7 +36,7 @@ The following records are shared by workers, orchestration, catalogs, and future
 | Area | Core types |
 | --- | --- |
 | Input and audio | `SourceMedia`, `AudioArtifact` |
-| Speech analysis | `SpeechInterval`, `SpeakerTurn`, `SpeakerMatch` |
+| Speech analysis | `SpeechInterval`, `SpeechDetectionRecord`, `SpeakerTurn`, `SpeakerMatch` |
 | Transcript | `TranscriptSegment`, `WordTiming` |
 | Dataset segment | `VoiceSegment`, `QualityAssessment`, `ReviewDecision`, `AuthorizationDecision` |
 | Run results | `WorkerResult<T>`, `PipelineStageResult`, `PipelineRunResult`, `AudioExtractionRecord`, `ExportedDataset` |
@@ -50,7 +50,7 @@ Every interface has its own `.cs` file under `VoiceFoundry.Core/Abstractions`.
 
 - Worker contracts isolate each processing stage.
 - `IVoiceFoundryPipeline` is the orchestration entry point.
-- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, and `IAudioExtractionCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
+- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, and `ISpeechIntervalCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
 
 ## Pipeline data flow
 
@@ -85,12 +85,13 @@ The Core catalog ports are intentionally small:
 - `ISegmentCatalog` stores extracted segments and their review/authorization state.
 - `IDatasetCatalog` records exported manifest metadata.
 - `IAudioExtractionCatalog` stores the artifact and completion metadata for a successful extraction run.
+- `ISpeechIntervalCatalog` stores the intervals and output artifact for a completed VAD run.
 
-The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction and persists the completed artifact through `SqliteAudioExtractionCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
+The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction, persists the completed artifact through `SqliteAudioExtractionCatalog`, then persists VAD output through `SqliteSpeechIntervalCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
 
 ## External worker boundary
 
-The stage interfaces allow adapters to wrap external processes or managed libraries. A future process adapter should translate provider arguments into a stable command/input format and translate provider output into Core records. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
+The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. A future Silero process adapter should translate provider arguments into a stable command/input format and translate provider output into Core records; it must be selected by explicit executable/model configuration. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
 
 ## Composition example
 
@@ -113,7 +114,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1 and `--extract-smoke <database-path> <workspace-directory>` for a deterministic native-decoder fixture. `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, and `--extract-smoke`/`--vad-smoke` deterministic fixtures. `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence.
 
 ## Design constraints
 
