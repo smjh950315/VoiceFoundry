@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, and M4 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, provider-neutral diarization contracts, Community-1 ONNX diarization, and durable result persistence are runnable through the application host. Speaker identification, transcription, review, export, and the full pipeline host are still separate implementation work.
+The M1, M2, M2b, M3, M4, and M5 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, and durable result persistence are runnable through the application host. Transcription, review, export, and the full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -43,7 +43,8 @@ CyhOrtAdapter.Native/
 
 VoiceFoundry.Workers/
   Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
-  Community-1 ONNX diarization, and the dependency-free single-speaker backend
+  Community-1 ONNX diarization, ECAPA ONNX speaker identification, and the
+  dependency-free single-speaker backend
 
 VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
@@ -110,6 +111,20 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-smoke 
 ```
 
 The smoke command uses a synthetic tone, so a successful exit proves model loading, tensor invocation, result serialization, and catalog persistence—not diarization quality. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
+
+M5 adds `speechbrain_onnx` speaker identification with the [losfen ECAPA ONNX model](https://huggingface.co/losfen/spkrec-ecapa-voxceleb-onnx). The adapter consumes the model's ordered `feats` and `wav_lens` float inputs, computes 16 kHz 80-bin mean-normalized Fbanks, averages normalized enrollment embeddings, and compares each diarized turn by cosine similarity. The threshold is explicit and the model path is required:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-audio <source-media> <output-directory> <database-path> <model-path> <enrollment-audio-wav> <speaker-turns-json> <target-speaker>
+```
+
+For a deterministic model and persistence probe:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-smoke <database-path> <workspace-directory> <model-path>
+```
+
+The selected model repository provides `preprocess_config.json` with 16 kHz audio, 400-sample windows, 160-sample hops, 80 mel bins, and sentence-level mean normalization. The M5 smoke uses the same synthetic tone for enrollment and target audio; it validates the two-input ONNX call and match persistence, not speaker-recognition quality. Representative enrollment/target speech and threshold calibration remain required.
 
 ## Build
 

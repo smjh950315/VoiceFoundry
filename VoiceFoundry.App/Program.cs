@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using VoiceFoundry.App.Host;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
@@ -7,6 +8,7 @@ using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Workers.Diarization;
 using VoiceFoundry.Workers.FFmpeg;
 using VoiceFoundry.Workers.Separation;
+using VoiceFoundry.Workers.SpeakerIdentification;
 using VoiceFoundry.Workers.Vad;
 
 using var shutdown = new CancellationTokenSource();
@@ -116,6 +118,32 @@ try
             cancellationToken);
     }
 
+    if (args.Length == 4 && string.Equals(args[0], "--identify-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+    {
+        var workspaceDirectory = Path.GetFullPath(args[2]);
+        Directory.CreateDirectory(workspaceDirectory);
+        var fixturePath = Path.Combine(workspaceDirectory, "m5-fixture.wav");
+        WriteTestWave(fixturePath, durationSeconds: 12);
+        return await ExecuteOnnxSpeakerIdentificationSmokeAsync(
+            args[1],
+            workspaceDirectory,
+            args[3],
+            cancellationToken);
+    }
+
+    if (args.Length == 8 && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
+    {
+        return await ExecuteOnnxSpeakerIdentificationAudioAsync(
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            args[5],
+            args[6],
+            args[7],
+            cancellationToken);
+    }
+
     if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
     {
         var databasePath = args[1];
@@ -170,6 +198,8 @@ try
     Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
     Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath>");
     Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
+    Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
+    Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
     Console.WriteLine("  --data-smoke <databasePath>");
     return 0;
 }
@@ -448,6 +478,175 @@ static async Task<int> ExecuteOnnxDiarizationAsync(
 
     Console.WriteLine($"M4 ONNX diarization completed: {result.Output.Count} speaker turn(s)");
     Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
+    return 0;
+}
+
+static async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
+    string databasePath,
+    string workspaceDirectory,
+    string modelPathArgument,
+    CancellationToken cancellationToken)
+{
+    var fixturePath = Path.Combine(Path.GetFullPath(workspaceDirectory), "m5-fixture.wav");
+    var extraction = await RunExtractionAsync(
+        fixturePath,
+        Path.Combine(workspaceDirectory, "audio"),
+        databasePath,
+        cancellationToken);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var turns = new[]
+    {
+        new SpeakerTurn
+        {
+            Id = "turn-0000",
+            StartSeconds = 3,
+            EndSeconds = 9,
+            Speaker = "speaker-1",
+        },
+    };
+    return await ExecuteOnnxSpeakerIdentificationAsync(
+        extraction,
+        databasePath,
+        Path.Combine(workspaceDirectory, "speaker-matches.json"),
+        modelPathArgument,
+        new[] { extraction.Artifact },
+        turns,
+        "speaker-1",
+        cancellationToken);
+}
+
+static async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath,
+    string modelPathArgument,
+    string enrollmentAudioPathArgument,
+    string speakerTurnsPathArgument,
+    string targetSpeaker,
+    CancellationToken cancellationToken)
+{
+    var turnsPath = Path.GetFullPath(speakerTurnsPathArgument);
+    var enrollmentPath = Path.GetFullPath(enrollmentAudioPathArgument);
+    if (!File.Exists(turnsPath))
+    {
+        Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
+        return 1;
+    }
+    if (!File.Exists(enrollmentPath))
+    {
+        Console.Error.WriteLine($"The enrollment WAV file was not found: {enrollmentPath}");
+        return 1;
+    }
+
+    SpeakerTurn[]? turns;
+    await using (var stream = File.OpenRead(turnsPath))
+    {
+        turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
+            stream,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web),
+            cancellationToken).ConfigureAwait(false);
+    }
+    if (turns is null)
+    {
+        Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
+        return 1;
+    }
+
+    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    return await ExecuteOnnxSpeakerIdentificationAsync(
+        extraction,
+        databasePath,
+        Path.Combine(Path.GetFullPath(outputDirectoryArgument), "speaker-matches.json"),
+        modelPathArgument,
+        new[]
+        {
+            new AudioArtifact
+            {
+                Path = enrollmentPath,
+                SampleRate = 16_000,
+                Channels = 1,
+                Duration = TimeSpan.Zero,
+            },
+        },
+        turns,
+        targetSpeaker,
+        cancellationToken);
+}
+
+static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
+    (SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error) extraction,
+    string databasePath,
+    string outputPath,
+    string modelPathArgument,
+    IReadOnlyList<AudioArtifact> enrollmentAudio,
+    IReadOnlyList<SpeakerTurn> turns,
+    string targetSpeaker,
+    CancellationToken cancellationToken)
+{
+    if (extraction.Artifact is null)
+        return 1;
+
+    var result = await new EcapaOnnxSpeakerIdentificationWorker().RunAsync(new SpeakerIdentificationArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        SpeakerTurns = turns,
+        EnrollmentAudio = enrollmentAudio,
+        TargetSpeaker = targetSpeaker,
+        OutputPath = outputPath,
+        Backend = "speechbrain_onnx",
+        Model = "spkrec-ecapa-voxceleb-onnx",
+        ModelPath = Path.GetFullPath(modelPathArgument),
+        Threshold = 0.25,
+    }, cancellationToken);
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Speaker identification failed.");
+        return 1;
+    }
+
+    var identification = new SpeakerIdentificationRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        Backend = "speechbrain_onnx",
+        Model = "spkrec-ecapa-voxceleb-onnx",
+        InputAudioPath = extraction.Artifact.Path,
+        EnrollmentAudioPaths = enrollmentAudio.Select(audio => Path.GetFullPath(audio.Path)).ToArray(),
+        TargetSpeaker = targetSpeaker,
+        OutputPath = Path.GetFullPath(outputPath),
+        Matches = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var catalog = new SqliteSpeakerMatchCatalog(databasePath);
+    await catalog.UpsertAsync(identification, cancellationToken);
+
+    var storedIdentification = await catalog.GetAsync(extraction.RunId, cancellationToken);
+    var latestIdentification = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+    if (storedIdentification?.RunId != extraction.RunId ||
+        latestIdentification?.RunId != extraction.RunId ||
+        storedIdentification.Matches.Count != result.Output.Count ||
+        !File.Exists(identification.OutputPath))
+    {
+        Console.Error.WriteLine("Speaker identification completed but its persisted result could not be verified.");
+        return 1;
+    }
+
+    var matched = result.Output.Count(match => match.IsMatch);
+    Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched");
+    Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
     return 0;
 }
 

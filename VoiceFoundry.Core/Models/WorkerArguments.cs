@@ -63,6 +63,7 @@ public sealed record SpeakerIdentificationArguments : WorkerArguments
     public required string OutputPath { get; init; }
     public string Backend { get; init; } = "speechbrain";
     public string Model { get; init; } = "speechbrain/spkrec-ecapa-voxceleb";
+    public string? ModelPath { get; init; }
     public double Threshold { get; init; } = 0.25;
 }
 

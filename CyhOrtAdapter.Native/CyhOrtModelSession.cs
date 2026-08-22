@@ -60,45 +60,76 @@ public sealed class CyhOrtModelSession : IDisposable
         ReadOnlySpan<float> input,
         IReadOnlyList<long> inputShape)
     {
-        ThrowIfDisposed();
-        ArgumentNullException.ThrowIfNull(inputShape);
-
-        if (_inputs.Count != 1 || _outputs.Count < 1)
-            throw new NotSupportedException("This façade supports one-input ONNX models with at least one output.");
-        if (_inputs[0].ElementType != NativeTensorElementType.Float32)
-            throw new NotSupportedException("The ONNX model input is not float32.");
-        if (inputShape.Count == 0 || inputShape.Any(dimension => dimension <= 0))
-            throw new ArgumentException("The input tensor shape must contain positive dimensions.", nameof(inputShape));
-
-        var elementCount = inputShape.Aggregate(1L, checked((count, dimension) => count * dimension));
-        if (elementCount != input.Length)
+        return RunFloat32(new[]
         {
-            throw new ArgumentException(
-                $"The input contains {input.Length} values, but the requested shape contains {elementCount}.",
-                nameof(input));
-        }
+            new NativeFloatTensorInput(inputShape, input.ToArray()),
+        });
+    }
 
-        var inputBytes = MemoryMarshal.AsBytes(input).ToArray();
-        using var memory = _environment.AllocateMemory(checked((ulong)inputBytes.Length));
-        memory.Write(inputBytes);
-        using var tensor = _environment.CreateTensor(
-            memory,
-            inputShape.ToArray(),
-            CyhOrtTensorElementType.Float);
+    public NativeFloatTensor RunFloat32(IReadOnlyList<NativeFloatTensorInput> tensorInputs)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(tensorInputs);
+
+        if (_outputs.Count < 1)
+            throw new NotSupportedException("The ONNX model has no outputs.");
+        if (tensorInputs.Count != _inputs.Count)
+            throw new NotSupportedException($"The ONNX model requires {_inputs.Count} inputs, but {tensorInputs.Count} were supplied.");
+
         using var inputs = _environment.CreateTensorArray();
-        inputs.Add(tensor);
-        using var outputs = _environment.Run(inputs);
-        using var output = outputs.GetTensor(0);
+        var memories = new List<IDisposable>(tensorInputs.Count);
+        var tensors = new List<IDisposable>(tensorInputs.Count);
+        try
+        {
+            for (var index = 0; index < tensorInputs.Count; index++)
+            {
+                var modelInput = _inputs[index];
+                var tensorInput = tensorInputs[index];
+                if (modelInput.ElementType != NativeTensorElementType.Float32)
+                    throw new NotSupportedException($"The ONNX model input '{modelInput.Name}' is not float32.");
+                if (tensorInput.Shape.Count == 0 || tensorInput.Shape.Any(dimension => dimension <= 0))
+                    throw new ArgumentException("The input tensor shape must contain positive dimensions.", nameof(tensorInputs));
 
-        if (output.ElementType != CyhOrtTensorElementType.Float)
-            throw new NotSupportedException("The ONNX model output is not float32.");
+                var elementCount = tensorInput.Shape.Aggregate(1L, checked((count, dimension) => count * dimension));
+                if (elementCount != tensorInput.Data.Length)
+                {
+                    throw new ArgumentException(
+                        $"Input {index} contains {tensorInput.Data.Length} values, but its requested shape contains {elementCount}.",
+                        nameof(tensorInputs));
+                }
 
-        var outputBytes = output.GetData();
-        if (outputBytes.Length % sizeof(float) != 0)
-            throw new InvalidDataException("The ONNX model output is not aligned to float32 values.");
+                var inputBytes = MemoryMarshal.AsBytes(tensorInput.Data.AsSpan()).ToArray();
+                var memory = _environment.AllocateMemory(checked((ulong)inputBytes.Length));
+                memory.Write(inputBytes);
+                var tensor = _environment.CreateTensor(
+                    memory,
+                    tensorInput.Shape.ToArray(),
+                    CyhOrtTensorElementType.Float);
+                memories.Add(memory);
+                tensors.Add(tensor);
+                inputs.Add(tensor);
+            }
 
-        var outputData = MemoryMarshal.Cast<byte, float>(outputBytes).ToArray();
-        return new NativeFloatTensor(output.Shape, outputData);
+            using var outputs = _environment.Run(inputs);
+            using var output = outputs.GetTensor(0);
+
+            if (output.ElementType != CyhOrtTensorElementType.Float)
+                throw new NotSupportedException("The ONNX model output is not float32.");
+
+            var outputBytes = output.GetData();
+            if (outputBytes.Length % sizeof(float) != 0)
+                throw new InvalidDataException("The ONNX model output is not aligned to float32 values.");
+
+            var outputData = MemoryMarshal.Cast<byte, float>(outputBytes).ToArray();
+            return new NativeFloatTensor(output.Shape, outputData);
+        }
+        finally
+        {
+            for (var index = tensors.Count - 1; index >= 0; index--)
+                tensors[index].Dispose();
+            for (var index = memories.Count - 1; index >= 0; index--)
+                memories[index].Dispose();
+        }
     }
 
     public void Dispose()
