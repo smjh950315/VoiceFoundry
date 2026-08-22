@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, and provider-neutral M3 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, single-speaker diarization development processing, and durable result persistence are runnable through the application host. Real multi-speaker ML workers and the full pipeline host are still separate implementation work.
+The M1, M2, M2b, M3, and M4 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, provider-neutral diarization contracts, Community-1 ONNX diarization, and durable result persistence are runnable through the application host. Speaker identification, transcription, review, export, and the full pipeline host are still separate implementation work.
 
 ## Current pipeline
 
@@ -43,7 +43,7 @@ CyhOrtAdapter.Native/
 
 VoiceFoundry.Workers/
   Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
-  and the dependency-free single-speaker diarization backend
+  Community-1 ONNX diarization, and the dependency-free single-speaker backend
 
 VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
@@ -89,13 +89,27 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-smoke <dat
 
 The sample model is `samples/demucs/htdemucs.onnx`. Its large binary should be managed through the project's model-artifact policy (for example Git LFS or external model storage), rather than ordinary source history.
 
-M3 currently provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
+M3 provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
 
 ```powershell
 dotnet run --project VoiceFoundry.App -- --diarize-smoke <database-path> <workspace-directory> [config-path]
 ```
 
-The optional JSON configuration selects the diarization backend/model and speaker-count bounds. `single_speaker` is intentionally not a real diarization model; adding multi-speaker inference is the next step that requires a provider-specific runtime.
+The optional JSON configuration selects the diarization backend/model and speaker-count bounds. `single_speaker` is intentionally not a real diarization model.
+
+M4 adds an explicit `community1_onnx` backend for the two-model Community-1 ONNX conversion: `segmentation-community-1.onnx` detects powerset speaker activity and `embedding_model.onnx` produces 256-value speaker embeddings. The adapter owns audio normalization, 80-bin filter-bank extraction, embedding clustering, overlap labeling, JSON output, and the existing SQLite persistence path. Model files are never discovered implicitly:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-audio <source-media> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>
+```
+
+For a deterministic model-contract and persistence probe:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>
+```
+
+The smoke command uses a synthetic tone, so a successful exit proves model loading, tensor invocation, result serialization, and catalog persistence—not diarization quality. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
 
 ## Build
 

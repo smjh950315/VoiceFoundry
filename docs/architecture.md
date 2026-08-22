@@ -18,6 +18,8 @@ flowchart LR
     Workers --> OrtAdapter[CyhOrtAdapter.Native]
     OrtAdapter --> OrtPackage[CyhOrt.NET package]
     Workers --> DevDiarization[Single-speaker development worker]
+    Workers --> CommunityDiarization[Community-1 ONNX diarization worker]
+    CommunityDiarization --> OrtAdapter
     Data --> Core
     Workers --> Core
 ```
@@ -29,6 +31,8 @@ flowchart LR
 - `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes it only through `FFMpegAdaptor.Native`.
 - `CyhOrtAdapter.Native` is the managed ONNX Runtime boundary. It owns the `CyhOrt.NET` package reference and translates model metadata and float tensors into a neutral API for Workers. The `CyhOrt.NET` source checkout is inspected for API details only; it is not a project reference of this solution.
 - `SingleSpeakerDiarizationWorker` is a provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
+- `CommunityOnnxDiarizationWorker` is the M4 ONNX adapter. It uses `CyhOrtAdapter.Native` for the explicit Community-1 segmentation and embedding models, computes the required filter-bank features, clusters normalized embeddings, and maps the result to Core speaker turns. It does not add an ONNX package reference of its own.
+- Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
@@ -98,7 +102,7 @@ The current `VoiceFoundry.Data` project provides SQLite implementations and keep
 
 ## External worker boundary
 
-The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. A real multi-speaker diarization adapter should translate provider arguments into a stable command/input format and translate provider output into Core records; it must be selected by explicit executable/model configuration. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
+The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. M4 provides `CommunityOnnxDiarizationWorker`, which runs 10-second segmentation windows, converts solo activity to 16 kHz filter-bank inputs for the embedding model, greedily clusters normalized embeddings, and translates the stitched timeline into Core records. The M4 adapter is an integration implementation; its current smoke fixture does not establish speech-quality accuracy. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
 
 ## Composition example
 
@@ -121,7 +125,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, and `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, and `--diarize-smoke <database-path> <workspace-directory> [config-path]` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, and `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, and `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 
@@ -129,5 +133,5 @@ The current host exposes `--extract-audio <source-path> <output-directory> <data
 2. Keep one public interface per source file.
 3. Preserve explicit stage status and diagnostics in run results.
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
-5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite, `FFMpegAdaptor.Native` owns the FFmpeg package, and `CyhOrtAdapter.Native` owns the ONNX package. The provider-neutral M3 worker adds no package.
+5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite, `FFMpegAdaptor.Native` owns the FFmpeg package, and `CyhOrtAdapter.Native` owns the ONNX package. M3 adds no package, and M4 reuses the existing ONNX adapter boundary.
 6. Mark a capability as implemented only after its adapter or persistence path is present and validated.

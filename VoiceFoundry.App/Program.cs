@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using VoiceFoundry.App.Host;
+using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Workers.Diarization;
@@ -87,6 +88,34 @@ try
             cancellationToken);
     }
 
+    if (args.Length == 5 && string.Equals(args[0], "--diarize-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+    {
+        var workspaceDirectory = Path.GetFullPath(args[2]);
+        Directory.CreateDirectory(workspaceDirectory);
+        var fixturePath = Path.Combine(workspaceDirectory, "m4-fixture.wav");
+        WriteTestWave(fixturePath, durationSeconds: 12);
+        return await ExecuteOnnxDiarizationAsync(
+            fixturePath,
+            Path.Combine(workspaceDirectory, "audio"),
+            args[1],
+            Path.Combine(workspaceDirectory, "diarization.json"),
+            args[3],
+            args[4],
+            cancellationToken);
+    }
+
+    if (args.Length == 6 && string.Equals(args[0], "--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase))
+    {
+        return await ExecuteOnnxDiarizationAsync(
+            args[1],
+            args[2],
+            args[3],
+            Path.Combine(Path.GetFullPath(args[2]), "diarization.json"),
+            args[4],
+            args[5],
+            cancellationToken);
+    }
+
     if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
     {
         var databasePath = args[1];
@@ -139,6 +168,8 @@ try
     Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath>");
     Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath>");
     Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
+    Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath>");
+    Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
     Console.WriteLine("  --data-smoke <databasePath>");
     return 0;
 }
@@ -324,6 +355,102 @@ static async Task<int> ExecuteDiarizationAsync(
     return 0;
 }
 
+static async Task<int> ExecuteOnnxDiarizationAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath,
+    string diarizationOutputPath,
+    string segmentationModelPathArgument,
+    string embeddingModelPathArgument,
+    CancellationToken cancellationToken)
+{
+    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
+    Directory.CreateDirectory(diarizationDirectory);
+    var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
+    var vad = await new EnergyVadWorker().RunAsync(new VadArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        OutputPath = vadOutputPath,
+        Backend = "energy",
+        SampleRate = extraction.Artifact.SampleRate,
+        Threshold = 0.05,
+        MinSpeechDurationMilliseconds = 250,
+        MinSilenceDurationMilliseconds = 150,
+    }, cancellationToken);
+    if (!vad.IsSuccessful || vad.Output is null)
+    {
+        Console.Error.WriteLine(vad.Message ?? "Voice-activity detection failed.");
+        return 1;
+    }
+
+    var detection = new SpeechDetectionRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        OutputPath = Path.GetFullPath(vadOutputPath),
+        Intervals = vad.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
+    await vadCatalog.UpsertAsync(detection, cancellationToken);
+
+    var result = await new CommunityOnnxDiarizationWorker().RunAsync(new DiarizationArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        SpeechIntervals = vad.Output,
+        OutputPath = diarizationOutputPath,
+        Backend = "community1_onnx",
+        Model = "speaker-diarization-community-1-onnx",
+        SegmentationModelPath = Path.GetFullPath(segmentationModelPathArgument),
+        EmbeddingModelPath = Path.GetFullPath(embeddingModelPathArgument),
+    }, cancellationToken);
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "ONNX diarization failed.");
+        return 1;
+    }
+
+    var diarization = new SpeakerDiarizationRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        Backend = "community1_onnx",
+        Model = "speaker-diarization-community-1-onnx",
+        InputAudioPath = extraction.Artifact.Path,
+        OutputPath = Path.GetFullPath(diarizationOutputPath),
+        Turns = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var catalog = new SqliteSpeakerTurnCatalog(databasePath);
+    await catalog.UpsertAsync(diarization, cancellationToken);
+
+    var storedDiarization = await catalog.GetAsync(extraction.RunId, cancellationToken);
+    var latestDiarization = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+    if (storedDiarization?.RunId != extraction.RunId ||
+        latestDiarization?.RunId != extraction.RunId ||
+        storedDiarization.Turns.Count != result.Output.Count ||
+        !File.Exists(diarization.OutputPath))
+    {
+        Console.Error.WriteLine("ONNX diarization completed but its persisted result could not be verified.");
+        return 1;
+    }
+
+    Console.WriteLine($"M4 ONNX diarization completed: {result.Output.Count} speaker turn(s)");
+    Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
+    return 0;
+}
+
 static async Task<int> ExecuteSeparationAsync(
     string sourcePathArgument,
     string outputDirectoryArgument,
@@ -447,14 +574,14 @@ static string BuildStableSourceId(string sourcePath)
     return $"source-{hash[..16].ToLowerInvariant()}";
 }
 
-static void WriteTestWave(string path)
+static void WriteTestWave(string path, int durationSeconds = 1)
 {
     const int sampleRate = 44_100;
     const short channels = 1;
     const short bitsPerSample = 16;
-    const int sampleCount = sampleRate;
+    var sampleCount = checked(sampleRate * durationSeconds);
     const short blockAlign = channels * (bitsPerSample / 8);
-    const int dataSize = sampleCount * blockAlign;
+    var dataSize = checked(sampleCount * blockAlign);
 
     using var stream = File.Create(path);
     using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: false);
@@ -473,7 +600,7 @@ static void WriteTestWave(string path)
 
     for (var sample = 0; sample < sampleCount; sample++)
     {
-        var inTone = sample >= sampleRate / 4 && sample < sampleRate * 3 / 4;
+        var inTone = sample >= sampleCount / 4 && sample < sampleCount * 3 / 4;
         var amplitude = inTone
             ? Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2
             : 0;

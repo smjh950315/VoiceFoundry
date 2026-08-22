@@ -49,6 +49,9 @@ public sealed record DiarizationArguments : WorkerArguments
     public int? ExpectedSpeakerCount { get; init; }
     public int? MinimumSpeakerCount { get; init; }
     public int? MaximumSpeakerCount { get; init; }
+    public string? SegmentationModelPath { get; init; }
+    public string? EmbeddingModelPath { get; init; }
+    public double EmbeddingDistanceThreshold { get; init; } = 0.7046;
 }
 
 public sealed record SpeakerIdentificationArguments : WorkerArguments
