@@ -174,8 +174,15 @@ public sealed class CyhOrtModelSession : IDisposable
                     : value.ElementType == CyhOrtTensorElementType.Bool
                         ? NativeTensorElementType.Bool
                 : NativeTensorElementType.Undefined,
-            value.Shape.Select(dimension => dimension > 0 ? dimension : -1).ToArray(),
+            MapShape(value.Shape),
             value.TypeName))
+        .ToArray();
+
+    private static long[] MapShape(IEnumerable<CyhOrtShapeValue> shape) => shape
+        .Select(dimension =>
+            dimension.Type == CyhOrtShapeValueType.Integer && dimension.Length > 0
+                ? dimension.Length
+                : -1)
         .ToArray();
 
     private void ThrowIfDisposed()
