@@ -143,6 +143,9 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
 
         while (offsetMillis < durationMillis)
         {
+            if (durationMillis - offsetMillis < (uint)audioFormat.SampleRate)
+                break;
+
             cancellationToken.ThrowIfCancellationRequested();
 
             var requestedDuration = Math.Min(
