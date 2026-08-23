@@ -75,11 +75,14 @@ public sealed record TranscriptionArguments : WorkerArguments
     public required string OutputPath { get; init; }
     public string Backend { get; init; } = "whisperx";
     public string Model { get; init; } = "small";
+    /// <summary>Directory containing the Whisper tokenizer files and ONNX model files.</summary>
+    public string? ModelPath { get; init; }
     public string Language { get; init; } = "en";
     public string Device { get; init; } = "cpu";
     public string ComputeType { get; init; } = "int8";
     public bool AlignWords { get; init; } = true;
     public int BatchSize { get; init; } = 1;
+    public int MaxTokens { get; init; } = 128;
 }
 
 public sealed record QualityArguments : WorkerArguments

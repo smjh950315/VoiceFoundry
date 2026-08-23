@@ -22,6 +22,8 @@ flowchart LR
     CommunityDiarization --> OrtAdapter
     Workers --> EcapaIdentification[ECAPA ONNX identification worker]
     EcapaIdentification --> OrtAdapter
+    Workers --> WhisperTranscription[Whisper ONNX transcription worker]
+    WhisperTranscription --> OrtAdapter
     Data --> Core
     Workers --> Core
 ```
@@ -35,6 +37,7 @@ flowchart LR
 - `SingleSpeakerDiarizationWorker` is a provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
 - `CommunityOnnxDiarizationWorker` is the M4 ONNX adapter. It uses `CyhOrtAdapter.Native` for the explicit Community-1 segmentation and embedding models, computes the required filter-bank features, clusters normalized embeddings, and maps the result to Core speaker turns. It does not add an ONNX package reference of its own.
 - `EcapaOnnxSpeakerIdentificationWorker` is the M5 speaker-identification adapter. It uses the same `CyhOrtAdapter.Native` boundary, supplies the ordered `feats` and `wav_lens` inputs required by the selected ECAPA export, and maps cosine comparisons to Core `SpeakerMatch` records.
+- `WhisperOnnxTranscriptionWorker` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
@@ -62,7 +65,7 @@ Every interface has its own `.cs` file under `VoiceFoundry.Core/Abstractions`.
 
 - Worker contracts isolate each processing stage.
 - `IVoiceFoundryPipeline` is the orchestration entry point.
-- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, `IAudioSeparationCatalog`, `ISpeechIntervalCatalog`, `ISpeakerTurnCatalog`, and `ISpeakerMatchCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
+- `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, `IAudioSeparationCatalog`, `ISpeechIntervalCatalog`, `ISpeakerTurnCatalog`, `ISpeakerMatchCatalog`, and `ITranscriptCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
 
 ## Pipeline data flow
 
@@ -101,12 +104,13 @@ The Core catalog ports are intentionally small:
 - `ISpeechIntervalCatalog` stores the intervals and output artifact for a completed VAD run.
 - `ISpeakerTurnCatalog` stores labeled speaker turns and the diarization output artifact for a completed diarization run.
 - `ISpeakerMatchCatalog` stores enrollment metadata, target-speaker identity, match scores, and the identification output artifact for a completed speaker-identification run.
+- `ITranscriptCatalog` stores model identity, language, coarse transcript segments, and the transcription output artifact for a completed transcription run.
 
-The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction, persists the completed artifact through `SqliteAudioExtractionCatalog`, persists separation output through `SqliteAudioSeparationCatalog`, persists VAD output through `SqliteSpeechIntervalCatalog`, persists speaker turns through `SqliteSpeakerTurnCatalog`, then persists speaker matches through `SqliteSpeakerMatchCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
+The current `VoiceFoundry.Data` project provides SQLite implementations and keeps database-specific types behind the Core interfaces. The App registers a source before extraction, persists the completed artifact through `SqliteAudioExtractionCatalog`, persists separation output through `SqliteAudioSeparationCatalog`, persists VAD output through `SqliteSpeechIntervalCatalog`, persists speaker turns through `SqliteSpeakerTurnCatalog`, persists speaker matches through `SqliteSpeakerMatchCatalog`, then persists transcription output through `SqliteTranscriptCatalog`. Future file or server backends can be added beside `Sqlite` without moving persistence concerns into Core.
 
 ## External worker boundary
 
-The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. M4 provides `CommunityOnnxDiarizationWorker`, which runs 10-second segmentation windows, converts solo activity to 16 kHz filter-bank inputs for the embedding model, greedily clusters normalized embeddings, and translates the stitched timeline into Core records. M5 provides `EcapaOnnxSpeakerIdentificationWorker`, which computes mean-normalized 80-bin Fbanks for enrollment and diarized turns, invokes the two-input ECAPA model, and maps cosine similarity to `SpeakerMatch` records. M4/M5 are integration implementations; their synthetic fixtures do not establish speech-quality accuracy or threshold calibration. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
+The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. M4 provides `CommunityOnnxDiarizationWorker`, which runs 10-second segmentation windows, converts solo activity to 16 kHz filter-bank inputs for the embedding model, greedily clusters normalized embeddings, and translates the stitched timeline into Core records. M5 provides `EcapaOnnxSpeakerIdentificationWorker`, which computes mean-normalized 80-bin Fbanks for enrollment and diarized turns, invokes the two-input ECAPA model, and maps cosine similarity to `SpeakerMatch` records. M6 provides `WhisperOnnxTranscriptionWorker`, which consumes the local large-v3-turbo metadata and non-merged encoder/decoder graphs and writes coarse turn-level transcript segments. M4/M5/M6 are integration implementations; their synthetic fixtures do not establish speech-quality accuracy, threshold calibration, or transcription accuracy. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
 
 ## Composition example
 
@@ -129,7 +133,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, and `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, and `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 

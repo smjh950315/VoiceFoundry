@@ -7,6 +7,8 @@ public enum NativeTensorElementType
 {
     Undefined,
     Float32,
+    Int64,
+    Bool,
 }
 
 public sealed record NativeModelValueInfo(
@@ -68,6 +70,12 @@ public sealed class CyhOrtModelSession : IDisposable
 
     public NativeFloatTensor RunFloat32(IReadOnlyList<NativeFloatTensorInput> tensorInputs)
     {
+        ArgumentNullException.ThrowIfNull(tensorInputs);
+        return RunFloat32(tensorInputs.Select(input => NativeTensorInput.Float32(input.Shape, input.Data)).ToArray());
+    }
+
+    public NativeFloatTensor RunFloat32(IReadOnlyList<NativeTensorInput> tensorInputs)
+    {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(tensorInputs);
 
@@ -85,26 +93,39 @@ public sealed class CyhOrtModelSession : IDisposable
             {
                 var modelInput = _inputs[index];
                 var tensorInput = tensorInputs[index];
-                if (modelInput.ElementType != NativeTensorElementType.Float32)
-                    throw new NotSupportedException($"The ONNX model input '{modelInput.Name}' is not float32.");
+                if (modelInput.ElementType != tensorInput.ElementType)
+                    throw new NotSupportedException($"The ONNX model input '{modelInput.Name}' requires {modelInput.ElementType}, but {tensorInput.ElementType} was supplied.");
                 if (tensorInput.Shape.Count == 0 || tensorInput.Shape.Any(dimension => dimension <= 0))
                     throw new ArgumentException("The input tensor shape must contain positive dimensions.", nameof(tensorInputs));
 
                 var elementCount = tensorInput.Shape.Aggregate(1L, checked((count, dimension) => count * dimension));
-                if (elementCount != tensorInput.Data.Length)
+                var bytesPerElement = tensorInput.ElementType switch
+                {
+                    NativeTensorElementType.Float32 => 4,
+                    NativeTensorElementType.Int64 => 8,
+                    NativeTensorElementType.Bool => 1,
+                    _ => throw new NotSupportedException($"Tensor element type {tensorInput.ElementType} is not supported."),
+                };
+                var expectedBytes = checked(elementCount * bytesPerElement);
+                if (expectedBytes != tensorInput.Data.Length)
                 {
                     throw new ArgumentException(
-                        $"Input {index} contains {tensorInput.Data.Length} values, but its requested shape contains {elementCount}.",
+                        $"Input {index} contains {tensorInput.Data.Length} bytes, but its requested shape requires {expectedBytes}.",
                         nameof(tensorInputs));
                 }
 
-                var inputBytes = MemoryMarshal.AsBytes(tensorInput.Data.AsSpan()).ToArray();
-                var memory = _environment.AllocateMemory(checked((ulong)inputBytes.Length));
-                memory.Write(inputBytes);
+                var memory = _environment.AllocateMemory(checked((ulong)tensorInput.Data.Length));
+                memory.Write(tensorInput.Data);
                 var tensor = _environment.CreateTensor(
                     memory,
                     tensorInput.Shape.ToArray(),
-                    CyhOrtTensorElementType.Float);
+                    tensorInput.ElementType switch
+                    {
+                        NativeTensorElementType.Float32 => CyhOrtTensorElementType.Float,
+                        NativeTensorElementType.Int64 => CyhOrtTensorElementType.Int64,
+                        NativeTensorElementType.Bool => CyhOrtTensorElementType.Bool,
+                        _ => throw new NotSupportedException($"Tensor element type {tensorInput.ElementType} is not supported."),
+                    });
                 memories.Add(memory);
                 tensors.Add(tensor);
                 inputs.Add(tensor);
@@ -148,8 +169,12 @@ public sealed class CyhOrtModelSession : IDisposable
             value.Name,
             value.ElementType == CyhOrtTensorElementType.Float
                 ? NativeTensorElementType.Float32
+                : value.ElementType == CyhOrtTensorElementType.Int64
+                    ? NativeTensorElementType.Int64
+                    : value.ElementType == CyhOrtTensorElementType.Bool
+                        ? NativeTensorElementType.Bool
                 : NativeTensorElementType.Undefined,
-            value.Shape.Select(dimension => dimension.IsSymbolic ? -1 : dimension.Length).ToArray(),
+            value.Shape.Select(dimension => dimension > 0 ? dimension : -1).ToArray(),
             value.TypeName))
         .ToArray();
 

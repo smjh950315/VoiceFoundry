@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, M4, and M5 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, and durable result persistence are runnable through the application host. Transcription, review, export, and the full pipeline host are still separate implementation work.
+The M1, M2, M2b, M3, M4, M5, and M6 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, and durable result persistence are runnable through the application host. Word-level alignment, review, export, and the full pipeline host remain separate implementation work.
 
 ## Current pipeline
 
@@ -43,8 +43,9 @@ CyhOrtAdapter.Native/
 
 VoiceFoundry.Workers/
   Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
-  Community-1 ONNX diarization, ECAPA ONNX speaker identification, and the
-  dependency-free single-speaker backend
+  Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper
+  large-v3-turbo ONNX transcription, and the dependency-free single-speaker
+  backend
 
 VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
@@ -125,6 +126,20 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-smoke
 ```
 
 The selected model repository provides `preprocess_config.json` with 16 kHz audio, 400-sample windows, 160-sample hops, 80 mel bins, and sentence-level mean normalization. The M5 smoke uses the same synthetic tone for enrollment and target audio; it validates the two-input ONNX call and match persistence, not speaker-recognition quality. Representative enrollment/target speech and threshold calibration remain required.
+
+M6 adds `whisper_onnx` transcription with the local `whisper-large-v3-turbo` bundle. The adapter uses the bundle's 128-bin, 16 kHz preprocessing metadata, the non-merged `encoder_model.onnx` and `decoder_model.onnx` graphs, the supplied vocabulary/generation JSON, and explicit greedy decoding. A model directory is required; no model is discovered implicitly:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-audio <source-media> <output-directory> <database-path> <model-directory> <speaker-turns-json> [language]
+```
+
+For a deterministic model-graph and persistence probe:
+
+```powershell
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>
+```
+
+M6 returns one coarse transcript segment per supplied speaker turn and persists `TranscriptionRecord`. It deliberately leaves `Words` empty: word-level timestamp alignment requires a separate alignment model/algorithm and is not inferred from the coarse turn interval. The smoke fixture validates preprocessing, tokenizer loading, encoder/decoder invocation, JSON output, and SQLite persistence; it does not validate speech recognition quality. Keep the large Whisper files under the model-artifact policy rather than ordinary source history.
 
 ## Build
 

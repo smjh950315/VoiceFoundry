@@ -5,10 +5,12 @@ using VoiceFoundry.App.Host;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
+using CyhOrtAdapter.Native;
 using VoiceFoundry.Workers.Diarization;
 using VoiceFoundry.Workers.FFmpeg;
 using VoiceFoundry.Workers.Separation;
 using VoiceFoundry.Workers.SpeakerIdentification;
+using VoiceFoundry.Workers.Transcription;
 using VoiceFoundry.Workers.Vad;
 
 using var shutdown = new CancellationTokenSource();
@@ -131,6 +133,19 @@ try
             cancellationToken);
     }
 
+    if (args.Length == 2 && string.Equals(args[0], "--inspect-onnx", StringComparison.OrdinalIgnoreCase))
+    {
+        using var session = new CyhOrtModelSession(args[1]);
+        Console.WriteLine($"Model: {Path.GetFullPath(args[1])}");
+        Console.WriteLine("Inputs:");
+        foreach (var input in session.Inputs)
+            Console.WriteLine($"  {input.Name}: {input.ElementType} [{string.Join(',', input.Shape)}] {input.TypeName}");
+        Console.WriteLine("Outputs:");
+        foreach (var output in session.Outputs)
+            Console.WriteLine($"  {output.Name}: {output.ElementType} [{string.Join(',', output.Shape)}] {output.TypeName}");
+        return 0;
+    }
+
     if (args.Length == 8 && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
     {
         return await ExecuteOnnxSpeakerIdentificationAudioAsync(
@@ -141,6 +156,63 @@ try
             args[5],
             args[6],
             args[7],
+            cancellationToken);
+    }
+
+    if (args.Length == 4 && string.Equals(args[0], "--transcribe-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+    {
+        var workspaceDirectory = Path.GetFullPath(args[2]);
+        Directory.CreateDirectory(workspaceDirectory);
+        var fixturePath = Path.Combine(workspaceDirectory, "m6-fixture.wav");
+        WriteTestWave(fixturePath, durationSeconds: 12);
+        return await ExecuteOnnxTranscriptionAsync(
+            fixturePath,
+            Path.Combine(workspaceDirectory, "audio"),
+            args[1],
+            args[3],
+            Path.Combine(workspaceDirectory, "transcription.json"),
+            new[]
+            {
+                new SpeakerTurn
+                {
+                    Id = "turn-0000",
+                    StartSeconds = 3,
+                    EndSeconds = 9,
+                    Speaker = "speaker-1",
+                },
+            },
+            "en",
+            32,
+            cancellationToken);
+    }
+
+    if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "--transcribe-onnx-audio", StringComparison.OrdinalIgnoreCase))
+    {
+        var turnsPath = Path.GetFullPath(args[5]);
+        if (!File.Exists(turnsPath))
+        {
+            Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
+            return 1;
+        }
+        await using var turnsStream = File.OpenRead(turnsPath);
+        var turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
+            turnsStream,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web),
+            cancellationToken);
+        if (turns is null)
+        {
+            Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
+            return 1;
+        }
+        return await ExecuteOnnxTranscriptionAsync(
+            args[1],
+            args[2],
+            args[3],
+            args[4],
+            Path.Combine(Path.GetFullPath(args[2]), "transcription.json"),
+            turns,
+            args.Length == 7 ? args[6] : "en",
+            128,
             cancellationToken);
     }
 
@@ -200,6 +272,9 @@ try
     Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
     Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
     Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
+    Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
+    Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
+    Console.WriteLine("  --inspect-onnx <modelPath>");
     Console.WriteLine("  --data-smoke <databasePath>");
     return 0;
 }
@@ -647,6 +722,75 @@ static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
     var matched = result.Output.Count(match => match.IsMatch);
     Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched");
     Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
+    return 0;
+}
+
+static async Task<int> ExecuteOnnxTranscriptionAsync(
+    string sourcePathArgument,
+    string outputDirectoryArgument,
+    string databasePath,
+    string modelDirectoryArgument,
+    string outputPath,
+    IReadOnlyList<SpeakerTurn> turns,
+    string language,
+    int maxTokens,
+    CancellationToken cancellationToken)
+{
+    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+    if (extraction.Artifact is null)
+    {
+        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+        return 1;
+    }
+
+    var result = await new WhisperOnnxTranscriptionWorker().RunAsync(new TranscriptionArguments
+    {
+        RunId = extraction.RunId,
+        Source = extraction.Source,
+        InputAudio = extraction.Artifact,
+        SpeakerTurns = turns,
+        SpeakerMatches = Array.Empty<SpeakerMatch>(),
+        OutputPath = outputPath,
+        Backend = "whisper_onnx",
+        Model = "whisper-large-v3-turbo",
+        ModelPath = Path.GetFullPath(modelDirectoryArgument),
+        Language = language,
+        Device = "cpu",
+        ComputeType = "float32",
+        AlignWords = false,
+        MaxTokens = maxTokens,
+    }, cancellationToken);
+    if (!result.IsSuccessful || result.Output is null)
+    {
+        Console.Error.WriteLine(result.Message ?? "Whisper ONNX transcription failed.");
+        return 1;
+    }
+
+    var transcription = new TranscriptionRecord
+    {
+        RunId = extraction.RunId,
+        SourceId = extraction.Source.Id,
+        Backend = "whisper_onnx",
+        Model = "whisper-large-v3-turbo",
+        InputAudioPath = extraction.Artifact.Path,
+        OutputPath = Path.GetFullPath(outputPath),
+        Language = language,
+        Segments = result.Output,
+        CompletedAt = DateTimeOffset.UtcNow,
+    };
+    var catalog = new SqliteTranscriptCatalog(databasePath);
+    await catalog.UpsertAsync(transcription, cancellationToken);
+    var stored = await catalog.GetAsync(extraction.RunId, cancellationToken);
+    var latest = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+    if (stored?.RunId != extraction.RunId || latest?.RunId != extraction.RunId ||
+        stored.Segments.Count != result.Output.Count || !File.Exists(transcription.OutputPath))
+    {
+        Console.Error.WriteLine("Whisper ONNX transcription completed but its persisted result could not be verified.");
+        return 1;
+    }
+
+    Console.WriteLine($"M6 Whisper ONNX transcription completed: {result.Output.Count} segment(s)");
+    Console.WriteLine($"Transcription result persisted: {transcription.OutputPath}");
     return 0;
 }
 
