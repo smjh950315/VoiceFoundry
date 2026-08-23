@@ -13,166 +13,170 @@ using VoiceFoundry.Workers.SpeakerIdentification;
 using VoiceFoundry.Workers.Transcription;
 using VoiceFoundry.Workers.Vad;
 
-using var shutdown = new CancellationTokenSource();
-Console.CancelKeyPress += (_, eventArgs) =>
+internal static class Program
 {
-    eventArgs.Cancel = true;
-    shutdown.Cancel();
-};
-var cancellationToken = shutdown.Token;
-
-try
-{
-    if (args.Length == 4 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
+    public static async Task<int> Main(string[] args)
     {
-        return await ExecuteExtractionAsync(args[1], args[2], args[3], cancellationToken);
-    }
+        using var shutdown = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, eventArgs) =>
+        {
+            eventArgs.Cancel = true;
+            shutdown.Cancel();
+        };
+        var cancellationToken = shutdown.Token;
 
-    if (args.Length == 3 && string.Equals(args[0], "--extract-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m1-fixture.wav");
-        WriteTestWave(fixturePath);
-        return await ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1], cancellationToken);
-    }
-
-    if (args.Length == 5 && string.Equals(args[0], "--vad-audio", StringComparison.OrdinalIgnoreCase))
-    {
-        return await ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, cancellationToken);
-    }
-
-    if (args.Length == 3 && string.Equals(args[0], "--vad-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m2-fixture.wav");
-        WriteTestWave(fixturePath);
-        return await ExecuteVadAsync(
-            fixturePath,
-            Path.Combine(workspaceDirectory, "audio"),
-            args[1],
-            Path.Combine(workspaceDirectory, "vad.json"),
-            requireSpeech: true,
-            cancellationToken);
-    }
-
-    if (args.Length == 5 && string.Equals(args[0], "--separate-audio", StringComparison.OrdinalIgnoreCase))
-    {
-        return await ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, cancellationToken);
-    }
-
-    if (args.Length == 4 && string.Equals(args[0], "--separate-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m2b-fixture.wav");
-        WriteTestWave(fixturePath);
-        return await ExecuteSeparationAsync(
-            fixturePath,
-            Path.Combine(workspaceDirectory, "audio"),
-            args[1],
-            args[3],
-            requireOutput: true,
-            cancellationToken);
-    }
-
-    if ((args.Length == 3 || args.Length == 4) && string.Equals(args[0], "--diarize-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m3-fixture.wav");
-        WriteTestWave(fixturePath);
-        return await ExecuteDiarizationAsync(
-            fixturePath,
-            Path.Combine(workspaceDirectory, "audio"),
-            args[1],
-            Path.Combine(workspaceDirectory, "diarization.json"),
-            args.Length == 4 ? args[3] : null,
-            cancellationToken);
-    }
-
-    if (args.Length == 5 && string.Equals(args[0], "--diarize-onnx-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m4-fixture.wav");
-        WriteTestWave(fixturePath, durationSeconds: 12);
-        return await ExecuteOnnxDiarizationAsync(
-            fixturePath,
-            Path.Combine(workspaceDirectory, "audio"),
-            args[1],
-            Path.Combine(workspaceDirectory, "diarization.json"),
-            args[3],
-            args[4],
-            cancellationToken);
-    }
-
-    if (args.Length == 6 && string.Equals(args[0], "--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase))
-    {
-        return await ExecuteOnnxDiarizationAsync(
-            args[1],
-            args[2],
-            args[3],
-            Path.Combine(Path.GetFullPath(args[2]), "diarization.json"),
-            args[4],
-            args[5],
-            cancellationToken);
-    }
-
-    if (args.Length == 4 && string.Equals(args[0], "--identify-onnx-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m5-fixture.wav");
-        WriteTestWave(fixturePath, durationSeconds: 12);
-        return await ExecuteOnnxSpeakerIdentificationSmokeAsync(
-            args[1],
-            workspaceDirectory,
-            args[3],
-            cancellationToken);
-    }
-
-    if (args.Length == 2 && string.Equals(args[0], "--inspect-onnx", StringComparison.OrdinalIgnoreCase))
-    {
-        using var session = new CyhOrtModelSession(args[1]);
-        Console.WriteLine($"Model: {Path.GetFullPath(args[1])}");
-        Console.WriteLine("Inputs:");
-        foreach (var input in session.Inputs)
-            Console.WriteLine($"  {input.Name}: {input.ElementType} [{string.Join(',', input.Shape)}] {input.TypeName}");
-        Console.WriteLine("Outputs:");
-        foreach (var output in session.Outputs)
-            Console.WriteLine($"  {output.Name}: {output.ElementType} [{string.Join(',', output.Shape)}] {output.TypeName}");
-        return 0;
-    }
-
-    if (args.Length == 8 && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
-    {
-        return await ExecuteOnnxSpeakerIdentificationAudioAsync(
-            args[1],
-            args[2],
-            args[3],
-            args[4],
-            args[5],
-            args[6],
-            args[7],
-            cancellationToken);
-    }
-
-    if (args.Length == 4 && string.Equals(args[0], "--transcribe-onnx-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var workspaceDirectory = Path.GetFullPath(args[2]);
-        Directory.CreateDirectory(workspaceDirectory);
-        var fixturePath = Path.Combine(workspaceDirectory, "m6-fixture.wav");
-        WriteTestWave(fixturePath, durationSeconds: 12);
-        return await ExecuteOnnxTranscriptionAsync(
-            fixturePath,
-            Path.Combine(workspaceDirectory, "audio"),
-            args[1],
-            args[3],
-            Path.Combine(workspaceDirectory, "transcription.json"),
-            new[]
+        try
+        {
+            if (args.Length == 4 && string.Equals(args[0], "--extract-audio", StringComparison.OrdinalIgnoreCase))
             {
+                return await ExecuteExtractionAsync(args[1], args[2], args[3], cancellationToken);
+            }
+
+            if (args.Length == 3 && string.Equals(args[0], "--extract-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m1-fixture.wav");
+                WriteTestWave(fixturePath);
+                return await ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1], cancellationToken);
+            }
+
+            if (args.Length == 5 && string.Equals(args[0], "--vad-audio", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, cancellationToken);
+            }
+
+            if (args.Length == 3 && string.Equals(args[0], "--vad-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m2-fixture.wav");
+                WriteTestWave(fixturePath);
+                return await ExecuteVadAsync(
+                    fixturePath,
+                    Path.Combine(workspaceDirectory, "audio"),
+                    args[1],
+                    Path.Combine(workspaceDirectory, "vad.json"),
+                    requireSpeech: true,
+                    cancellationToken);
+            }
+
+            if (args.Length == 5 && string.Equals(args[0], "--separate-audio", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, cancellationToken);
+            }
+
+            if (args.Length == 4 && string.Equals(args[0], "--separate-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m2b-fixture.wav");
+                WriteTestWave(fixturePath);
+                return await ExecuteSeparationAsync(
+                    fixturePath,
+                    Path.Combine(workspaceDirectory, "audio"),
+                    args[1],
+                    args[3],
+                    requireOutput: true,
+                    cancellationToken);
+            }
+
+            if ((args.Length == 3 || args.Length == 4) && string.Equals(args[0], "--diarize-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m3-fixture.wav");
+                WriteTestWave(fixturePath);
+                return await ExecuteDiarizationAsync(
+                    fixturePath,
+                    Path.Combine(workspaceDirectory, "audio"),
+                    args[1],
+                    Path.Combine(workspaceDirectory, "diarization.json"),
+                    args.Length == 4 ? args[3] : null,
+                    cancellationToken);
+            }
+
+            if (args.Length == 5 && string.Equals(args[0], "--diarize-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m4-fixture.wav");
+                WriteTestWave(fixturePath, durationSeconds: 12);
+                return await ExecuteOnnxDiarizationAsync(
+                    fixturePath,
+                    Path.Combine(workspaceDirectory, "audio"),
+                    args[1],
+                    Path.Combine(workspaceDirectory, "diarization.json"),
+                    args[3],
+                    args[4],
+                    cancellationToken);
+            }
+
+            if (args.Length == 6 && string.Equals(args[0], "--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteOnnxDiarizationAsync(
+                    args[1],
+                    args[2],
+                    args[3],
+                    Path.Combine(Path.GetFullPath(args[2]), "diarization.json"),
+                    args[4],
+                    args[5],
+                    cancellationToken);
+            }
+
+            if (args.Length == 4 && string.Equals(args[0], "--identify-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m5-fixture.wav");
+                WriteTestWave(fixturePath, durationSeconds: 12);
+                return await ExecuteOnnxSpeakerIdentificationSmokeAsync(
+                    args[1],
+                    workspaceDirectory,
+                    args[3],
+                    cancellationToken);
+            }
+
+            if (args.Length == 2 && string.Equals(args[0], "--inspect-onnx", StringComparison.OrdinalIgnoreCase))
+            {
+                using var session = new CyhOrtModelSession(args[1]);
+                Console.WriteLine($"Model: {Path.GetFullPath(args[1])}");
+                Console.WriteLine("Inputs:");
+                foreach (var input in session.Inputs)
+                    Console.WriteLine($"  {input.Name}: {input.ElementType} [{string.Join(',', input.Shape)}] {input.TypeName}");
+                Console.WriteLine("Outputs:");
+                foreach (var output in session.Outputs)
+                    Console.WriteLine($"  {output.Name}: {output.ElementType} [{string.Join(',', output.Shape)}] {output.TypeName}");
+                return 0;
+            }
+
+            if (args.Length == 8 && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteOnnxSpeakerIdentificationAudioAsync(
+                    args[1],
+                    args[2],
+                    args[3],
+                    args[4],
+                    args[5],
+                    args[6],
+                    args[7],
+                    cancellationToken);
+            }
+
+            if (args.Length == 4 && string.Equals(args[0], "--transcribe-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var workspaceDirectory = Path.GetFullPath(args[2]);
+                Directory.CreateDirectory(workspaceDirectory);
+                var fixturePath = Path.Combine(workspaceDirectory, "m6-fixture.wav");
+                WriteTestWave(fixturePath, durationSeconds: 12);
+                return await ExecuteOnnxTranscriptionAsync(
+                    fixturePath,
+                    Path.Combine(workspaceDirectory, "audio"),
+                    args[1],
+                    args[3],
+                    Path.Combine(workspaceDirectory, "transcription.json"),
+                    new[]
+                    {
                 new SpeakerTurn
                 {
                     Id = "turn-0000",
@@ -180,402 +184,403 @@ try
                     EndSeconds = 9,
                     Speaker = "speaker-1",
                 },
-            },
-            "en",
-            32,
-            cancellationToken);
+                    },
+                    "en",
+                    32,
+                    cancellationToken);
+            }
+
+            if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "--transcribe-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            {
+                var turnsPath = Path.GetFullPath(args[5]);
+                if (!File.Exists(turnsPath))
+                {
+                    Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
+                    return 1;
+                }
+                await using var turnsStream = File.OpenRead(turnsPath);
+                var turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
+                    turnsStream,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                    cancellationToken);
+                if (turns is null)
+                {
+                    Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
+                    return 1;
+                }
+                return await ExecuteOnnxTranscriptionAsync(
+                    args[1],
+                    args[2],
+                    args[3],
+                    args[4],
+                    Path.Combine(Path.GetFullPath(args[2]), "transcription.json"),
+                    turns,
+                    args.Length == 7 ? args[6] : "en",
+                    128,
+                    cancellationToken);
+            }
+
+            if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                var databasePath = args[1];
+                var source = new SourceMedia
+                {
+                    Id = "smoke-source",
+                    Path = "smoke.wav",
+                    FileName = "smoke.wav",
+                };
+                var sourceCatalog = new SqliteSourceCatalog(databasePath);
+                await sourceCatalog.UpsertAsync(source, cancellationToken);
+                var storedSource = await sourceCatalog.GetAsync(source.Id, cancellationToken);
+
+                var segment = new VoiceSegment
+                {
+                    Id = "smoke-segment",
+                    SourceId = source.Id,
+                    StartSeconds = 0,
+                    EndSeconds = 1.5,
+                    Text = "smoke",
+                };
+                var segmentCatalog = new SqliteSegmentCatalog(databasePath);
+                await segmentCatalog.UpsertAsync(segment, cancellationToken);
+                var storedSegments = await segmentCatalog.ListBySourceAsync(source.Id, cancellationToken);
+
+                var dataset = new ExportedDataset
+                {
+                    ManifestPath = "smoke-manifest.json",
+                    RecordCount = 1,
+                };
+                var datasetCatalog = new SqliteDatasetCatalog(databasePath);
+                await datasetCatalog.UpsertAsync(dataset, cancellationToken);
+                var storedDataset = await datasetCatalog.GetAsync(dataset.ManifestPath, cancellationToken);
+
+                if (storedSource?.Id != source.Id || storedSegments.Count != 1 || storedDataset?.ManifestPath != dataset.ManifestPath)
+                {
+                    Console.Error.WriteLine("Data smoke failed.");
+                    return 1;
+                }
+
+                Console.WriteLine("Data smoke passed: source, segment, and dataset catalogs persisted successfully.");
+                return 0;
+            }
+
+            Console.WriteLine("VoiceFoundry host commands:");
+            Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
+            Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
+            Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath>");
+            Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory>");
+            Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath>");
+            Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath>");
+            Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
+            Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath>");
+            Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
+            Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
+            Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
+            Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
+            Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
+            Console.WriteLine("  --inspect-onnx <modelPath>");
+            Console.WriteLine("  --data-smoke <databasePath>");
+            return 0;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("VoiceFoundry operation cancelled.");
+            return 130;
+        }
     }
 
-    if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "--transcribe-onnx-audio", StringComparison.OrdinalIgnoreCase))
+    static async Task<int> ExecuteExtractionAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        CancellationToken cancellationToken)
     {
-        var turnsPath = Path.GetFullPath(args[5]);
-        if (!File.Exists(turnsPath))
+        var execution = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (execution.Artifact is null)
         {
-            Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
-            return 1;
-        }
-        await using var turnsStream = File.OpenRead(turnsPath);
-        var turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
-            turnsStream,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web),
-            cancellationToken);
-        if (turns is null)
-        {
-            Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
-            return 1;
-        }
-        return await ExecuteOnnxTranscriptionAsync(
-            args[1],
-            args[2],
-            args[3],
-            args[4],
-            Path.Combine(Path.GetFullPath(args[2]), "transcription.json"),
-            turns,
-            args.Length == 7 ? args[6] : "en",
-            128,
-            cancellationToken);
-    }
-
-    if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
-    {
-        var databasePath = args[1];
-        var source = new SourceMedia
-        {
-            Id = "smoke-source",
-            Path = "smoke.wav",
-            FileName = "smoke.wav",
-        };
-        var sourceCatalog = new SqliteSourceCatalog(databasePath);
-        await sourceCatalog.UpsertAsync(source, cancellationToken);
-        var storedSource = await sourceCatalog.GetAsync(source.Id, cancellationToken);
-
-        var segment = new VoiceSegment
-        {
-            Id = "smoke-segment",
-            SourceId = source.Id,
-            StartSeconds = 0,
-            EndSeconds = 1.5,
-            Text = "smoke",
-        };
-        var segmentCatalog = new SqliteSegmentCatalog(databasePath);
-        await segmentCatalog.UpsertAsync(segment, cancellationToken);
-        var storedSegments = await segmentCatalog.ListBySourceAsync(source.Id, cancellationToken);
-
-        var dataset = new ExportedDataset
-        {
-            ManifestPath = "smoke-manifest.json",
-            RecordCount = 1,
-        };
-        var datasetCatalog = new SqliteDatasetCatalog(databasePath);
-        await datasetCatalog.UpsertAsync(dataset, cancellationToken);
-        var storedDataset = await datasetCatalog.GetAsync(dataset.ManifestPath, cancellationToken);
-
-        if (storedSource?.Id != source.Id || storedSegments.Count != 1 || storedDataset?.ManifestPath != dataset.ManifestPath)
-        {
-            Console.Error.WriteLine("Data smoke failed.");
+            Console.Error.WriteLine(execution.Error ?? "Audio extraction failed.");
             return 1;
         }
 
-        Console.WriteLine("Data smoke passed: source, segment, and dataset catalogs persisted successfully.");
+        Console.WriteLine($"Audio extraction passed: {execution.Artifact.Path}");
+        Console.WriteLine($"Source registered: {execution.Source.Id}; run persisted: {execution.RunId}");
         return 0;
     }
 
-    Console.WriteLine("VoiceFoundry host commands:");
-    Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
-    Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
-    Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath>");
-    Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory>");
-    Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath>");
-    Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath>");
-    Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
-    Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath>");
-    Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
-    Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
-    Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
-    Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
-    Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
-    Console.WriteLine("  --inspect-onnx <modelPath>");
-    Console.WriteLine("  --data-smoke <databasePath>");
-    return 0;
-}
-catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-{
-    Console.Error.WriteLine("VoiceFoundry operation cancelled.");
-    return 130;
-}
-
-static async Task<int> ExecuteExtractionAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    CancellationToken cancellationToken)
-{
-    var execution = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (execution.Artifact is null)
+    static async Task<int> ExecuteVadAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string vadOutputPath,
+        bool requireSpeech,
+        CancellationToken cancellationToken)
     {
-        Console.Error.WriteLine(execution.Error ?? "Audio extraction failed.");
-        return 1;
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        var result = await new EnergyVadWorker().RunAsync(new VadArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            OutputPath = vadOutputPath,
+            Backend = "energy",
+            SampleRate = extraction.Artifact.SampleRate,
+            Threshold = 0.05,
+            MinSpeechDurationMilliseconds = 250,
+            MinSilenceDurationMilliseconds = 150,
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "Voice-activity detection failed.");
+            return 1;
+        }
+
+        var detection = new SpeechDetectionRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            OutputPath = Path.GetFullPath(vadOutputPath),
+            Intervals = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteSpeechIntervalCatalog(databasePath);
+        await catalog.UpsertAsync(detection, cancellationToken);
+
+        var storedDetection = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latestDetection = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+        if (storedDetection?.RunId != extraction.RunId ||
+            latestDetection?.RunId != extraction.RunId ||
+            storedDetection.Intervals.Count != result.Output.Count ||
+            !File.Exists(detection.OutputPath) ||
+            (requireSpeech && result.Output.Count == 0))
+        {
+            Console.Error.WriteLine("VAD completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        Console.WriteLine($"M2 VAD passed: {result.Output.Count} speech interval(s)");
+        Console.WriteLine($"VAD result persisted: {detection.OutputPath}");
+        return 0;
     }
 
-    Console.WriteLine($"Audio extraction passed: {execution.Artifact.Path}");
-    Console.WriteLine($"Source registered: {execution.Source.Id}; run persisted: {execution.RunId}");
-    return 0;
-}
-
-static async Task<int> ExecuteVadAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string vadOutputPath,
-    bool requireSpeech,
-    CancellationToken cancellationToken)
-{
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
+    static async Task<int> ExecuteDiarizationAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string diarizationOutputPath,
+        string? configurationPath,
+        CancellationToken cancellationToken)
     {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
+        Directory.CreateDirectory(diarizationDirectory);
+        var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
+        var vad = await new EnergyVadWorker().RunAsync(new VadArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            OutputPath = vadOutputPath,
+            Backend = "energy",
+            SampleRate = extraction.Artifact.SampleRate,
+            Threshold = 0.05,
+            MinSpeechDurationMilliseconds = 250,
+            MinSilenceDurationMilliseconds = 150,
+        }, cancellationToken);
+        if (!vad.IsSuccessful || vad.Output is null)
+        {
+            Console.Error.WriteLine(vad.Message ?? "Voice-activity detection failed.");
+            return 1;
+        }
+
+        var detection = new SpeechDetectionRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            OutputPath = Path.GetFullPath(vadOutputPath),
+            Intervals = vad.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
+        await vadCatalog.UpsertAsync(detection, cancellationToken);
+
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
+        var result = await new SingleSpeakerDiarizationWorker().RunAsync(new DiarizationArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            SpeechIntervals = vad.Output,
+            OutputPath = diarizationOutputPath,
+            Backend = options.DiarizationBackend,
+            Model = options.DiarizationModel,
+            ExpectedSpeakerCount = options.ExpectedSpeakerCount,
+            MinimumSpeakerCount = options.MinimumSpeakerCount,
+            MaximumSpeakerCount = options.MaximumSpeakerCount,
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "Diarization failed.");
+            return 1;
+        }
+
+        var diarization = new SpeakerDiarizationRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            Backend = options.DiarizationBackend,
+            Model = options.DiarizationModel,
+            InputAudioPath = extraction.Artifact.Path,
+            OutputPath = Path.GetFullPath(diarizationOutputPath),
+            Turns = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteSpeakerTurnCatalog(databasePath);
+        await catalog.UpsertAsync(diarization, cancellationToken);
+
+        var storedDiarization = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latestDiarization = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+        if (storedDiarization?.RunId != extraction.RunId ||
+            latestDiarization?.RunId != extraction.RunId ||
+            storedDiarization.Turns.Count != result.Output.Count ||
+            !File.Exists(diarization.OutputPath))
+        {
+            Console.Error.WriteLine("Diarization completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        Console.WriteLine($"M3 diarization passed: {result.Output.Count} speaker turn(s)");
+        Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
+        return 0;
     }
 
-    var result = await new EnergyVadWorker().RunAsync(new VadArguments
+    static async Task<int> ExecuteOnnxDiarizationAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string diarizationOutputPath,
+        string segmentationModelPathArgument,
+        string embeddingModelPathArgument,
+        CancellationToken cancellationToken)
     {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        OutputPath = vadOutputPath,
-        Backend = "energy",
-        SampleRate = extraction.Artifact.SampleRate,
-        Threshold = 0.05,
-        MinSpeechDurationMilliseconds = 250,
-        MinSilenceDurationMilliseconds = 150,
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Voice-activity detection failed.");
-        return 1;
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
+        Directory.CreateDirectory(diarizationDirectory);
+        var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
+        var vad = await new EnergyVadWorker().RunAsync(new VadArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            OutputPath = vadOutputPath,
+            Backend = "energy",
+            SampleRate = extraction.Artifact.SampleRate,
+            Threshold = 0.05,
+            MinSpeechDurationMilliseconds = 250,
+            MinSilenceDurationMilliseconds = 150,
+        }, cancellationToken);
+        if (!vad.IsSuccessful || vad.Output is null)
+        {
+            Console.Error.WriteLine(vad.Message ?? "Voice-activity detection failed.");
+            return 1;
+        }
+
+        var detection = new SpeechDetectionRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            OutputPath = Path.GetFullPath(vadOutputPath),
+            Intervals = vad.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
+        await vadCatalog.UpsertAsync(detection, cancellationToken);
+
+        var result = await new CommunityOnnxDiarizationWorker().RunAsync(new DiarizationArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            SpeechIntervals = vad.Output,
+            OutputPath = diarizationOutputPath,
+            Backend = "community1_onnx",
+            Model = "speaker-diarization-community-1-onnx",
+            SegmentationModelPath = Path.GetFullPath(segmentationModelPathArgument),
+            EmbeddingModelPath = Path.GetFullPath(embeddingModelPathArgument),
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "ONNX diarization failed.");
+            return 1;
+        }
+
+        var diarization = new SpeakerDiarizationRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            Backend = "community1_onnx",
+            Model = "speaker-diarization-community-1-onnx",
+            InputAudioPath = extraction.Artifact.Path,
+            OutputPath = Path.GetFullPath(diarizationOutputPath),
+            Turns = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteSpeakerTurnCatalog(databasePath);
+        await catalog.UpsertAsync(diarization, cancellationToken);
+
+        var storedDiarization = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latestDiarization = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+        if (storedDiarization?.RunId != extraction.RunId ||
+            latestDiarization?.RunId != extraction.RunId ||
+            storedDiarization.Turns.Count != result.Output.Count ||
+            !File.Exists(diarization.OutputPath))
+        {
+            Console.Error.WriteLine("ONNX diarization completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        Console.WriteLine($"M4 ONNX diarization completed: {result.Output.Count} speaker turn(s)");
+        Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
+        return 0;
     }
 
-    var detection = new SpeechDetectionRecord
+    static async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
+        string databasePath,
+        string workspaceDirectory,
+        string modelPathArgument,
+        CancellationToken cancellationToken)
     {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        OutputPath = Path.GetFullPath(vadOutputPath),
-        Intervals = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteSpeechIntervalCatalog(databasePath);
-    await catalog.UpsertAsync(detection, cancellationToken);
+        var fixturePath = Path.Combine(Path.GetFullPath(workspaceDirectory), "m5-fixture.wav");
+        var extraction = await RunExtractionAsync(
+            fixturePath,
+            Path.Combine(workspaceDirectory, "audio"),
+            databasePath,
+            cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
 
-    var storedDetection = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latestDetection = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
-    if (storedDetection?.RunId != extraction.RunId ||
-        latestDetection?.RunId != extraction.RunId ||
-        storedDetection.Intervals.Count != result.Output.Count ||
-        !File.Exists(detection.OutputPath) ||
-        (requireSpeech && result.Output.Count == 0))
-    {
-        Console.Error.WriteLine("VAD completed but its persisted result could not be verified.");
-        return 1;
-    }
-
-    Console.WriteLine($"M2 VAD passed: {result.Output.Count} speech interval(s)");
-    Console.WriteLine($"VAD result persisted: {detection.OutputPath}");
-    return 0;
-}
-
-static async Task<int> ExecuteDiarizationAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string diarizationOutputPath,
-    string? configurationPath,
-    CancellationToken cancellationToken)
-{
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
-    {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
-    }
-
-    var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
-    Directory.CreateDirectory(diarizationDirectory);
-    var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
-    var vad = await new EnergyVadWorker().RunAsync(new VadArguments
-    {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        OutputPath = vadOutputPath,
-        Backend = "energy",
-        SampleRate = extraction.Artifact.SampleRate,
-        Threshold = 0.05,
-        MinSpeechDurationMilliseconds = 250,
-        MinSilenceDurationMilliseconds = 150,
-    }, cancellationToken);
-    if (!vad.IsSuccessful || vad.Output is null)
-    {
-        Console.Error.WriteLine(vad.Message ?? "Voice-activity detection failed.");
-        return 1;
-    }
-
-    var detection = new SpeechDetectionRecord
-    {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        OutputPath = Path.GetFullPath(vadOutputPath),
-        Intervals = vad.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
-    await vadCatalog.UpsertAsync(detection, cancellationToken);
-
-    var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
-    var result = await new SingleSpeakerDiarizationWorker().RunAsync(new DiarizationArguments
-    {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        SpeechIntervals = vad.Output,
-        OutputPath = diarizationOutputPath,
-        Backend = options.DiarizationBackend,
-        Model = options.DiarizationModel,
-        ExpectedSpeakerCount = options.ExpectedSpeakerCount,
-        MinimumSpeakerCount = options.MinimumSpeakerCount,
-        MaximumSpeakerCount = options.MaximumSpeakerCount,
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Diarization failed.");
-        return 1;
-    }
-
-    var diarization = new SpeakerDiarizationRecord
-    {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        Backend = options.DiarizationBackend,
-        Model = options.DiarizationModel,
-        InputAudioPath = extraction.Artifact.Path,
-        OutputPath = Path.GetFullPath(diarizationOutputPath),
-        Turns = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteSpeakerTurnCatalog(databasePath);
-    await catalog.UpsertAsync(diarization, cancellationToken);
-
-    var storedDiarization = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latestDiarization = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
-    if (storedDiarization?.RunId != extraction.RunId ||
-        latestDiarization?.RunId != extraction.RunId ||
-        storedDiarization.Turns.Count != result.Output.Count ||
-        !File.Exists(diarization.OutputPath))
-    {
-        Console.Error.WriteLine("Diarization completed but its persisted result could not be verified.");
-        return 1;
-    }
-
-    Console.WriteLine($"M3 diarization passed: {result.Output.Count} speaker turn(s)");
-    Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
-    return 0;
-}
-
-static async Task<int> ExecuteOnnxDiarizationAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string diarizationOutputPath,
-    string segmentationModelPathArgument,
-    string embeddingModelPathArgument,
-    CancellationToken cancellationToken)
-{
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
-    {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
-    }
-
-    var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
-    Directory.CreateDirectory(diarizationDirectory);
-    var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
-    var vad = await new EnergyVadWorker().RunAsync(new VadArguments
-    {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        OutputPath = vadOutputPath,
-        Backend = "energy",
-        SampleRate = extraction.Artifact.SampleRate,
-        Threshold = 0.05,
-        MinSpeechDurationMilliseconds = 250,
-        MinSilenceDurationMilliseconds = 150,
-    }, cancellationToken);
-    if (!vad.IsSuccessful || vad.Output is null)
-    {
-        Console.Error.WriteLine(vad.Message ?? "Voice-activity detection failed.");
-        return 1;
-    }
-
-    var detection = new SpeechDetectionRecord
-    {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        OutputPath = Path.GetFullPath(vadOutputPath),
-        Intervals = vad.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
-    await vadCatalog.UpsertAsync(detection, cancellationToken);
-
-    var result = await new CommunityOnnxDiarizationWorker().RunAsync(new DiarizationArguments
-    {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        SpeechIntervals = vad.Output,
-        OutputPath = diarizationOutputPath,
-        Backend = "community1_onnx",
-        Model = "speaker-diarization-community-1-onnx",
-        SegmentationModelPath = Path.GetFullPath(segmentationModelPathArgument),
-        EmbeddingModelPath = Path.GetFullPath(embeddingModelPathArgument),
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "ONNX diarization failed.");
-        return 1;
-    }
-
-    var diarization = new SpeakerDiarizationRecord
-    {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        Backend = "community1_onnx",
-        Model = "speaker-diarization-community-1-onnx",
-        InputAudioPath = extraction.Artifact.Path,
-        OutputPath = Path.GetFullPath(diarizationOutputPath),
-        Turns = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteSpeakerTurnCatalog(databasePath);
-    await catalog.UpsertAsync(diarization, cancellationToken);
-
-    var storedDiarization = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latestDiarization = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
-    if (storedDiarization?.RunId != extraction.RunId ||
-        latestDiarization?.RunId != extraction.RunId ||
-        storedDiarization.Turns.Count != result.Output.Count ||
-        !File.Exists(diarization.OutputPath))
-    {
-        Console.Error.WriteLine("ONNX diarization completed but its persisted result could not be verified.");
-        return 1;
-    }
-
-    Console.WriteLine($"M4 ONNX diarization completed: {result.Output.Count} speaker turn(s)");
-    Console.WriteLine($"Diarization result persisted: {diarization.OutputPath}");
-    return 0;
-}
-
-static async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
-    string databasePath,
-    string workspaceDirectory,
-    string modelPathArgument,
-    CancellationToken cancellationToken)
-{
-    var fixturePath = Path.Combine(Path.GetFullPath(workspaceDirectory), "m5-fixture.wav");
-    var extraction = await RunExtractionAsync(
-        fixturePath,
-        Path.Combine(workspaceDirectory, "audio"),
-        databasePath,
-        cancellationToken);
-    if (extraction.Artifact is null)
-    {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
-    }
-
-    var turns = new[]
-    {
+        var turns = new[]
+        {
         new SpeakerTurn
         {
             Id = "turn-0000",
@@ -584,68 +589,68 @@ static async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
             Speaker = "speaker-1",
         },
     };
-    return await ExecuteOnnxSpeakerIdentificationAsync(
-        extraction,
-        databasePath,
-        Path.Combine(workspaceDirectory, "speaker-matches.json"),
-        modelPathArgument,
-        new[] { extraction.Artifact },
-        turns,
-        "speaker-1",
-        cancellationToken);
-}
-
-static async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string modelPathArgument,
-    string enrollmentAudioPathArgument,
-    string speakerTurnsPathArgument,
-    string targetSpeaker,
-    CancellationToken cancellationToken)
-{
-    var turnsPath = Path.GetFullPath(speakerTurnsPathArgument);
-    var enrollmentPath = Path.GetFullPath(enrollmentAudioPathArgument);
-    if (!File.Exists(turnsPath))
-    {
-        Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
-        return 1;
-    }
-    if (!File.Exists(enrollmentPath))
-    {
-        Console.Error.WriteLine($"The enrollment WAV file was not found: {enrollmentPath}");
-        return 1;
+        return await ExecuteOnnxSpeakerIdentificationAsync(
+            extraction,
+            databasePath,
+            Path.Combine(workspaceDirectory, "speaker-matches.json"),
+            modelPathArgument,
+            new[] { extraction.Artifact },
+            turns,
+            "speaker-1",
+            cancellationToken);
     }
 
-    SpeakerTurn[]? turns;
-    await using (var stream = File.OpenRead(turnsPath))
+    static async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string modelPathArgument,
+        string enrollmentAudioPathArgument,
+        string speakerTurnsPathArgument,
+        string targetSpeaker,
+        CancellationToken cancellationToken)
     {
-        turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
-            stream,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web),
-            cancellationToken).ConfigureAwait(false);
-    }
-    if (turns is null)
-    {
-        Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
-        return 1;
-    }
-
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
-    {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
-    }
-
-    return await ExecuteOnnxSpeakerIdentificationAsync(
-        extraction,
-        databasePath,
-        Path.Combine(Path.GetFullPath(outputDirectoryArgument), "speaker-matches.json"),
-        modelPathArgument,
-        new[]
+        var turnsPath = Path.GetFullPath(speakerTurnsPathArgument);
+        var enrollmentPath = Path.GetFullPath(enrollmentAudioPathArgument);
+        if (!File.Exists(turnsPath))
         {
+            Console.Error.WriteLine($"The speaker-turn JSON file was not found: {turnsPath}");
+            return 1;
+        }
+        if (!File.Exists(enrollmentPath))
+        {
+            Console.Error.WriteLine($"The enrollment WAV file was not found: {enrollmentPath}");
+            return 1;
+        }
+
+        SpeakerTurn[]? turns;
+        await using (var stream = File.OpenRead(turnsPath))
+        {
+            turns = await JsonSerializer.DeserializeAsync<SpeakerTurn[]>(
+                stream,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                cancellationToken).ConfigureAwait(false);
+        }
+        if (turns is null)
+        {
+            Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
+            return 1;
+        }
+
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        return await ExecuteOnnxSpeakerIdentificationAsync(
+            extraction,
+            databasePath,
+            Path.Combine(Path.GetFullPath(outputDirectoryArgument), "speaker-matches.json"),
+            modelPathArgument,
+            new[]
+            {
             new AudioArtifact
             {
                 Path = enrollmentPath,
@@ -653,300 +658,301 @@ static async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
                 Channels = 1,
                 Duration = TimeSpan.Zero,
             },
-        },
-        turns,
-        targetSpeaker,
-        cancellationToken);
-}
-
-static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
-    (SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error) extraction,
-    string databasePath,
-    string outputPath,
-    string modelPathArgument,
-    IReadOnlyList<AudioArtifact> enrollmentAudio,
-    IReadOnlyList<SpeakerTurn> turns,
-    string targetSpeaker,
-    CancellationToken cancellationToken)
-{
-    if (extraction.Artifact is null)
-        return 1;
-
-    var result = await new EcapaOnnxSpeakerIdentificationWorker().RunAsync(new SpeakerIdentificationArguments
-    {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        SpeakerTurns = turns,
-        EnrollmentAudio = enrollmentAudio,
-        TargetSpeaker = targetSpeaker,
-        OutputPath = outputPath,
-        Backend = "speechbrain_onnx",
-        Model = "spkrec-ecapa-voxceleb-onnx",
-        ModelPath = Path.GetFullPath(modelPathArgument),
-        Threshold = 0.25,
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Speaker identification failed.");
-        return 1;
+            },
+            turns,
+            targetSpeaker,
+            cancellationToken);
     }
 
-    var identification = new SpeakerIdentificationRecord
+    static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
+        (SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error) extraction,
+        string databasePath,
+        string outputPath,
+        string modelPathArgument,
+        IReadOnlyList<AudioArtifact> enrollmentAudio,
+        IReadOnlyList<SpeakerTurn> turns,
+        string targetSpeaker,
+        CancellationToken cancellationToken)
     {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        Backend = "speechbrain_onnx",
-        Model = "spkrec-ecapa-voxceleb-onnx",
-        InputAudioPath = extraction.Artifact.Path,
-        EnrollmentAudioPaths = enrollmentAudio.Select(audio => Path.GetFullPath(audio.Path)).ToArray(),
-        TargetSpeaker = targetSpeaker,
-        OutputPath = Path.GetFullPath(outputPath),
-        Matches = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteSpeakerMatchCatalog(databasePath);
-    await catalog.UpsertAsync(identification, cancellationToken);
+        if (extraction.Artifact is null)
+            return 1;
 
-    var storedIdentification = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latestIdentification = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
-    if (storedIdentification?.RunId != extraction.RunId ||
-        latestIdentification?.RunId != extraction.RunId ||
-        storedIdentification.Matches.Count != result.Output.Count ||
-        !File.Exists(identification.OutputPath))
-    {
-        Console.Error.WriteLine("Speaker identification completed but its persisted result could not be verified.");
-        return 1;
+        var result = await new EcapaOnnxSpeakerIdentificationWorker().RunAsync(new SpeakerIdentificationArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            SpeakerTurns = turns,
+            EnrollmentAudio = enrollmentAudio,
+            TargetSpeaker = targetSpeaker,
+            OutputPath = outputPath,
+            Backend = "speechbrain_onnx",
+            Model = "spkrec-ecapa-voxceleb-onnx",
+            ModelPath = Path.GetFullPath(modelPathArgument),
+            Threshold = 0.25,
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "Speaker identification failed.");
+            return 1;
+        }
+
+        var identification = new SpeakerIdentificationRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            Backend = "speechbrain_onnx",
+            Model = "spkrec-ecapa-voxceleb-onnx",
+            InputAudioPath = extraction.Artifact.Path,
+            EnrollmentAudioPaths = enrollmentAudio.Select(audio => Path.GetFullPath(audio.Path)).ToArray(),
+            TargetSpeaker = targetSpeaker,
+            OutputPath = Path.GetFullPath(outputPath),
+            Matches = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteSpeakerMatchCatalog(databasePath);
+        await catalog.UpsertAsync(identification, cancellationToken);
+
+        var storedIdentification = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latestIdentification = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+        if (storedIdentification?.RunId != extraction.RunId ||
+            latestIdentification?.RunId != extraction.RunId ||
+            storedIdentification.Matches.Count != result.Output.Count ||
+            !File.Exists(identification.OutputPath))
+        {
+            Console.Error.WriteLine("Speaker identification completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        var matched = result.Output.Count(match => match.IsMatch);
+        Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched");
+        Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
+        return 0;
     }
 
-    var matched = result.Output.Count(match => match.IsMatch);
-    Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched");
-    Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
-    return 0;
-}
-
-static async Task<int> ExecuteOnnxTranscriptionAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string modelDirectoryArgument,
-    string outputPath,
-    IReadOnlyList<SpeakerTurn> turns,
-    string language,
-    int maxTokens,
-    CancellationToken cancellationToken)
-{
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
+    static async Task<int> ExecuteOnnxTranscriptionAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string modelDirectoryArgument,
+        string outputPath,
+        IReadOnlyList<SpeakerTurn> turns,
+        string language,
+        int maxTokens,
+        CancellationToken cancellationToken)
     {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        var result = await new WhisperOnnxTranscriptionWorker().RunAsync(new TranscriptionArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            SpeakerTurns = turns,
+            SpeakerMatches = Array.Empty<SpeakerMatch>(),
+            OutputPath = outputPath,
+            Backend = "whisper_onnx",
+            Model = "whisper-large-v3-turbo",
+            ModelPath = Path.GetFullPath(modelDirectoryArgument),
+            Language = language,
+            Device = "cpu",
+            ComputeType = "float32",
+            AlignWords = false,
+            MaxTokens = maxTokens,
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "Whisper ONNX transcription failed.");
+            return 1;
+        }
+
+        var transcription = new TranscriptionRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            Backend = "whisper_onnx",
+            Model = "whisper-large-v3-turbo",
+            InputAudioPath = extraction.Artifact.Path,
+            OutputPath = Path.GetFullPath(outputPath),
+            Language = language,
+            Segments = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteTranscriptCatalog(databasePath);
+        await catalog.UpsertAsync(transcription, cancellationToken);
+        var stored = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latest = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
+        if (stored?.RunId != extraction.RunId || latest?.RunId != extraction.RunId ||
+            stored.Segments.Count != result.Output.Count || !File.Exists(transcription.OutputPath))
+        {
+            Console.Error.WriteLine("Whisper ONNX transcription completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        Console.WriteLine($"M6 Whisper ONNX transcription completed: {result.Output.Count} segment(s)");
+        Console.WriteLine($"Transcription result persisted: {transcription.OutputPath}");
+        return 0;
     }
 
-    var result = await new WhisperOnnxTranscriptionWorker().RunAsync(new TranscriptionArguments
+    static async Task<int> ExecuteSeparationAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        string modelPathArgument,
+        bool requireOutput,
+        CancellationToken cancellationToken)
     {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        SpeakerTurns = turns,
-        SpeakerMatches = Array.Empty<SpeakerMatch>(),
-        OutputPath = outputPath,
-        Backend = "whisper_onnx",
-        Model = "whisper-large-v3-turbo",
-        ModelPath = Path.GetFullPath(modelDirectoryArgument),
-        Language = language,
-        Device = "cpu",
-        ComputeType = "float32",
-        AlignWords = false,
-        MaxTokens = maxTokens,
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Whisper ONNX transcription failed.");
-        return 1;
+        var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        if (extraction.Artifact is null)
+        {
+            Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
+            return 1;
+        }
+
+        var modelPath = Path.GetFullPath(modelPathArgument);
+        var result = await new DemucsVocalSeparator().RunAsync(new SeparateAudioArguments
+        {
+            RunId = extraction.RunId,
+            Source = extraction.Source,
+            InputAudio = extraction.Artifact,
+            OutputDirectory = outputDirectoryArgument,
+            Backend = "cyh_ort",
+            Model = "htdemucs",
+            ModelPath = modelPath,
+            Target = "vocals",
+            Device = "cpu",
+        }, cancellationToken);
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            Console.Error.WriteLine(result.Message ?? "Audio separation failed.");
+            return 1;
+        }
+
+        var separation = new AudioSeparationRecord
+        {
+            RunId = extraction.RunId,
+            SourceId = extraction.Source.Id,
+            Backend = "cyh_ort",
+            Model = "htdemucs",
+            Target = "vocals",
+            InputAudioPath = extraction.Artifact.Path,
+            Output = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        var catalog = new SqliteAudioSeparationCatalog(databasePath);
+        await catalog.UpsertAsync(separation, cancellationToken);
+
+        var storedSeparation = await catalog.GetAsync(extraction.RunId, cancellationToken);
+        var latestSeparation = await catalog.GetLatestBySourceAsync(extraction.Source.Id, separation.Target, cancellationToken);
+        if (storedSeparation?.Output.Path != result.Output.Path ||
+            latestSeparation?.RunId != extraction.RunId ||
+            !File.Exists(result.Output.Path) ||
+            (requireOutput && result.Output.Channels != 2))
+        {
+            Console.Error.WriteLine("Audio separation completed but its persisted result could not be verified.");
+            return 1;
+        }
+
+        Console.WriteLine($"M2b separation passed: {result.Output.Path}");
+        Console.WriteLine($"Separation result persisted: {extraction.RunId}");
+        return 0;
     }
 
-    var transcription = new TranscriptionRecord
+    static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
+        string sourcePathArgument,
+        string outputDirectoryArgument,
+        string databasePath,
+        CancellationToken cancellationToken)
     {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        Backend = "whisper_onnx",
-        Model = "whisper-large-v3-turbo",
-        InputAudioPath = extraction.Artifact.Path,
-        OutputPath = Path.GetFullPath(outputPath),
-        Language = language,
-        Segments = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteTranscriptCatalog(databasePath);
-    await catalog.UpsertAsync(transcription, cancellationToken);
-    var stored = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latest = await catalog.GetLatestBySourceAsync(extraction.Source.Id, cancellationToken);
-    if (stored?.RunId != extraction.RunId || latest?.RunId != extraction.RunId ||
-        stored.Segments.Count != result.Output.Count || !File.Exists(transcription.OutputPath))
-    {
-        Console.Error.WriteLine("Whisper ONNX transcription completed but its persisted result could not be verified.");
-        return 1;
+        var sourcePath = Path.GetFullPath(sourcePathArgument);
+        var source = new SourceMedia
+        {
+            Id = BuildStableSourceId(sourcePath),
+            Path = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+        };
+        var runId = Guid.NewGuid().ToString("N");
+        var sourceCatalog = new SqliteSourceCatalog(databasePath);
+        var extractionCatalog = new SqliteAudioExtractionCatalog(databasePath);
+        await sourceCatalog.UpsertAsync(source, cancellationToken);
+
+        var result = await new FFmpegAudioExtractor().RunAsync(new ExtractAudioArguments
+        {
+            RunId = runId,
+            Source = source,
+            OutputDirectory = outputDirectoryArgument,
+        }, cancellationToken);
+
+        if (!result.IsSuccessful || result.Output is null)
+        {
+            return (source, runId, null, result.Message ?? "Audio extraction failed.");
+        }
+
+        var extraction = new AudioExtractionRecord
+        {
+            RunId = runId,
+            SourceId = source.Id,
+            Artifact = result.Output,
+            CompletedAt = DateTimeOffset.UtcNow,
+        };
+        await extractionCatalog.UpsertAsync(extraction, cancellationToken);
+
+        var storedSource = await sourceCatalog.GetAsync(source.Id, cancellationToken);
+        var storedExtraction = await extractionCatalog.GetAsync(runId, cancellationToken);
+        var latestExtraction = await extractionCatalog.GetLatestBySourceAsync(source.Id, cancellationToken);
+        if (storedSource?.Id != source.Id ||
+            storedExtraction?.Artifact.Path != result.Output.Path ||
+            latestExtraction?.RunId != runId)
+        {
+            return (source, runId, null, "Audio extraction completed but its catalog record could not be verified.");
+        }
+
+        return (source, runId, result.Output, null);
     }
 
-    Console.WriteLine($"M6 Whisper ONNX transcription completed: {result.Output.Count} segment(s)");
-    Console.WriteLine($"Transcription result persisted: {transcription.OutputPath}");
-    return 0;
-}
-
-static async Task<int> ExecuteSeparationAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    string modelPathArgument,
-    bool requireOutput,
-    CancellationToken cancellationToken)
-{
-    var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
-    if (extraction.Artifact is null)
+    static string BuildStableSourceId(string sourcePath)
     {
-        Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
-        return 1;
+        var normalizedPath = Path.GetFullPath(sourcePath).ToUpperInvariant();
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath)));
+        return $"source-{hash[..16].ToLowerInvariant()}";
     }
 
-    var modelPath = Path.GetFullPath(modelPathArgument);
-    var result = await new DemucsVocalSeparator().RunAsync(new SeparateAudioArguments
+    static void WriteTestWave(string path, int durationSeconds = 1)
     {
-        RunId = extraction.RunId,
-        Source = extraction.Source,
-        InputAudio = extraction.Artifact,
-        OutputDirectory = outputDirectoryArgument,
-        Backend = "cyh_ort",
-        Model = "htdemucs",
-        ModelPath = modelPath,
-        Target = "vocals",
-        Device = "cpu",
-    }, cancellationToken);
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        Console.Error.WriteLine(result.Message ?? "Audio separation failed.");
-        return 1;
-    }
+        const int sampleRate = 44_100;
+        const short channels = 1;
+        const short bitsPerSample = 16;
+        var sampleCount = checked(sampleRate * durationSeconds);
+        const short blockAlign = channels * (bitsPerSample / 8);
+        var dataSize = checked(sampleCount * blockAlign);
 
-    var separation = new AudioSeparationRecord
-    {
-        RunId = extraction.RunId,
-        SourceId = extraction.Source.Id,
-        Backend = "cyh_ort",
-        Model = "htdemucs",
-        Target = "vocals",
-        InputAudioPath = extraction.Artifact.Path,
-        Output = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    var catalog = new SqliteAudioSeparationCatalog(databasePath);
-    await catalog.UpsertAsync(separation, cancellationToken);
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: false);
+        writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+        writer.Write(36 + dataSize);
+        writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write(channels);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * blockAlign);
+        writer.Write(blockAlign);
+        writer.Write(bitsPerSample);
+        writer.Write(Encoding.ASCII.GetBytes("data"));
+        writer.Write(dataSize);
 
-    var storedSeparation = await catalog.GetAsync(extraction.RunId, cancellationToken);
-    var latestSeparation = await catalog.GetLatestBySourceAsync(extraction.Source.Id, separation.Target, cancellationToken);
-    if (storedSeparation?.Output.Path != result.Output.Path ||
-        latestSeparation?.RunId != extraction.RunId ||
-        !File.Exists(result.Output.Path) ||
-        (requireOutput && result.Output.Channels != 2))
-    {
-        Console.Error.WriteLine("Audio separation completed but its persisted result could not be verified.");
-        return 1;
-    }
-
-    Console.WriteLine($"M2b separation passed: {result.Output.Path}");
-    Console.WriteLine($"Separation result persisted: {extraction.RunId}");
-    return 0;
-}
-
-static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
-    string sourcePathArgument,
-    string outputDirectoryArgument,
-    string databasePath,
-    CancellationToken cancellationToken)
-{
-    var sourcePath = Path.GetFullPath(sourcePathArgument);
-    var source = new SourceMedia
-    {
-        Id = BuildStableSourceId(sourcePath),
-        Path = sourcePath,
-        FileName = Path.GetFileName(sourcePath),
-    };
-    var runId = Guid.NewGuid().ToString("N");
-    var sourceCatalog = new SqliteSourceCatalog(databasePath);
-    var extractionCatalog = new SqliteAudioExtractionCatalog(databasePath);
-    await sourceCatalog.UpsertAsync(source, cancellationToken);
-
-    var result = await new FFmpegAudioExtractor().RunAsync(new ExtractAudioArguments
-    {
-        RunId = runId,
-        Source = source,
-        OutputDirectory = outputDirectoryArgument,
-    }, cancellationToken);
-
-    if (!result.IsSuccessful || result.Output is null)
-    {
-        return (source, runId, null, result.Message ?? "Audio extraction failed.");
-    }
-
-    var extraction = new AudioExtractionRecord
-    {
-        RunId = runId,
-        SourceId = source.Id,
-        Artifact = result.Output,
-        CompletedAt = DateTimeOffset.UtcNow,
-    };
-    await extractionCatalog.UpsertAsync(extraction, cancellationToken);
-
-    var storedSource = await sourceCatalog.GetAsync(source.Id, cancellationToken);
-    var storedExtraction = await extractionCatalog.GetAsync(runId, cancellationToken);
-    var latestExtraction = await extractionCatalog.GetLatestBySourceAsync(source.Id, cancellationToken);
-    if (storedSource?.Id != source.Id ||
-        storedExtraction?.Artifact.Path != result.Output.Path ||
-        latestExtraction?.RunId != runId)
-    {
-        return (source, runId, null, "Audio extraction completed but its catalog record could not be verified.");
-    }
-
-    return (source, runId, result.Output, null);
-}
-
-static string BuildStableSourceId(string sourcePath)
-{
-    var normalizedPath = Path.GetFullPath(sourcePath).ToUpperInvariant();
-    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath)));
-    return $"source-{hash[..16].ToLowerInvariant()}";
-}
-
-static void WriteTestWave(string path, int durationSeconds = 1)
-{
-    const int sampleRate = 44_100;
-    const short channels = 1;
-    const short bitsPerSample = 16;
-    var sampleCount = checked(sampleRate * durationSeconds);
-    const short blockAlign = channels * (bitsPerSample / 8);
-    var dataSize = checked(sampleCount * blockAlign);
-
-    using var stream = File.Create(path);
-    using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: false);
-    writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-    writer.Write(36 + dataSize);
-    writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
-    writer.Write(16);
-    writer.Write((short)1);
-    writer.Write(channels);
-    writer.Write(sampleRate);
-    writer.Write(sampleRate * blockAlign);
-    writer.Write(blockAlign);
-    writer.Write(bitsPerSample);
-    writer.Write(Encoding.ASCII.GetBytes("data"));
-    writer.Write(dataSize);
-
-    for (var sample = 0; sample < sampleCount; sample++)
-    {
-        var inTone = sample >= sampleCount / 4 && sample < sampleCount * 3 / 4;
-        var amplitude = inTone
-            ? Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2
-            : 0;
-        writer.Write((short)amplitude);
+        for (var sample = 0; sample < sampleCount; sample++)
+        {
+            var inTone = sample >= sampleCount / 4 && sample < sampleCount * 3 / 4;
+            var amplitude = inTone
+                ? Math.Sin(2 * Math.PI * 440 * sample / sampleRate) * short.MaxValue * 0.2
+                : 0;
+            writer.Write((short)amplitude);
+        }
     }
 }
