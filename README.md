@@ -162,6 +162,31 @@ $env:DOTNET_CLI_HOME = $taskDotnetHome
 dotnet run --project VoiceFoundry.App --no-restore -- --data-smoke .dotnet\smoke\catalog.sqlite
 ```
 
+To run the milestone smoke tests, use the project-local PowerShell runner. It
+builds the solution once, then runs M0 through M6 (including M2b) in order:
+
+```powershell
+.\scripts\Test-VoiceFoundry.ps1 -Restore
+```
+
+Run one milestone without rebuilding, for example:
+
+```powershell
+.\scripts\Test-VoiceFoundry.ps1 -Milestone M4 -NoBuild
+```
+
+If the local M5 artifact is not the required two-input ECAPA export, provide a
+compatible model explicitly:
+
+```powershell
+.\scripts\Test-VoiceFoundry.ps1 -Milestone M5 -NoBuild -M5ModelPath <two-input-ecapa-model.onnx>
+```
+
+The scripts write databases, JSON results, and generated audio below
+`.dotnet\milestones`. M4, M5, and M6 require the model files already
+present under `samples`; these smoke tests prove loading, inference, output,
+and persistence, not representative speech quality.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) describes ownership, dependencies, data flow, and extension boundaries.

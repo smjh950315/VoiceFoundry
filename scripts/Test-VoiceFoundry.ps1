@@ -1,0 +1,268 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'All')]
+    [string]$Milestone = 'All',
+
+    [string]$ValidationRoot = '',
+
+    [string]$M5ModelPath = '',
+
+    [switch]$NoBuild,
+
+    [switch]$Restore
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($ValidationRoot)) {
+    $ValidationRoot = Join-Path $repoRoot '.dotnet\milestones'
+}
+$ValidationRoot = [IO.Path]::GetFullPath($ValidationRoot)
+$dotnetHome = Join-Path $repoRoot '.dotnet'
+$solutionPath = Join-Path $repoRoot 'VoiceFoundry.sln'
+$appProjectPath = Join-Path $repoRoot 'VoiceFoundry.App\VoiceFoundry.App.csproj'
+
+New-Item -ItemType Directory -Force -Path $ValidationRoot | Out-Null
+$env:DOTNET_CLI_HOME = $dotnetHome
+
+function Invoke-Dotnet {
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Arguments,
+
+        [Parameter(Mandatory)]
+        [string]$Description
+    )
+
+    Write-Host "`n== $Description ==" -ForegroundColor Cyan
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & dotnet @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    foreach ($line in $output) {
+        $lineText = [string]$line
+        if ($lineText -match 'onnxruntime|Schema error:|System.Management.Automation.RemoteException') {
+            continue
+        }
+        Write-Host $lineText
+    }
+    if ($exitCode -ne 0) {
+        throw "$Description failed with exit code $exitCode."
+    }
+}
+
+function Invoke-AppSmoke {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Description,
+
+        [Parameter(Mandatory)]
+        [string[]]$CommandArguments
+    )
+
+    $arguments = @(
+        'run',
+        '--project', $appProjectPath,
+        '--no-restore',
+        '--no-build',
+        '--'
+    ) + $CommandArguments
+    Invoke-Dotnet -Arguments $arguments -Description $Description
+}
+
+function Assert-PathExists {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string]$Description
+    )
+
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "$Description was not produced: $Path"
+    }
+}
+
+function Assert-AnyFile {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Directory,
+
+        [Parameter(Mandatory)]
+        [string]$Filter,
+
+        [Parameter(Mandatory)]
+        [string]$Description
+    )
+
+    $file = Get-ChildItem -LiteralPath $Directory -Filter $Filter -File -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -eq $file) {
+        throw "$Description was not produced below $Directory"
+    }
+}
+
+function Require-Model {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string]$Description
+    )
+
+    Assert-PathExists -Path $Path -Description "$Description model"
+}
+
+function Get-MilestoneDirectory {
+    param([Parameter(Mandatory)][string]$Name)
+
+    $directory = Join-Path $ValidationRoot $Name
+    New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    return $directory
+}
+
+function Test-M0 {
+    $directory = Get-MilestoneDirectory 'M0'
+    $database = Join-Path $directory 'catalog.sqlite'
+    Invoke-AppSmoke -Description 'M0 data catalog smoke' -CommandArguments @(
+        '--data-smoke', $database
+    )
+    Assert-PathExists -Path $database -Description 'M0 SQLite database'
+    Write-Host 'M0 passed: solution build and catalog persistence.' -ForegroundColor Green
+}
+
+function Test-M1 {
+    $directory = Get-MilestoneDirectory 'M1'
+    $database = Join-Path $directory 'extraction.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    Invoke-AppSmoke -Description 'M1 extraction smoke' -CommandArguments @(
+        '--extract-smoke', $database, $workspace
+    )
+    Assert-PathExists -Path $database -Description 'M1 SQLite database'
+    Assert-AnyFile -Directory (Join-Path $workspace 'audio') -Filter '*.wav' -Description 'M1 extracted WAV'
+    Write-Host 'M1 passed: source registration and FFmpeg extraction.' -ForegroundColor Green
+}
+
+function Test-M2 {
+    $directory = Get-MilestoneDirectory 'M2'
+    $database = Join-Path $directory 'vad.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    Invoke-AppSmoke -Description 'M2 VAD smoke' -CommandArguments @(
+        '--vad-smoke', $database, $workspace
+    )
+    Assert-PathExists -Path (Join-Path $workspace 'vad.json') -Description 'M2 VAD JSON'
+    Write-Host 'M2 passed: energy VAD and persisted speech intervals.' -ForegroundColor Green
+}
+
+function Test-M2b {
+    $directory = Get-MilestoneDirectory 'M2b'
+    $database = Join-Path $directory 'separation.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    $model = Join-Path $repoRoot 'samples\demucs\htdemucs.onnx'
+    Require-Model -Path $model -Description 'M2b HT-Demucs'
+    Invoke-AppSmoke -Description 'M2b separation smoke' -CommandArguments @(
+        '--separate-smoke', $database, $workspace, $model
+    )
+    Assert-AnyFile -Directory $workspace -Filter '*.wav' -Description 'M2b separated WAV'
+    Write-Host 'M2b passed: HT-Demucs ONNX vocal separation.' -ForegroundColor Green
+}
+
+function Test-M3 {
+    $directory = Get-MilestoneDirectory 'M3'
+    $database = Join-Path $directory 'diarization.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    Invoke-AppSmoke -Description 'M3 diarization smoke' -CommandArguments @(
+        '--diarize-smoke', $database, $workspace
+    )
+    Assert-PathExists -Path (Join-Path $workspace 'diarization.json') -Description 'M3 diarization JSON'
+    Write-Host 'M3 passed: provider-neutral single-speaker diarization contract.' -ForegroundColor Green
+}
+
+function Test-M4 {
+    $directory = Get-MilestoneDirectory 'M4'
+    $database = Join-Path $directory 'community1.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    $segmentationModel = Join-Path $repoRoot 'samples\speaker-diarization-community-1-onnx\segmentation-community-1.onnx'
+    $embeddingModel = Join-Path $repoRoot 'samples\speaker-diarization-community-1-onnx\embedding_model.onnx'
+    Require-Model -Path $segmentationModel -Description 'M4 Community-1 segmentation'
+    Require-Model -Path $embeddingModel -Description 'M4 Community-1 embedding'
+    Invoke-AppSmoke -Description 'M4 Community-1 ONNX diarization smoke' -CommandArguments @(
+        '--diarize-onnx-smoke', $database, $workspace, $segmentationModel, $embeddingModel
+    )
+    Assert-PathExists -Path (Join-Path $workspace 'diarization.json') -Description 'M4 diarization JSON'
+    Write-Host 'M4 passed: Community-1 ONNX model loading, inference, and persistence.' -ForegroundColor Green
+}
+
+function Test-M5 {
+    $directory = Get-MilestoneDirectory 'M5'
+    $database = Join-Path $directory 'identification.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    $model = if ([string]::IsNullOrWhiteSpace($M5ModelPath)) {
+        Join-Path $repoRoot 'samples\spkrec-ecapa-voxceleb-onnx\voxceleb.onnx'
+    }
+    else {
+        [IO.Path]::GetFullPath($M5ModelPath)
+    }
+    Require-Model -Path $model -Description 'M5 ECAPA two-input'
+    Invoke-AppSmoke -Description 'M5 ECAPA ONNX identification smoke' -CommandArguments @(
+        '--identify-onnx-smoke', $database, $workspace, $model
+    )
+    Assert-PathExists -Path (Join-Path $workspace 'speaker-matches.json') -Description 'M5 speaker-match JSON'
+    Write-Host 'M5 passed: ECAPA ONNX embedding and speaker-match persistence.' -ForegroundColor Green
+}
+
+function Test-M6 {
+    $directory = Get-MilestoneDirectory 'M6'
+    $database = Join-Path $directory 'transcription.sqlite'
+    $workspace = Join-Path $directory 'workspace'
+    $modelDirectory = Join-Path $repoRoot 'samples\whisper-large-v3-turbo'
+    Require-Model -Path (Join-Path $modelDirectory 'onnx\encoder_model.onnx') -Description 'M6 Whisper encoder'
+    Require-Model -Path (Join-Path $modelDirectory 'onnx\decoder_model.onnx') -Description 'M6 Whisper decoder'
+    Require-Model -Path (Join-Path $modelDirectory 'vocab.json') -Description 'M6 Whisper vocabulary'
+    Require-Model -Path (Join-Path $modelDirectory 'generation_config.json') -Description 'M6 Whisper generation config'
+    Invoke-AppSmoke -Description 'M6 Whisper ONNX transcription smoke' -CommandArguments @(
+        '--transcribe-onnx-smoke', $database, $workspace, $modelDirectory
+    )
+    Assert-PathExists -Path (Join-Path $workspace 'transcription.json') -Description 'M6 transcription JSON'
+    Write-Host 'M6 passed: Whisper ONNX decoding and transcript persistence.' -ForegroundColor Green
+}
+
+Push-Location $repoRoot
+try {
+    if (-not $NoBuild) {
+        if ($Restore) {
+            Invoke-Dotnet -Arguments @('restore', $solutionPath, '--force', '--no-cache', '-m:1') -Description 'Restore VoiceFoundry solution'
+        }
+        Invoke-Dotnet -Arguments @('build', $solutionPath, '--nologo', '-m:1', '--no-restore') -Description 'Build VoiceFoundry solution'
+    }
+
+    $tests = [ordered]@{
+        M0 = ${function:Test-M0}
+        M1 = ${function:Test-M1}
+        M2 = ${function:Test-M2}
+        M2b = ${function:Test-M2b}
+        M3 = ${function:Test-M3}
+        M4 = ${function:Test-M4}
+        M5 = ${function:Test-M5}
+        M6 = ${function:Test-M6}
+    }
+    $selected = if ($Milestone -eq 'All') { @($tests.Keys) } else { @($Milestone) }
+
+    foreach ($name in $selected) {
+        & $tests[$name]
+    }
+
+    Write-Host "`nVoiceFoundry $Milestone test run passed." -ForegroundColor Green
+}
+finally {
+    Pop-Location
+}
