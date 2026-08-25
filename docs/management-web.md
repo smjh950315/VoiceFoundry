@@ -1,6 +1,6 @@
 # VoiceFoundry Management Web Host
 
-`VoiceFoundry.Web` is the first management UI milestone. It provides a read-only dashboard over the existing SQLite source and dataset catalogs.
+`VoiceFoundry.Web` is the management host for source media, pipeline jobs, and dataset readiness.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ```
 
-The development environment serves the pages without login. The database defaults to `App_Data\voicefoundry.db` beside the Web host output. Override it with `VoiceFoundry__DatabasePath` or the `VoiceFoundry:DatabasePath` configuration key.
+The development environment serves the pages without login. The database defaults to `App_Data\voicefoundry.db` beside the Web host output. Uploads are configured under `App_Data\uploads`, and pipeline artifacts under `App_Data\pipeline`, with a default 2 GiB request limit. Override them with `VoiceFoundry__DatabasePath` / `VoiceFoundry__UploadPath` / `VoiceFoundry__Pipeline__OutputPath` / `VoiceFoundry__MaxUploadBytes` or the corresponding `VoiceFoundry:DatabasePath` / `VoiceFoundry:UploadPath` / `VoiceFoundry:Pipeline:OutputPath` / `VoiceFoundry:MaxUploadBytes` configuration keys.
 
 ## Production access
 
@@ -25,9 +25,11 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ## Current scope
 
 - Dashboard summary
-- Source catalog and read-only source details
+- Source catalog and source details
+- Source upload with validation, hashing, and catalog registration
+- Durable pipeline queue with progress, job details, and cancellation
 - Exported dataset catalog
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
-Processing jobs, segment review, interval-only audio preview, and dataset export actions are intentionally not exposed until their durable application contracts are implemented.
+The available Web profile is intentionally explicit: FFmpeg extraction, energy VAD, and development single-speaker diarization. Separation, target-speaker identification, transcription, quality, review, and export remain visible as skipped stages until their model and review configuration is supplied to a host profile.

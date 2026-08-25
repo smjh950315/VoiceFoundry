@@ -13,9 +13,14 @@ public sealed class IndexModel : PageModel
     }
 
     public ManagementOverview? Overview { get; private set; }
+    public IReadOnlyList<VoiceFoundry.Core.Models.PipelineJobRecord> Jobs { get; private set; } = Array.Empty<VoiceFoundry.Core.Models.PipelineJobRecord>();
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        Overview = await _queryService.GetOverviewAsync(cancellationToken);
+        var overviewTask = _queryService.GetOverviewAsync(cancellationToken);
+        var jobsTask = _queryService.ListJobsAsync(cancellationToken);
+        await Task.WhenAll(overviewTask, jobsTask);
+        Overview = await overviewTask;
+        Jobs = await jobsTask;
     }
 }

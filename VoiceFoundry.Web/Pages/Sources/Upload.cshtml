@@ -1,0 +1,33 @@
+@page
+@model VoiceFoundry.Web.Pages.Sources.UploadModel
+@{
+    ViewData["Title"] = "Upload source";
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Source catalog</p><h1>Upload source</h1><p class="lede">Store a media file and register it for processing.</p></div>
+    <a asp-page="/Sources/Index" class="button secondary">← Back to sources</a>
+</div>
+
+<section class="upload-layout">
+    <article class="panel upload-card">
+        <form method="post" enctype="multipart/form-data">
+            <div asp-validation-summary="All" class="validation"></div>
+            <label asp-for="UploadFile">Media file</label>
+            <input asp-for="UploadFile" type="file" accept="audio/*,video/*" />
+            <span asp-validation-for="UploadFile" class="validation"></span>
+            <span class="field-help">Allowed: @Model.AllowedExtensions · Maximum: @((Model.MaxUploadBytes / 1024 / 1024).ToString("N0")) MB</span>
+            <button type="submit" class="button">Upload and register</button>
+        </form>
+    </article>
+    <article class="panel">
+        <p class="eyebrow">Storage behavior</p>
+        <h2>Safe by default</h2>
+        <ul class="upload-notes">
+            <li>The original filename is retained as metadata only.</li>
+            <li>The stored file receives a generated content-based name.</li>
+            <li>SHA-256 is recorded on the source catalog entry.</li>
+            <li>Incomplete uploads are removed automatically.</li>
+        </ul>
+    </article>
+</section>

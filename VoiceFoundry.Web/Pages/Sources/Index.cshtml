@@ -6,13 +6,13 @@
 
 <div class="page-heading">
     <div><p class="eyebrow">Catalog</p><h1>Sources</h1><p class="lede">Registered media sources and their stable identities.</p></div>
-    <span class="count-badge">@Model.Sources.Count sources</span>
+    <div class="heading-actions"><span class="count-badge">@Model.Sources.Count sources</span><a asp-page="/Sources/Upload" class="button">Upload source</a></div>
 </div>
 
 <section class="panel">
     @if (Model.Sources.Count == 0)
     {
-        <div class="empty-state">No sources have been registered. Use the existing CLI extraction workflow to add one.</div>
+        <div class="empty-state">No sources have been registered. Upload a source to begin.</div>
     }
     else
     {

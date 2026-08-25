@@ -81,6 +81,14 @@ internal sealed class SqliteCatalogStore
                 completed_at TEXT NOT NULL,
                 payload_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS pipeline_jobs (
+                job_id TEXT NOT NULL PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                queued_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS ix_segments_source_id ON segments(source_id);
             CREATE INDEX IF NOT EXISTS ix_audio_extractions_source_id ON audio_extractions(source_id);
             CREATE INDEX IF NOT EXISTS ix_vad_runs_source_id ON vad_runs(source_id);
@@ -91,6 +99,8 @@ internal sealed class SqliteCatalogStore
                 ON speaker_identification_runs(source_id);
             CREATE INDEX IF NOT EXISTS ix_transcription_runs_source_id
                 ON transcription_runs(source_id);
+            CREATE INDEX IF NOT EXISTS ix_pipeline_jobs_status_queued_at
+                ON pipeline_jobs(status, queued_at);
             """;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return connection;

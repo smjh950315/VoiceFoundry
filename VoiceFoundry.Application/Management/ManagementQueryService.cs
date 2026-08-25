@@ -8,11 +8,16 @@ public sealed class ManagementQueryService : IManagementQueryService
 {
     private readonly ISourceCatalog _sourceCatalog;
     private readonly IDatasetCatalog _datasetCatalog;
+    private readonly IPipelineJobCatalog _pipelineJobCatalog;
 
-    public ManagementQueryService(ISourceCatalog sourceCatalog, IDatasetCatalog datasetCatalog)
+    public ManagementQueryService(
+        ISourceCatalog sourceCatalog,
+        IDatasetCatalog datasetCatalog,
+        IPipelineJobCatalog pipelineJobCatalog)
     {
         _sourceCatalog = sourceCatalog;
         _datasetCatalog = datasetCatalog;
+        _pipelineJobCatalog = pipelineJobCatalog;
     }
 
     public async Task<ManagementOverview> GetOverviewAsync(CancellationToken cancellationToken = default)
@@ -37,4 +42,10 @@ public sealed class ManagementQueryService : IManagementQueryService
 
     public Task<IReadOnlyList<ExportedDataset>> ListDatasetsAsync(CancellationToken cancellationToken = default) =>
         _datasetCatalog.ListAsync(cancellationToken);
+
+    public Task<IReadOnlyList<PipelineJobRecord>> ListJobsAsync(CancellationToken cancellationToken = default) =>
+        _pipelineJobCatalog.ListAsync(cancellationToken);
+
+    public Task<PipelineJobRecord?> GetJobAsync(string jobId, CancellationToken cancellationToken = default) =>
+        _pipelineJobCatalog.GetAsync(jobId, cancellationToken);
 }

@@ -6,8 +6,13 @@
 
 <div class="page-heading">
     <div><p class="eyebrow">Source catalog</p><h1>@(Model.Source?.FileName ?? Model.Source?.Id)</h1><p class="lede">Stable source metadata and the next management actions.</p></div>
-    <a asp-page="/Sources/Index" class="button secondary">← Back to sources</a>
+    <div class="heading-actions"><a asp-page="/Sources/Upload" class="button">Upload source</a><a asp-page="/Sources/Index" class="button secondary">← Back to sources</a></div>
 </div>
+
+@if (TempData["UploadMessage"] is string uploadMessage)
+{
+    <div class="success-banner">@uploadMessage</div>
+}
 
 <section class="detail-grid">
     <article class="panel detail-card">
@@ -20,9 +25,12 @@
         </dl>
     </article>
     <article class="panel">
-        <p class="eyebrow">Available actions</p>
-        <h2>Processing is not connected yet</h2>
-        <p class="body-copy">Milestone 2 will add durable processing jobs, backend selection, progress, and cancellation. This page is deliberately read-only until those actions have a durable job record.</p>
-        <span class="status-label planned">Planned · milestone 2</span>
+        <p class="eyebrow">Pipeline control</p>
+        <h2>Run the development pipeline</h2>
+        <p class="body-copy">This profile extracts normalized audio, detects speech with energy VAD, and assigns one development speaker label. A durable job record tracks progress and allows cancellation.</p>
+        <form method="post" asp-page-handler="RunPipeline">
+            <button type="submit" class="button">Queue pipeline</button>
+        </form>
+        <span class="status-label planned">Later stages require explicit model and review configuration</span>
     </article>
 </section>

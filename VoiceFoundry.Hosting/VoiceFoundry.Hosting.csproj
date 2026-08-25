@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Workers\VoiceFoundry.Workers.csproj" />
   </ItemGroup>
 
   <ItemGroup>

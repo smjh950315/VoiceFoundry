@@ -12,7 +12,9 @@
         <nav>
             <a asp-page="/Index">Dashboard</a>
             <a asp-page="/Sources/Index">Sources</a>
+            <a asp-page="/Sources/Upload">Upload</a>
             <a asp-page="/Datasets/Index">Datasets</a>
+            <a asp-page="/Jobs/Index">Jobs</a>
             @if (User.Identity?.IsAuthenticated == true)
             {
                 <span class="identity">@User.Identity.Name</span>
@@ -25,6 +27,6 @@
     <main class="content">
         @RenderBody()
     </main>
-    <footer class="footer">Read-only milestone · @DateTimeOffset.UtcNow.ToString("yyyy") VoiceFoundry</footer>
+    <footer class="footer">Management host · @DateTimeOffset.UtcNow.ToString("yyyy") VoiceFoundry</footer>
 </body>
 </html>

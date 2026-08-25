@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http.Features;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Hosting;
 
@@ -15,6 +16,8 @@ public static class Program
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.AddVoiceFoundryManagement(builder.Configuration);
+        builder.Services.Configure<FormOptions>(options =>
+            options.MultipartBodyLengthLimit = VoiceFoundryUploadDefaults.ResolveMaxUploadBytes(builder.Configuration));
         builder.Services.AddRazorPages();
         builder.Services.AddHealthChecks();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

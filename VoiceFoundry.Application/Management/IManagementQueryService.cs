@@ -16,4 +16,10 @@ public interface IManagementQueryService
 
     /// <summary>Lists exported dataset manifests for the dataset page.</summary>
     Task<IReadOnlyList<ExportedDataset>> ListDatasetsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists Web-managed pipeline jobs.</summary>
+    Task<IReadOnlyList<PipelineJobRecord>> ListJobsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Gets one Web-managed pipeline job.</summary>
+    Task<PipelineJobRecord?> GetJobAsync(string jobId, CancellationToken cancellationToken = default);
 }

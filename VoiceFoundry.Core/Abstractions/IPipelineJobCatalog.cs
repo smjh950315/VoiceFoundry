@@ -1,0 +1,19 @@
+using VoiceFoundry.Core.Models;
+
+namespace VoiceFoundry.Core.Abstractions;
+
+/// <summary>Persists Web-managed pipeline job lifecycle and result snapshots.</summary>
+public interface IPipelineJobCatalog
+{
+    /// <summary>Gets one job by its stable identifier.</summary>
+    Task<PipelineJobRecord?> GetAsync(string jobId, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists jobs in newest-first order.</summary>
+    Task<IReadOnlyList<PipelineJobRecord>> ListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists jobs that should be recovered by the background executor.</summary>
+    Task<IReadOnlyList<PipelineJobRecord>> ListQueuedAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Creates or updates one job snapshot.</summary>
+    Task UpsertAsync(PipelineJobRecord job, CancellationToken cancellationToken = default);
+}

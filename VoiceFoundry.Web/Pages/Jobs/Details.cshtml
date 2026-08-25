@@ -1,0 +1,54 @@
+@page "{id}"
+@model VoiceFoundry.Web.Pages.Jobs.DetailsModel
+@using VoiceFoundry.Core.Models
+@{
+    ViewData["Title"] = "Pipeline job";
+    var job = Model.Job!;
+    var canCancel = job.Status is PipelineJobStatus.Queued or PipelineJobStatus.Running;
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Pipeline control</p><h1>Job details</h1><p class="lede mono">@job.JobId</p></div>
+    <div class="heading-actions"><a asp-page="/Jobs/Index" class="button secondary">← Back to jobs</a><a asp-page="/Sources/Details" asp-route-id="@job.SourceId" class="button secondary">View source</a></div>
+</div>
+
+<section class="detail-grid">
+    <article class="panel detail-card">
+        <p class="eyebrow">Lifecycle</p>
+        <dl>
+            <dt>Status</dt><dd><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span></dd>
+            <dt>Source ID</dt><dd class="mono">@job.SourceId</dd>
+            <dt>Profile</dt><dd>@job.Profile</dd>
+            <dt>Current stage</dt><dd>@(job.CurrentStage?.ToString() ?? "—")</dd>
+            <dt>Queued</dt><dd>@job.QueuedAt.ToLocalTime().ToString("g")</dd>
+            <dt>Started</dt><dd>@(job.StartedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
+            <dt>Finished</dt><dd>@(job.FinishedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
+        </dl>
+        <p class="body-copy">@job.Message</p>
+        @if (canCancel)
+        {
+            <form method="post" asp-page-handler="Cancel"><button type="submit" class="button danger">Cancel job</button></form>
+        }
+    </article>
+    <article class="panel">
+        <p class="eyebrow">Stage results</p>
+        @if (job.Result?.Stages is { Count: > 0 } stages)
+        {
+            <div class="table-wrap">
+                <table class="stage-table">
+                    <thead><tr><th>Stage</th><th>Status</th><th>Message</th><th>Duration</th></tr></thead>
+                    <tbody>
+                    @foreach (var stage in stages)
+                    {
+                        <tr><td>@stage.Stage</td><td><span class="job-status @stage.Status.ToString().ToLowerInvariant()">@stage.Status</span></td><td>@stage.Message</td><td>@((stage.FinishedAt - stage.StartedAt).TotalSeconds.ToString("0.##")) s</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <div class="empty-state">Stage results will appear when this job finishes.</div>
+        }
+    </article>
+</section>

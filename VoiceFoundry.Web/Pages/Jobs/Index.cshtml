@@ -1,0 +1,39 @@
+@page
+@model VoiceFoundry.Web.Pages.Jobs.IndexModel
+@using VoiceFoundry.Core.Models
+@{
+    ViewData["Title"] = "Pipeline jobs";
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Pipeline control</p><h1>Jobs</h1><p class="lede">Durable executions, current stage, and completed stage results.</p></div>
+    <a asp-page="/Sources/Index" class="button secondary">Browse sources</a>
+</div>
+
+<section class="panel">
+    @if (Model.Jobs.Count == 0)
+    {
+        <div class="empty-state">No pipeline jobs have been queued yet.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Status</th><th>Source</th><th>Profile</th><th>Current stage</th><th>Queued</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var job in Model.Jobs)
+                {
+                    <tr>
+                        <td><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span><small>@job.Message</small></td>
+                        <td class="mono">@job.SourceId</td>
+                        <td>@job.Profile</td>
+                        <td>@(job.CurrentStage?.ToString() ?? "—")</td>
+                        <td>@job.QueuedAt.ToLocalTime().ToString("g")</td>
+                        <td><a asp-page="/Jobs/Details" asp-route-id="@job.JobId" class="text-link">Details</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
