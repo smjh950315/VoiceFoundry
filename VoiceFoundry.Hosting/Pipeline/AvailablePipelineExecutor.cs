@@ -171,9 +171,9 @@ public sealed class AvailablePipelineExecutor
                 Source = source,
                 InputAudio = artifact,
                 OutputPath = outputPath,
-                Backend = "energy",
-                SampleRate = 44_100,
-                Threshold = 0.02,
+                Backend = _options.VadBackend,
+                SampleRate = _options.VadSampleRate,
+                Threshold = _options.VadThreshold,
             },
             cancellationToken).ConfigureAwait(false);
         var finished = DateTimeOffset.UtcNow;

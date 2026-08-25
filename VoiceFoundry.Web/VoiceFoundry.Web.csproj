@@ -10,7 +10,10 @@
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Hosting\VoiceFoundry.Hosting.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Workers\VoiceFoundry.Workers.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.SingleSpeaker\VoiceFoundry.Processing.Diarization.SingleSpeaker.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Extraction.FFmpeg\VoiceFoundry.Processing.Extraction.FFmpeg.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Vad.Energy\VoiceFoundry.Processing.Vad.Energy.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Vad.SileroPython\VoiceFoundry.Processing.Vad.SileroPython.csproj" />
   </ItemGroup>
 
 </Project>

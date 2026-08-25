@@ -3,7 +3,7 @@ using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Workers.Transcription;
+namespace VoiceFoundry.Processing.Transcription.WhisperOnnx;
 
 /// <summary>Runs greedy Whisper transcription through the local ONNX encoder and decoder graphs.</summary>
 public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker

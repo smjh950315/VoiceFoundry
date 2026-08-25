@@ -2,7 +2,7 @@ using System.Text.Json;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Workers.Diarization;
+namespace VoiceFoundry.Processing.Diarization.SingleSpeaker;
 
 /// <summary>
 /// Dependency-free development backend that assigns one anonymous speaker to every speech interval.

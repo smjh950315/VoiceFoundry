@@ -1,7 +1,7 @@
-namespace VoiceFoundry.Workers.Audio;
+namespace VoiceFoundry.Processing.Shared.Audio;
 
 /// <summary>Dependency-free approximation of SpeechBrain's 16 kHz 80-bin Fbank frontend.</summary>
-internal static class SpeechBrainFilterBank
+public static class SpeechBrainFilterBank
 {
     private const int SampleRate = 16_000;
     private const int MelBins = 80;

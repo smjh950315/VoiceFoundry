@@ -1,6 +1,6 @@
-using VoiceFoundry.Workers.Audio;
+using VoiceFoundry.Processing.Shared.Audio;
 
-namespace VoiceFoundry.Workers.Transcription;
+namespace VoiceFoundry.Processing.Transcription.WhisperOnnx;
 
 internal static class WhisperFeatureExtractor
 {

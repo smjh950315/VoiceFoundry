@@ -3,7 +3,7 @@ using System.Text.Json;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Workers.Vad;
+namespace VoiceFoundry.Processing.Vad.Energy;
 
 /// <summary>Runs an explicit, dependency-free RMS-energy VAD over normalized WAV audio.</summary>
 public sealed class EnergyVadWorker : IVadWorker

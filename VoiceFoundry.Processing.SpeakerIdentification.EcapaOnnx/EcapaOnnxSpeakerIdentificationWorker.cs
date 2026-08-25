@@ -2,9 +2,9 @@ using System.Text.Json;
 using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Workers.Audio;
+using VoiceFoundry.Processing.Shared.Audio;
 
-namespace VoiceFoundry.Workers.SpeakerIdentification;
+namespace VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
 
 /// <summary>Identifies diarized turns with the selected ECAPA-TDNN ONNX embedding model.</summary>
 public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificationWorker

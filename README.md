@@ -41,11 +41,19 @@ FFMpegAdaptor.Native/
 CyhOrtAdapter.Native/
   CyhOrtModelSession.cs   Managed boundary around CyhOrt.NET
 
-VoiceFoundry.Workers/
-  Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
-  Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper
-  large-v3-turbo ONNX transcription, and the dependency-free single-speaker
-  backend. It also contains process workers for packaged Python backends.
+03 Processing/
+  Shared/                         Shared WAV, filter-bank, and process helpers
+  Extraction/                     One project per extraction provider
+  Vad/                            Energy and Silero Python providers
+  Separation/                     HT-Demucs CyhOrt and Python providers
+  Diarization/                    Single-speaker and Community-1 ONNX providers
+  Speaker Identification/        ECAPA ONNX provider
+  Transcription/                  Whisper ONNX provider
+
+The provider projects are named after their stage and provider, for example
+`VoiceFoundry.Processing.Vad.Energy` and
+`VoiceFoundry.Processing.Vad.SileroPython`. They reference Core contracts and
+only the infrastructure or shared processing projects they require.
 
 Demucs.Python/
   Visual Studio Python project and PyInstaller script for the packaged Demucs
@@ -59,7 +67,12 @@ VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
 ```
 
-`VoiceFoundry.Data`, `VoiceFoundry.Workers`, and `VoiceFoundry.App` reference Core. Core does not reference infrastructure or hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; `CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET` is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is used for API inspection only and is not referenced by this solution.
+`VoiceFoundry.Data`, the provider projects under `03 Processing`, and
+`VoiceFoundry.App` reference Core. Core does not reference infrastructure or
+hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`;
+`CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET`
+is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is
+used for API inspection only and is not referenced by this solution.
 
 The M1 extraction command is:
 

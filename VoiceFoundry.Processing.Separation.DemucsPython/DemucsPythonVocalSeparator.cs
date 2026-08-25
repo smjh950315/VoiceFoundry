@@ -1,8 +1,8 @@
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Workers.Python;
+using VoiceFoundry.Processing.Shared.Python;
 
-namespace VoiceFoundry.Workers.Separation;
+namespace VoiceFoundry.Processing.Separation.DemucsPython;
 
 /// <summary>Runs the packaged Demucs Python backend as an external process.</summary>
 public sealed class DemucsPythonVocalSeparator : IVocalSeparator

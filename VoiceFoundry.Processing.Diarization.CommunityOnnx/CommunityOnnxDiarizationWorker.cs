@@ -2,9 +2,9 @@ using System.Text.Json;
 using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Workers.Audio;
+using VoiceFoundry.Processing.Shared.Audio;
 
-namespace VoiceFoundry.Workers.Diarization;
+namespace VoiceFoundry.Processing.Diarization.CommunityOnnx;
 
 /// <summary>
 /// Runs the Community-1 ONNX segmentation and WeSpeaker embedding models.

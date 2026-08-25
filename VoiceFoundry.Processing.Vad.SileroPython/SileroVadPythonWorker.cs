@@ -1,8 +1,8 @@
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Workers.Python;
+using VoiceFoundry.Processing.Shared.Python;
 
-namespace VoiceFoundry.Workers.Vad;
+namespace VoiceFoundry.Processing.Vad.SileroPython;
 
 /// <summary>Runs Silero VAD from the packaged Python backend.</summary>
 public sealed class SileroVadPythonWorker : IVadWorker

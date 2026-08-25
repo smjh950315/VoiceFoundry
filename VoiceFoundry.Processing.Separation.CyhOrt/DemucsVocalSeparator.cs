@@ -4,7 +4,7 @@ using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Workers.Separation;
+namespace VoiceFoundry.Processing.Separation.CyhOrt;
 
 /// <summary>Separates HT-Demucs stems through the CyhOrt ONNX adapter.</summary>
 public sealed class DemucsVocalSeparator : IVocalSeparator

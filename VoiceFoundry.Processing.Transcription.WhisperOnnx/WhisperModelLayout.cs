@@ -1,4 +1,4 @@
-namespace VoiceFoundry.Workers.Transcription;
+namespace VoiceFoundry.Processing.Transcription.WhisperOnnx;
 
 internal sealed record WhisperModelLayout(
     string RootDirectory,

@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace VoiceFoundry.Workers.Python;
+namespace VoiceFoundry.Processing.Shared.Python;
 
 /// <summary>Runs a packaged Python backend and decodes its JSON result.</summary>
-internal static class PythonBackendProcess
+/// <summary>Runs a packaged processing executable and decodes its JSON result.</summary>
+public static class PythonBackendProcess
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 

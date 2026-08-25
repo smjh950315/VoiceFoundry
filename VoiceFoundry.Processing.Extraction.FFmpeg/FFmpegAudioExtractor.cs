@@ -3,7 +3,7 @@ using FFMpegAdaptor.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Workers.FFmpeg;
+namespace VoiceFoundry.Processing.Extraction.FFmpeg;
 
 /// <summary>Extracts normalized WAV audio through the native FFmpeg wrapper.</summary>
 public sealed class FFmpegAudioExtractor : IAudioExtractor

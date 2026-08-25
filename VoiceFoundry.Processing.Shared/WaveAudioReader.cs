@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 
-namespace VoiceFoundry.Workers.Audio;
+namespace VoiceFoundry.Processing.Shared.Audio;
 
-internal static class WaveAudioReader
+public static class WaveAudioReader
 {
     public static float[] ReadMono(string path, out int sampleRate)
     {

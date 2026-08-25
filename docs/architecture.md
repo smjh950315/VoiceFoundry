@@ -15,40 +15,49 @@ flowchart LR
     Hosting --> Application[VoiceFoundry.Application]
     Hosting --> Core[VoiceFoundry.Core]
     Hosting --> Data[VoiceFoundry.Data]
-    Hosting --> Workers[VoiceFoundry.Workers]
-    Workers --> Adapter[FFMpegAdaptor.Native]
+    Hosting --> Processing[03 Processing provider projects]
+    Processing --> Shared[VoiceFoundry.Processing.Shared]
+    Processing --> Extraction[VoiceFoundry.Processing.Extraction.FFmpeg]
+    Processing --> Vad[VoiceFoundry.Processing.Vad.*]
+    Processing --> Separation[VoiceFoundry.Processing.Separation.*]
+    Processing --> Diarization[VoiceFoundry.Processing.Diarization.*]
+    Processing --> Identification[VoiceFoundry.Processing.SpeakerIdentification.*]
+    Processing --> Transcription[VoiceFoundry.Processing.Transcription.*]
+    Extraction --> Adapter[FFMpegAdaptor.Native]
     Adapter --> Package[CyhFFmpeg.NET package]
-    Workers --> OrtAdapter[CyhOrtAdapter.Native]
+    Separation --> OrtAdapter[CyhOrtAdapter.Native]
     OrtAdapter --> OrtPackage[CyhOrt.NET package]
-    Workers --> DevDiarization[Single-speaker development worker]
-    Workers --> CommunityDiarization[Community-1 ONNX diarization worker]
+    Diarization --> DevDiarization[Single-speaker development worker]
+    Diarization --> CommunityDiarization[Community-1 ONNX diarization worker]
     CommunityDiarization --> OrtAdapter
-    Workers --> EcapaIdentification[ECAPA ONNX identification worker]
+    Identification --> EcapaIdentification[ECAPA ONNX identification worker]
     EcapaIdentification --> OrtAdapter
-    Workers --> WhisperTranscription[Whisper ONNX transcription worker]
+    Transcription --> WhisperTranscription[Whisper ONNX transcription worker]
     WhisperTranscription --> OrtAdapter
-    Workers --> PythonBackends[Packaged Python .exe backends]
+    Vad --> PythonBackends[Packaged Python .exe backends]
+    Separation --> PythonBackends
     PythonBackends --> DemucsPython[Demucs.Python]
     PythonBackends --> SileroPython[SileroVAD.Python]
     Application --> Core
     Data --> Core
-    Workers --> Core
+    Processing --> Core
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
 - `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
-- `VoiceFoundry.Workers` is the stage-adapter project boundary for `IAudioExtractor`, `IVadWorker`, `ITranscriptionWorker`, and the other stage interfaces.
+- Each project under `03 Processing` is a provider-specific stage-adapter boundary. It implements one Core contract and owns the dependencies needed by that provider.
+- `VoiceFoundry.Processing.Shared` contains only reusable processing helpers, such as WAV reading, filter banks, and the packaged-Python process boundary. It does not own a stage contract or select a provider.
 - `FFMpegAdaptor.Native` is the managed native-library boundary. It owns the `CyhFFmpeg.NET` package reference and translates its provider-specific types into a small audio-decoder API.
-- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Workers` consumes it only through `FFMpegAdaptor.Native`.
-- `CyhOrtAdapter.Native` is the managed ONNX Runtime boundary. It owns the `CyhOrt.NET` package reference and translates model metadata and float tensors into a neutral API for Workers. The `CyhOrt.NET` source checkout is inspected for API details only; it is not a project reference of this solution.
-- `SingleSpeakerDiarizationWorker` is a provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
-- `CommunityOnnxDiarizationWorker` is the M4 ONNX adapter. It uses `CyhOrtAdapter.Native` for the explicit Community-1 segmentation and embedding models, computes the required filter-bank features, clusters normalized embeddings, and maps the result to Core speaker turns. It does not add an ONNX package reference of its own.
-- `EcapaOnnxSpeakerIdentificationWorker` is the M5 speaker-identification adapter. It uses the same `CyhOrtAdapter.Native` boundary, supplies the ordered `feats` and `wav_lens` inputs required by the selected ECAPA export, and maps cosine comparisons to Core `SpeakerMatch` records.
-- `WhisperOnnxTranscriptionWorker` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
+- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, and x64 native runtime packaging. `VoiceFoundry.Processing.Extraction.FFmpeg` consumes it only through `FFMpegAdaptor.Native`.
+- `CyhOrtAdapter.Native` is the managed ONNX Runtime boundary. It owns the `CyhOrt.NET` package reference and translates model metadata and float tensors into a neutral API for the ONNX provider projects. The `CyhOrt.NET` source checkout is inspected for API details only; it is not a project reference of this solution.
+- `VoiceFoundry.Processing.Diarization.SingleSpeaker` contains the provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
+- `VoiceFoundry.Processing.Diarization.CommunityOnnx` is the M4 ONNX adapter. It uses `CyhOrtAdapter.Native` for the explicit Community-1 segmentation and embedding models, computes the required filter-bank features, clusters normalized embeddings, and maps the result to Core speaker turns. It does not add an ONNX package reference of its own.
+- `VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx` is the M5 speaker-identification adapter. It uses the same `CyhOrtAdapter.Native` boundary, supplies the ordered `feats` and `wav_lens` inputs required by the selected ECAPA export, and maps cosine comparisons to Core `SpeakerMatch` records.
+- `VoiceFoundry.Processing.Transcription.WhisperOnnx` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.Hosting` owns shared catalog/application registration used by both `VoiceFoundry.App` and `VoiceFoundry.Web`; executable hosts remain responsible for their transport-specific entry points.
 - `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
-- `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the .NET Workers project launches those executables without importing Python packages.
+- `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the corresponding processing provider projects launch those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
 ## Core ownership
@@ -155,6 +164,6 @@ The current host exposes `--extract-audio <source-path> <output-directory> <data
 
 ## Python backend deployment
 
-The App configuration selects the implementation; it never probes installed Python packages. Use `SeparationBackend: "cyh_ort"` or `"python"`, and `VadBackend: "energy"` or `"silero_python"`. Python executable paths may be absolute or relative to the JSON configuration file. A sample is provided in `docs/examples/python-backends.json`.
+The App configuration selects the implementation; it never probes installed Python packages. Use `SeparationBackend: "cyh_ort"` or `"python"`, and `VadBackend: "energy"` or `"silero_python"`. The Web host uses `VoiceFoundry:Processing:VadBackend` for the same explicit selection and registers exactly one `IVadWorker`. Python executable paths may be absolute or relative to the JSON configuration file. Samples are provided in `docs/examples/python-backends.json` and `VoiceFoundry.Web/appsettings.json`.
 
 The Python projects expose a stable process contract: input files and options are command-line arguments, successful output is one JSON value on stdout, and diagnostics/errors are sent to stderr with a non-zero exit code. This keeps Python runtime packaging outside Core and allows a future Python backend to implement the same stage contract without adding a .NET package dependency.

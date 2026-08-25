@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

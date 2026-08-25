@@ -56,11 +56,43 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton(new VoiceFoundryUploadOptions(uploadPath, maxUploadBytes));
         services.AddSingleton<ISourceUploadService, LocalSourceUploadService>();
         services.AddSingleton(new VoiceFoundryDatabaseOptions(databasePath));
-        services.AddSingleton(new VoiceFoundryPipelineOptions(pipelineOutputPath));
+        var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
+        var vadSampleRate = ParsePositiveInt(
+            configuration["VoiceFoundry:Processing:VadSampleRate"],
+            string.Equals(vadBackend, "silero_python", StringComparison.OrdinalIgnoreCase) ? 16_000 : 44_100,
+            "VAD sample rate");
+        var vadThreshold = ParseDouble(
+            configuration["VoiceFoundry:Processing:VadThreshold"],
+            0.02,
+            "VAD threshold");
+        services.AddSingleton(new VoiceFoundryPipelineOptions(pipelineOutputPath)
+        {
+            VadBackend = vadBackend,
+            VadSampleRate = vadSampleRate,
+            VadThreshold = vadThreshold,
+        });
         services.AddSingleton<AvailablePipelineExecutor>();
         services.AddSingleton<PipelineJobManager>();
         services.AddSingleton<IPipelineJobService>(provider => provider.GetRequiredService<PipelineJobManager>());
         services.AddHostedService(provider => provider.GetRequiredService<PipelineJobManager>());
         return services;
+    }
+
+    private static int ParsePositiveInt(string? value, int defaultValue, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+        if (!int.TryParse(value, out var parsed) || parsed <= 0)
+            throw new InvalidOperationException($"{name} must be a positive integer.");
+        return parsed;
+    }
+
+    private static double ParseDouble(string? value, double defaultValue, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed is < 0 or > 1)
+            throw new InvalidOperationException($"{name} must be a number between 0 and 1.");
+        return parsed;
     }
 }

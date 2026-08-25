@@ -25,7 +25,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Segment catalog boundary | Implemented | `ISegmentCatalog` and `SqliteSegmentCatalog` |
 | Dataset catalog boundary | Implemented | `IDatasetCatalog` and `SqliteDatasetCatalog` |
 | Data persistence | Implemented | SQLite-backed source, segment, dataset, extraction-result, separation-result, VAD-result, diarization-result, speaker-identification-result, and transcription-result catalogs in `VoiceFoundry.Data/Sqlite` |
-| Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses `FFMpegAdaptor.Native` to write decoded WAV output; x64 runtime assets come from `CyhFFmpeg.NET` |
+| Audio extraction adapter | Implemented | `VoiceFoundry.Processing.Extraction.FFmpeg.FFmpegAudioExtractor` uses `FFMpegAdaptor.Native` to write decoded WAV output; x64 runtime assets come from `CyhFFmpeg.NET` |
 | Vocal separation adapter | M2b implemented; Python backend infrastructure added | `DemucsVocalSeparator` runs the HT-Demucs ONNX model through `CyhOrtAdapter.Native`; `DemucsPythonVocalSeparator` launches the packaged `Demucs.Python.exe` when App configuration selects `python` |
 | VAD adapter | M2 implemented; Python backend infrastructure added | `EnergyVadWorker` provides the explicit `energy` development backend; `SileroVadPythonWorker` launches the packaged `SileroVAD.Python.exe` when App configuration selects `silero_python` |
 | Diarization adapter | M4 implemented; quality validation pending | `SingleSpeakerDiarizationWorker` provides the M3 development path; `CommunityOnnxDiarizationWorker` runs the explicit two-model Community-1 ONNX path, while representative speech A/B validation remains pending |
@@ -39,7 +39,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, `FFMpegAdaptor.Native`, Workers, App, `Demucs.Python`, and `SileroVAD.Python` are grouped in solution folders |
+| Solution project structure | Implemented | Core, Data, native boundaries, and provider-specific projects are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, and `04 Hosts`; each processing stage has its own solution folder |
 
 ## Pipeline-stage indicator
 

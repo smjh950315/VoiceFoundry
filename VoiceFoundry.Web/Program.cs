@@ -8,9 +8,10 @@ using System.Text;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
-using VoiceFoundry.Workers.Diarization;
-using VoiceFoundry.Workers.FFmpeg;
-using VoiceFoundry.Workers.Vad;
+using VoiceFoundry.Processing.Diarization.SingleSpeaker;
+using VoiceFoundry.Processing.Extraction.FFmpeg;
+using VoiceFoundry.Processing.Vad.Energy;
+using VoiceFoundry.Processing.Vad.SileroPython;
 
 namespace VoiceFoundry.Web;
 
@@ -20,9 +21,9 @@ public static class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
-        #region All worker implementations are registered here
+        #region Processing provider composition
         builder.Services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
-        builder.Services.AddScoped<IVadWorker, EnergyVadWorker>();
+        RegisterVadWorker(builder.Services, builder.Configuration);
         builder.Services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
         #endregion
 
@@ -112,4 +113,57 @@ public static class Program
                 new Claim(ClaimTypes.Role, "Administrator"),
             },
             CookieAuthenticationDefaults.AuthenticationScheme));
+
+    private static void RegisterVadWorker(IServiceCollection services, IConfiguration configuration)
+    {
+        var backend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
+        switch (backend.Trim().ToLowerInvariant())
+        {
+            case "energy":
+                services.AddScoped<IVadWorker, EnergyVadWorker>();
+                return;
+
+            case "silero_python":
+            {
+                var executablePath = configuration["VoiceFoundry:Processing:SileroVadPython:ExecutablePath"];
+                if (string.IsNullOrWhiteSpace(executablePath))
+                {
+                    throw new InvalidOperationException(
+                        "VoiceFoundry:Processing:SileroVadPython:ExecutablePath is required when VadBackend is 'silero_python'.");
+                }
+
+                var workingDirectory = configuration["VoiceFoundry:Processing:SileroVadPython:WorkingDirectory"];
+                var timeoutSeconds = ParsePositiveInt(
+                    configuration["VoiceFoundry:Processing:SileroVadPython:TimeoutSeconds"],
+                    1800,
+                    "Silero VAD timeout");
+                services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(
+                    ResolveConfiguredPath(executablePath),
+                    ResolveOptionalConfiguredPath(workingDirectory),
+                    TimeSpan.FromSeconds(timeoutSeconds)));
+                return;
+            }
+
+            default:
+                throw new InvalidOperationException(
+                    $"Unsupported Web VAD backend '{backend}'. Expected 'energy' or 'silero_python'.");
+        }
+    }
+
+    private static string ResolveConfiguredPath(string path) =>
+        Path.IsPathRooted(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, path));
+
+    private static string? ResolveOptionalConfiguredPath(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : ResolveConfiguredPath(path);
+
+    private static int ParsePositiveInt(string? value, int defaultValue, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+        if (!int.TryParse(value, out var parsed) || parsed <= 0)
+            throw new InvalidOperationException($"{name} must be a positive integer.");
+        return parsed;
+    }
 }

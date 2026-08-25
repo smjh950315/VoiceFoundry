@@ -1,6 +1,6 @@
-namespace VoiceFoundry.Workers.Audio;
+namespace VoiceFoundry.Processing.Shared.Audio;
 
-internal static class KaldiFilterBank
+public static class KaldiFilterBank
 {
     private const int SampleRate = 16_000;
     private const int MelBins = 80;

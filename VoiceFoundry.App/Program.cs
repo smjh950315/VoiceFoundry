@@ -6,12 +6,15 @@ using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using CyhOrtAdapter.Native;
-using VoiceFoundry.Workers.Diarization;
-using VoiceFoundry.Workers.FFmpeg;
-using VoiceFoundry.Workers.Separation;
-using VoiceFoundry.Workers.SpeakerIdentification;
-using VoiceFoundry.Workers.Transcription;
-using VoiceFoundry.Workers.Vad;
+using VoiceFoundry.Processing.Diarization.CommunityOnnx;
+using VoiceFoundry.Processing.Diarization.SingleSpeaker;
+using VoiceFoundry.Processing.Extraction.FFmpeg;
+using VoiceFoundry.Processing.Separation.CyhOrt;
+using VoiceFoundry.Processing.Separation.DemucsPython;
+using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
+using VoiceFoundry.Processing.Transcription.WhisperOnnx;
+using VoiceFoundry.Processing.Vad.Energy;
+using VoiceFoundry.Processing.Vad.SileroPython;
 
 internal static class Program
 {

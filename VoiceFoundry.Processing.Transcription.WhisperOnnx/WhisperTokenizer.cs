@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace VoiceFoundry.Workers.Transcription;
+namespace VoiceFoundry.Processing.Transcription.WhisperOnnx;
 
 internal sealed class WhisperTokenizer
 {
