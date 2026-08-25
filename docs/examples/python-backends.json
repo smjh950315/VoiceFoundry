@@ -1,0 +1,14 @@
+{
+  "SeparationBackend": "python",
+  "VadBackend": "silero_python",
+  "DemucsPython": {
+    "ExecutablePath": "../../Demucs.Python/dist/Release/Demucs.Python.exe",
+    "TimeoutSeconds": 7200
+  },
+  "SileroVadPython": {
+    "ExecutablePath": "../../SileroVAD.Python/dist/Release/SileroVAD.Python.exe",
+    "TimeoutSeconds": 1800
+  },
+  "DiarizationBackend": "single_speaker",
+  "DiarizationModel": "development.single_speaker"
+}

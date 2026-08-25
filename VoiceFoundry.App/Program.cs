@@ -41,12 +41,12 @@ internal static class Program
                 return await ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1], cancellationToken);
             }
 
-            if (args.Length == 5 && string.Equals(args[0], "--vad-audio", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 5 || args.Length == 6) && string.Equals(args[0], "--vad-audio", StringComparison.OrdinalIgnoreCase))
             {
-                return await ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, cancellationToken);
+                return await ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, args.Length == 6 ? args[5] : null, cancellationToken);
             }
 
-            if (args.Length == 3 && string.Equals(args[0], "--vad-smoke", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 3 || args.Length == 4) && string.Equals(args[0], "--vad-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 Directory.CreateDirectory(workspaceDirectory);
@@ -58,15 +58,16 @@ internal static class Program
                     args[1],
                     Path.Combine(workspaceDirectory, "vad.json"),
                     requireSpeech: true,
+                    args.Length == 4 ? args[3] : null,
                     cancellationToken);
             }
 
-            if (args.Length == 5 && string.Equals(args[0], "--separate-audio", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 5 || args.Length == 6) && string.Equals(args[0], "--separate-audio", StringComparison.OrdinalIgnoreCase))
             {
-                return await ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, cancellationToken);
+                return await ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, args.Length == 6 ? args[5] : null, cancellationToken);
             }
 
-            if (args.Length == 4 && string.Equals(args[0], "--separate-smoke", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 4 || args.Length == 5) && string.Equals(args[0], "--separate-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 Directory.CreateDirectory(workspaceDirectory);
@@ -78,6 +79,7 @@ internal static class Program
                     args[1],
                     args[3],
                     requireOutput: true,
+                    args.Length == 5 ? args[4] : null,
                     cancellationToken);
             }
 
@@ -96,7 +98,7 @@ internal static class Program
                     cancellationToken);
             }
 
-            if (args.Length == 5 && string.Equals(args[0], "--diarize-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 5 || args.Length == 6) && string.Equals(args[0], "--diarize-onnx-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 Directory.CreateDirectory(workspaceDirectory);
@@ -109,10 +111,11 @@ internal static class Program
                     Path.Combine(workspaceDirectory, "diarization.json"),
                     args[3],
                     args[4],
+                    args.Length == 6 ? args[5] : null,
                     cancellationToken);
             }
 
-            if (args.Length == 6 && string.Equals(args[0], "--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase))
             {
                 return await ExecuteOnnxDiarizationAsync(
                     args[1],
@@ -121,6 +124,7 @@ internal static class Program
                     Path.Combine(Path.GetFullPath(args[2]), "diarization.json"),
                     args[4],
                     args[5],
+                    args.Length == 7 ? args[6] : null,
                     cancellationToken);
             }
 
@@ -267,13 +271,13 @@ internal static class Program
             Console.WriteLine("VoiceFoundry host commands:");
             Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
             Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
-            Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath>");
-            Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory>");
-            Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath>");
-            Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath>");
+            Console.WriteLine("  --vad-audio <sourcePath> <outputDirectory> <databasePath> <vadOutputPath> [configPath]");
+            Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory> [configPath]");
+            Console.WriteLine("  --separate-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> [configPath]");
+            Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath> [configPath]");
             Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
-            Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath>");
-            Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath>");
+            Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath> [configPath]");
+            Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath> [configPath]");
             Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
             Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
             Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
@@ -313,6 +317,7 @@ internal static class Program
         string databasePath,
         string vadOutputPath,
         bool requireSpeech,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
@@ -322,14 +327,18 @@ internal static class Program
             return 1;
         }
 
-        var result = await new EnergyVadWorker().RunAsync(new VadArguments
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
+        var vadWorker = CreateVadWorker(options, configurationPath);
+        var result = await vadWorker.RunAsync(new VadArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
             InputAudio = extraction.Artifact,
             OutputPath = vadOutputPath,
-            Backend = "energy",
-            SampleRate = extraction.Artifact.SampleRate,
+            Backend = options.VadBackend,
+            SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
+                ? 16_000
+                : extraction.Artifact.SampleRate,
             Threshold = 0.05,
             MinSpeechDurationMilliseconds = 250,
             MinSilenceDurationMilliseconds = 150,
@@ -386,14 +395,18 @@ internal static class Program
         var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
         Directory.CreateDirectory(diarizationDirectory);
         var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
-        var vad = await new EnergyVadWorker().RunAsync(new VadArguments
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
+        var vadWorker = CreateVadWorker(options, configurationPath);
+        var vad = await vadWorker.RunAsync(new VadArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
             InputAudio = extraction.Artifact,
             OutputPath = vadOutputPath,
-            Backend = "energy",
-            SampleRate = extraction.Artifact.SampleRate,
+            Backend = options.VadBackend,
+            SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
+                ? 16_000
+                : extraction.Artifact.SampleRate,
             Threshold = 0.05,
             MinSpeechDurationMilliseconds = 250,
             MinSilenceDurationMilliseconds = 150,
@@ -415,7 +428,6 @@ internal static class Program
         var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
         await vadCatalog.UpsertAsync(detection, cancellationToken);
 
-        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
         var result = await new SingleSpeakerDiarizationWorker().RunAsync(new DiarizationArguments
         {
             RunId = extraction.RunId,
@@ -472,6 +484,7 @@ internal static class Program
         string diarizationOutputPath,
         string segmentationModelPathArgument,
         string embeddingModelPathArgument,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
@@ -484,14 +497,18 @@ internal static class Program
         var diarizationDirectory = Path.GetDirectoryName(Path.GetFullPath(diarizationOutputPath))!;
         Directory.CreateDirectory(diarizationDirectory);
         var vadOutputPath = Path.Combine(diarizationDirectory, "vad.json");
-        var vad = await new EnergyVadWorker().RunAsync(new VadArguments
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
+        var vadWorker = CreateVadWorker(options, configurationPath);
+        var vad = await vadWorker.RunAsync(new VadArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
             InputAudio = extraction.Artifact,
             OutputPath = vadOutputPath,
-            Backend = "energy",
-            SampleRate = extraction.Artifact.SampleRate,
+            Backend = options.VadBackend,
+            SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
+                ? 16_000
+                : extraction.Artifact.SampleRate,
             Threshold = 0.05,
             MinSpeechDurationMilliseconds = 250,
             MinSilenceDurationMilliseconds = 150,
@@ -805,6 +822,7 @@ internal static class Program
         string databasePath,
         string modelPathArgument,
         bool requireOutput,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
@@ -814,16 +832,20 @@ internal static class Program
             return 1;
         }
 
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
         var modelPath = Path.GetFullPath(modelPathArgument);
-        var result = await new DemucsVocalSeparator().RunAsync(new SeparateAudioArguments
+        var separator = CreateSeparator(options, configurationPath);
+        var result = await separator.RunAsync(new SeparateAudioArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
             InputAudio = extraction.Artifact,
             OutputDirectory = outputDirectoryArgument,
-            Backend = "cyh_ort",
+            Backend = options.SeparationBackend,
             Model = "htdemucs",
-            ModelPath = modelPath,
+            ModelPath = options.SeparationBackend.Equals("python", StringComparison.OrdinalIgnoreCase)
+                ? modelPathArgument
+                : modelPath,
             Target = "vocals",
             Device = "cpu",
         }, cancellationToken);
@@ -837,7 +859,7 @@ internal static class Program
         {
             RunId = extraction.RunId,
             SourceId = extraction.Source.Id,
-            Backend = "cyh_ort",
+            Backend = options.SeparationBackend,
             Model = "htdemucs",
             Target = "vocals",
             InputAudioPath = extraction.Artifact.Path,
@@ -913,6 +935,68 @@ internal static class Program
         }
 
         return (source, runId, result.Output, null);
+    }
+
+    static IVocalSeparator CreateSeparator(
+        VoiceFoundryHostOptions options,
+        string? configurationPath)
+    {
+        if (string.Equals(options.SeparationBackend, "cyh_ort", StringComparison.OrdinalIgnoreCase))
+            return new DemucsVocalSeparator();
+        if (!string.Equals(options.SeparationBackend, "python", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException(
+                $"Unsupported separation backend '{options.SeparationBackend}'. Expected 'cyh_ort' or 'python'.");
+
+        var executablePath = ResolveConfiguredPath(options.DemucsPython.ExecutablePath, configurationPath, "Demucs.Python.exe");
+        return new DemucsPythonVocalSeparator(
+            executablePath,
+            ResolveOptionalConfiguredPath(options.DemucsPython.WorkingDirectory, configurationPath),
+            TimeSpan.FromSeconds(ValidateTimeout(options.DemucsPython.TimeoutSeconds, "Demucs Python")));
+    }
+
+    static IVadWorker CreateVadWorker(
+        VoiceFoundryHostOptions options,
+        string? configurationPath)
+    {
+        if (string.Equals(options.VadBackend, "energy", StringComparison.OrdinalIgnoreCase))
+            return new EnergyVadWorker();
+        if (!string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException(
+                $"Unsupported VAD backend '{options.VadBackend}'. Expected 'energy' or 'silero_python'.");
+
+        var executablePath = ResolveConfiguredPath(options.SileroVadPython.ExecutablePath, configurationPath, "SileroVAD.Python.exe");
+        return new SileroVadPythonWorker(
+            executablePath,
+            ResolveOptionalConfiguredPath(options.SileroVadPython.WorkingDirectory, configurationPath),
+            TimeSpan.FromSeconds(ValidateTimeout(options.SileroVadPython.TimeoutSeconds, "Silero VAD Python")));
+    }
+
+    static int ValidateTimeout(int seconds, string backendName)
+    {
+        if (seconds <= 0)
+            throw new InvalidDataException($"{backendName} timeout must be positive.");
+        return seconds;
+    }
+
+    static string ResolveConfiguredPath(string? configuredPath, string? configurationPath, string? fallback)
+    {
+        var value = string.IsNullOrWhiteSpace(configuredPath) ? fallback : configuredPath;
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidDataException("A packaged Python backend executable path is required in App configuration.");
+        if (Path.IsPathRooted(value))
+            return Path.GetFullPath(value);
+
+        var baseDirectory = string.IsNullOrWhiteSpace(configurationPath)
+            ? AppContext.BaseDirectory
+            : Path.GetDirectoryName(Path.GetFullPath(configurationPath))!;
+        return Path.GetFullPath(Path.Combine(baseDirectory, value));
+    }
+
+    static string? ResolveOptionalConfiguredPath(string? configuredPath, string? configurationPath)
+    {
+        if (string.IsNullOrWhiteSpace(configuredPath))
+            return null;
+        return ResolveConfiguredPath(configuredPath, configurationPath, fallback: null);
     }
 
     static string BuildStableSourceId(string sourcePath)

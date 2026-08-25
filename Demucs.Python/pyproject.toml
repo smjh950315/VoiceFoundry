@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voicefoundry-demucs-backend"
+version = "0.1.0"
+description = "Packaged Demucs worker for VoiceFoundry"
+requires-python = ">=3.10"
+dependencies = [
+  "demucs==4.1.0",
+  "numpy==2.5.2",
+  "pyinstaller==6.22.2",
+]
+
+[project.scripts]
+voicefoundry-demucs = "demucs_backend:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

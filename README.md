@@ -45,7 +45,15 @@ VoiceFoundry.Workers/
   Stage adapters, including FFmpeg extraction, energy VAD, Demucs separation,
   Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper
   large-v3-turbo ONNX transcription, and the dependency-free single-speaker
-  backend
+  backend. It also contains process workers for packaged Python backends.
+
+Demucs.Python/
+  Visual Studio Python project and PyInstaller script for the packaged Demucs
+  executable.
+
+SileroVAD.Python/
+  Visual Studio Python project and PyInstaller script for the packaged Silero
+  VAD executable.
 
 VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
@@ -73,9 +81,22 @@ dotnet run --project VoiceFoundry.App -- --vad-smoke .dotnet\smoke\m2.sqlite .do
 
 `CyhFFmpeg.NET` supplies the managed binding and x64 native runtime assets. Run or publish the application for `win-x64` so the package's native assets are selected. The requested sample rate, channels, and PCM codec are passed through the `FFMpegAdaptor.Native` boundary.
 
-M2's `energy` backend is an explicit dependency-free development backend that reads normalized PCM/IEEE-float WAV data. The `silero` backend remains unimplemented until a pinned executable/model configuration is added; no installed package is selected implicitly.
+M2's `energy` backend is an explicit dependency-free development backend that reads normalized PCM/IEEE-float WAV data. `SileroVadPythonWorker` provides the `silero_python` backend by launching the packaged `SileroVAD.Python.exe`; no installed package is selected implicitly.
 
 M2b's `cyh_ort` backend runs the local HT-Demucs ONNX model through `CyhOrtAdapter.Native`. It currently requires the model's 44.1 kHz stereo contract and writes the selected stem as a WAV artifact. The model path is explicit; it is never discovered from installed packages or selected implicitly.
+
+`DemucsPythonVocalSeparator` provides the `python` backend by launching `Demucs.Python.exe`. Build the Python executable in its project directory after installing that project's `requirements.txt` into the chosen Python environment:
+
+```powershell
+python -m venv Demucs.Python\.venv
+& Demucs.Python\.venv\Scripts\python.exe -m pip install -r Demucs.Python\requirements.txt
+& Demucs.Python\build-exe.ps1 -Python (Resolve-Path Demucs.Python\.venv\Scripts\python.exe).Path
+python -m venv SileroVAD.Python\.venv
+& SileroVAD.Python\.venv\Scripts\python.exe -m pip install -r SileroVAD.Python\requirements.txt
+& SileroVAD.Python\build-exe.ps1 -Python (Resolve-Path SileroVAD.Python\.venv\Scripts\python.exe).Path
+```
+
+Select the executable paths and backends in App JSON configuration. The ready-to-copy example is [`docs/examples/python-backends.json`](docs/examples/python-backends.json); paths are resolved relative to that configuration file. Both Python projects use command-line arguments and return one JSON result on stdout, so the Workers project does not require Python or third-party Python packages at runtime.
 
 To run M2b against the prepared model:
 

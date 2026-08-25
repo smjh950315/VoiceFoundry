@@ -5,6 +5,10 @@ namespace VoiceFoundry.App.Host;
 /// <summary>Host-owned configuration for development and provider adapter selection.</summary>
 public sealed record VoiceFoundryHostOptions
 {
+    public string SeparationBackend { get; init; } = "cyh_ort";
+    public string VadBackend { get; init; } = "energy";
+    public PythonBackendOptions DemucsPython { get; init; } = new();
+    public PythonBackendOptions SileroVadPython { get; init; } = new();
     public string DiarizationBackend { get; init; } = "single_speaker";
     public string DiarizationModel { get; init; } = "development.single_speaker";
     public int? ExpectedSpeakerCount { get; init; } = 1;

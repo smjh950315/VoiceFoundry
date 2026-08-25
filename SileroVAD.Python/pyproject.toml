@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voicefoundry-silero-vad-backend"
+version = "0.1.0"
+description = "Packaged Silero VAD worker for VoiceFoundry"
+requires-python = ">=3.10"
+dependencies = [
+  "silero-vad==5.1",
+  "torch>=2.0",
+  "pyinstaller==6.22.2",
+]
+
+[project.scripts]
+voicefoundry-silero-vad = "silero_vad_backend:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -328,6 +328,8 @@ paket-files/
 # Python Tools for Visual Studio (PTVS)
 __pycache__/
 *.pyc
+**/.venv/
+.uv-cache*/
 
 # Cake - Uncomment if you are using it
 # tools/**
@@ -430,3 +432,4 @@ Thumbs.db
 
 FFmpegWrapper.Native/*.lib
 FFmpegWrapper.Native/*.pdb
+samples/*

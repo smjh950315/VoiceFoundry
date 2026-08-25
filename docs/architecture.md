@@ -24,6 +24,9 @@ flowchart LR
     EcapaIdentification --> OrtAdapter
     Workers --> WhisperTranscription[Whisper ONNX transcription worker]
     WhisperTranscription --> OrtAdapter
+    Workers --> PythonBackends[Packaged Python .exe backends]
+    PythonBackends --> DemucsPython[Demucs.Python]
+    PythonBackends --> SileroPython[SileroVAD.Python]
     Data --> Core
     Workers --> Core
 ```
@@ -40,6 +43,7 @@ flowchart LR
 - `WhisperOnnxTranscriptionWorker` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
+- `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the .NET Workers project launches those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 
 ## Core ownership
@@ -110,7 +114,7 @@ The current `VoiceFoundry.Data` project provides SQLite implementations and keep
 
 ## External worker boundary
 
-The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model and writes the requested stem as a Core `AudioArtifact`. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. M4 provides `CommunityOnnxDiarizationWorker`, which runs 10-second segmentation windows, converts solo activity to 16 kHz filter-bank inputs for the embedding model, greedily clusters normalized embeddings, and translates the stitched timeline into Core records. M5 provides `EcapaOnnxSpeakerIdentificationWorker`, which computes mean-normalized 80-bin Fbanks for enrollment and diarized turns, invokes the two-input ECAPA model, and maps cosine similarity to `SpeakerMatch` records. M6 provides `WhisperOnnxTranscriptionWorker`, which consumes the local large-v3-turbo metadata and non-merged encoder/decoder graphs and writes coarse turn-level transcript segments. M4/M5/M6 are integration implementations; their synthetic fixtures do not establish speech-quality accuracy, threshold calibration, or transcription accuracy. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
+The stage interfaces allow adapters to wrap external processes or managed libraries. M2 provides `EnergyVadWorker` as an explicit development backend over normalized WAV audio, and `SileroVadPythonWorker` invokes `SileroVAD.Python.exe` when App configuration selects `silero_python`. M2b provides `DemucsVocalSeparator`, which uses `CyhOrtModelSession` to run the HT-Demucs ONNX model, and `DemucsPythonVocalSeparator`, which invokes `Demucs.Python.exe` when App configuration selects `python`. Both Python workers exchange command-line arguments and a JSON result, capture process diagnostics, enforce a timeout, and preserve the same Core artifact/interval contracts. M3 provides `SingleSpeakerDiarizationWorker` as a dependency-free contract and persistence probe. M4 provides `CommunityOnnxDiarizationWorker`, which runs 10-second segmentation windows, converts solo activity to 16 kHz filter-bank inputs for the embedding model, greedily clusters normalized embeddings, and translates the stitched timeline into Core records. M5 provides `EcapaOnnxSpeakerIdentificationWorker`, which computes mean-normalized 80-bin Fbanks for enrollment and diarized turns, invokes the two-input ECAPA model, and maps cosine similarity to `SpeakerMatch` records. M6 provides `WhisperOnnxTranscriptionWorker`, which consumes the local large-v3-turbo metadata and non-merged encoder/decoder graphs and writes coarse turn-level transcript segments. M4/M5/M6 are integration implementations; their synthetic fixtures do not establish speech-quality accuracy, threshold calibration, or transcription accuracy. Provider-specific options belong in stage argument records or adapter configuration, not in the coordinator.
 
 ## Composition example
 
@@ -143,3 +147,9 @@ The current host exposes `--extract-audio <source-path> <output-directory> <data
 4. Keep source, segment, review, authorization, and dataset records stable across worker implementations.
 5. Keep third-party package references in the project that owns the boundary; `VoiceFoundry.Data` owns SQLite, `FFMpegAdaptor.Native` owns the FFmpeg package, and `CyhOrtAdapter.Native` owns the ONNX package. M3 adds no package, and M4/M5 reuse the existing ONNX adapter boundary.
 6. Mark a capability as implemented only after its adapter or persistence path is present and validated.
+
+## Python backend deployment
+
+The App configuration selects the implementation; it never probes installed Python packages. Use `SeparationBackend: "cyh_ort"` or `"python"`, and `VadBackend: "energy"` or `"silero_python"`. Python executable paths may be absolute or relative to the JSON configuration file. A sample is provided in `docs/examples/python-backends.json`.
+
+The Python projects expose a stable process contract: input files and options are command-line arguments, successful output is one JSON value on stdout, and diagnostics/errors are sent to stderr with a non-zero exit code. This keeps Python runtime packaging outside Core and allows a future Python backend to implement the same stage contract without adding a .NET package dependency.

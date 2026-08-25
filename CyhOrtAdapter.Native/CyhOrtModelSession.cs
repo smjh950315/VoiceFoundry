@@ -178,12 +178,29 @@ public sealed class CyhOrtModelSession : IDisposable
             value.TypeName))
         .ToArray();
 
-    private static long[] MapShape(IEnumerable<CyhOrtShapeValue> shape) => shape
-        .Select(dimension =>
-            dimension.Type == CyhOrtShapeValueType.Integer && dimension.Length > 0
-                ? dimension.Length
-                : -1)
-        .ToArray();
+    private static long[] MapShape(object shape)
+    {
+        // CyhOrt.NET 1.0.0 packages exist with both a fixed long[] shape and
+        // a newer symbolic-shape record array. Keep this adapter source-level
+        // compatible with either package contract without leaking either type.
+        if (shape is IEnumerable<long> fixedShape)
+            return fixedShape.Select(dimension => dimension > 0 ? dimension : -1).ToArray();
+
+        if (shape is not System.Collections.IEnumerable symbolicShape)
+            return Array.Empty<long>();
+
+        return symbolicShape.Cast<object>()
+            .Select(dimension =>
+            {
+                var type = dimension.GetType().GetProperty("Type")?.GetValue(dimension)?.ToString();
+                var length = dimension.GetType().GetProperty("Length")?.GetValue(dimension);
+                return string.Equals(type, "Integer", StringComparison.Ordinal) &&
+                       length is long integerLength && integerLength > 0
+                    ? integerLength
+                    : -1;
+            })
+            .ToArray();
+    }
 
     private void ThrowIfDisposed()
     {

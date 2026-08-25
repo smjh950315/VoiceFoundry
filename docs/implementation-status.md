@@ -26,27 +26,27 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Dataset catalog boundary | Implemented | `IDatasetCatalog` and `SqliteDatasetCatalog` |
 | Data persistence | Implemented | SQLite-backed source, segment, dataset, extraction-result, separation-result, VAD-result, diarization-result, speaker-identification-result, and transcription-result catalogs in `VoiceFoundry.Data/Sqlite` |
 | Audio extraction adapter | Implemented | `VoiceFoundry.Workers.FFmpeg.FFmpegAudioExtractor` uses `FFMpegAdaptor.Native` to write decoded WAV output; x64 runtime assets come from `CyhFFmpeg.NET` |
-| Vocal separation adapter | M2b implemented | `DemucsVocalSeparator` runs the HT-Demucs ONNX model through `CyhOrtAdapter.Native` and writes the selected stem as a WAV artifact |
-| VAD adapter | M2 implemented | `EnergyVadWorker` provides the explicit `energy` development backend; Silero remains unimplemented |
+| Vocal separation adapter | M2b implemented; Python backend infrastructure added | `DemucsVocalSeparator` runs the HT-Demucs ONNX model through `CyhOrtAdapter.Native`; `DemucsPythonVocalSeparator` launches the packaged `Demucs.Python.exe` when App configuration selects `python` |
+| VAD adapter | M2 implemented; Python backend infrastructure added | `EnergyVadWorker` provides the explicit `energy` development backend; `SileroVadPythonWorker` launches the packaged `SileroVAD.Python.exe` when App configuration selects `silero_python` |
 | Diarization adapter | M4 implemented; quality validation pending | `SingleSpeakerDiarizationWorker` provides the M3 development path; `CommunityOnnxDiarizationWorker` runs the explicit two-model Community-1 ONNX path, while representative speech A/B validation remains pending |
 | Speaker identification adapter | M5 implemented; quality validation pending | `EcapaOnnxSpeakerIdentificationWorker` runs the explicit two-input ECAPA ONNX embedding model and compares turns with enrollment audio |
 | Transcription/alignment adapter | M6 implemented; word alignment pending | `WhisperOnnxTranscriptionWorker` runs the local large-v3-turbo ONNX encoder/decoder and writes coarse turn-level transcript segments; `Words` remains empty until a dedicated alignment implementation is added |
 | Quality worker | Contract only | `IQualityWorker`; no concrete adapter yet |
 | Manual review worker | Contract only | `IReviewWorker`; no concrete adapter yet |
 | Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
-| Application host | M6 implemented | `VoiceFoundry.App` supports cancellation, optional JSON host configuration, extraction/VAD/separation/M3 diarization/M4 ONNX diarization/M5 ECAPA identification/M6 Whisper transcription paths, and result persistence |
+| Application host | M6 implemented; backend selection added | `VoiceFoundry.App` supports cancellation, optional JSON host configuration, `cyh_ort`/`python` separation selection, `energy`/`silero_python` VAD selection, extraction/VAD/separation/M3 diarization/M4 ONNX diarization/M5 ECAPA identification/M6 Whisper transcription paths, and result persistence |
 | Source-management workflow | M2 implemented | Source registration is part of the extraction/VAD commands; broader browsing/editing UI is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, `FFMpegAdaptor.Native`, Workers, and App are grouped in solution folders |
+| Solution project structure | Implemented | Core, Data, `FFMpegAdaptor.Native`, Workers, App, `Demucs.Python`, and `SileroVAD.Python` are grouped in solution folders |
 
 ## Pipeline-stage indicator
 
 | SoundExtractPipeline stage | .NET merge representation | Current state |
 | --- | --- | --- |
 | Media/audio extraction | `IAudioExtractor` and `ExtractAudioArguments` | `CyhFFmpeg.NET` adapter configures sample rate, channels, and sample format through `SetAudioFormat` |
-| Source separation | `IVocalSeparator`, `SeparateAudioArguments`, and `AudioSeparationRecord` | `DemucsVocalSeparator` uses the explicit `cyh_ort` backend, `htdemucs` model, and 44.1 kHz stereo ONNX tensor contract |
-| Voice activity detection | `IVadWorker` and `VadArguments` | `EnergyVadWorker` reads normalized WAV audio, detects RMS-energy intervals, writes JSON, and persists `SpeechDetectionRecord` |
+| Source separation | `IVocalSeparator`, `SeparateAudioArguments`, and `AudioSeparationRecord` | `DemucsVocalSeparator` uses the explicit `cyh_ort` backend; `DemucsPythonVocalSeparator` invokes the packaged executable selected by App configuration |
+| Voice activity detection | `IVadWorker` and `VadArguments` | `EnergyVadWorker` reads normalized WAV audio; `SileroVadPythonWorker` invokes the packaged executable selected by App configuration; both write the same Core interval result |
 | Diarization | `IDiarizationWorker`, `DiarizationArguments`, and `SpeakerDiarizationRecord` | M3 assigns `speaker-1` to VAD intervals; M4 runs Community-1 segmentation plus 256-value embedding ONNX models, clusters embeddings, labels overlap, writes JSON, and persists turns |
 | Target-speaker identification | `ISpeakerIdentificationWorker`, `SpeakerIdentificationArguments`, and `SpeakerIdentificationRecord` | `EcapaOnnxSpeakerIdentificationWorker` computes enrollment and turn embeddings, compares cosine similarity against an explicit threshold, writes JSON matches, and persists the result |
 | Transcription and alignment | `ITranscriptionWorker` and `TranscriptionArguments` | M6 runs explicit Whisper ONNX preprocessing/greedy decoding and persists coarse turn-level text; word-level alignment remains pending |
