@@ -5,6 +5,8 @@ public sealed record SpeakerDiarizationRecord
 {
     public required string RunId { get; init; }
     public required string SourceId { get; init; }
+    /// <summary>Identifies the VAD result consumed by this diarization run.</summary>
+    public string? InputRunId { get; init; }
     public required string Backend { get; init; }
     public required string Model { get; init; }
     public required string InputAudioPath { get; init; }

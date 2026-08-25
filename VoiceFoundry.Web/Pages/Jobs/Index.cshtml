@@ -19,7 +19,7 @@
     {
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Status</th><th>Source</th><th>Profile</th><th>Current stage</th><th>Queued</th><th></th></tr></thead>
+                <thead><tr><th>Status</th><th>Source</th><th>Profile</th><th>Requested stage</th><th>Current stage</th><th>Queued</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var job in Model.Jobs)
                 {
@@ -27,6 +27,7 @@
                         <td><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span><small>@job.Message</small></td>
                         <td class="mono">@job.SourceId</td>
                         <td>@job.Profile</td>
+                        <td>@(job.RequestedStage?.ToString() ?? "Full")</td>
                         <td>@(job.CurrentStage?.ToString() ?? "—")</td>
                         <td>@job.QueuedAt.ToLocalTime().ToString("g")</td>
                         <td><a asp-page="/Jobs/Details" asp-route-id="@job.JobId" class="text-link">Details</a></td>

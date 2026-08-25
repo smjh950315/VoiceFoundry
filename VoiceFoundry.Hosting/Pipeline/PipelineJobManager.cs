@@ -12,6 +12,8 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
 {
     private readonly ISourceCatalog _sourceCatalog;
     private readonly IPipelineJobCatalog _jobCatalog;
+    private readonly IAudioExtractionCatalog _audioExtractionCatalog;
+    private readonly ISpeechIntervalCatalog _speechIntervalCatalog;
     private readonly AvailablePipelineExecutor _executor;
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
@@ -19,10 +21,14 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
     public PipelineJobManager(
         ISourceCatalog sourceCatalog,
         IPipelineJobCatalog jobCatalog,
+        IAudioExtractionCatalog audioExtractionCatalog,
+        ISpeechIntervalCatalog speechIntervalCatalog,
         AvailablePipelineExecutor executor)
     {
         _sourceCatalog = sourceCatalog;
         _jobCatalog = jobCatalog;
+        _audioExtractionCatalog = audioExtractionCatalog;
+        _speechIntervalCatalog = speechIntervalCatalog;
         _executor = executor;
     }
 
@@ -44,6 +50,45 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             QueuedAt = now,
             UpdatedAt = now,
             Message = "Waiting for the development pipeline worker.",
+        };
+        await _jobCatalog.UpsertAsync(job, cancellationToken).ConfigureAwait(false);
+        await _queue.Writer.WriteAsync(job.JobId, cancellationToken).ConfigureAwait(false);
+        return job;
+    }
+
+    public async Task<PipelineJobRecord> QueueStageAsync(
+        string sourceId,
+        PipelineStage stage,
+        string? parentJobId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        var source = await _sourceCatalog.GetAsync(sourceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Source '{sourceId}' was not found.");
+
+        var inputRunId = stage switch
+        {
+            PipelineStage.Extract => null,
+            PipelineStage.Vad => (await _audioExtractionCatalog.GetLatestBySourceAsync(source.Id, cancellationToken).ConfigureAwait(false))?.RunId
+                ?? throw new InvalidOperationException("Run Extract before rerunning Vad."),
+            PipelineStage.Diarize => await GetDiarizationInputRunIdAsync(source.Id, cancellationToken).ConfigureAwait(false),
+            _ => throw new InvalidOperationException(
+                $"Stage '{stage}' is not available in the '{AvailablePipelineExecutor.Profile}' management profile."),
+        };
+
+        var now = DateTimeOffset.UtcNow;
+        var job = new PipelineJobRecord
+        {
+            JobId = Guid.NewGuid().ToString("N"),
+            SourceId = source.Id,
+            Profile = AvailablePipelineExecutor.Profile,
+            RequestedStage = stage,
+            ParentJobId = parentJobId,
+            InputRunId = inputRunId,
+            Status = PipelineJobStatus.Queued,
+            QueuedAt = now,
+            UpdatedAt = now,
+            Message = $"Waiting to rerun {stage} from the latest compatible upstream result.",
         };
         await _jobCatalog.UpsertAsync(job, cancellationToken).ConfigureAwait(false);
         await _queue.Writer.WriteAsync(job.JobId, cancellationToken).ConfigureAwait(false);
@@ -117,16 +162,24 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
                 Status = PipelineJobStatus.Running,
                 StartedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
-                CurrentStage = PipelineStage.Extract,
+                CurrentStage = job.RequestedStage ?? PipelineStage.Extract,
                 Message = "Pipeline execution started.",
             };
             await _jobCatalog.UpsertAsync(started, stoppingToken).ConfigureAwait(false);
 
-            var result = await _executor.ExecuteAsync(
-                source,
-                job.JobId,
-                stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
-                jobCancellation.Token).ConfigureAwait(false);
+            var result = job.RequestedStage is { } requestedStage
+                ? await _executor.ExecuteStageAsync(
+                    source,
+                    job.JobId,
+                    requestedStage,
+                    job.InputRunId,
+                    stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    jobCancellation.Token).ConfigureAwait(false)
+                : await _executor.ExecuteAsync(
+                    source,
+                    job.JobId,
+                    stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    jobCancellation.Token).ConfigureAwait(false);
 
             var completed = started with
             {
@@ -134,7 +187,9 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
                 FinishedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 CurrentStage = null,
-                Message = "Development pipeline completed through diarization.",
+                Message = job.RequestedStage is { } completedStage
+                    ? $"{completedStage} rerun completed from its persisted upstream result."
+                    : "Development pipeline completed through diarization.",
                 Result = result,
             };
             await _jobCatalog.UpsertAsync(completed, stoppingToken).ConfigureAwait(false);
@@ -160,6 +215,19 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         {
             _active.TryRemove(jobId, out _);
         }
+    }
+
+    private async Task<string> GetDiarizationInputRunIdAsync(
+        string sourceId,
+        CancellationToken cancellationToken)
+    {
+        var extraction = await _audioExtractionCatalog.GetLatestBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Run Extract before rerunning Diarize.");
+        var vad = await _speechIntervalCatalog.GetLatestBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Run Vad before rerunning Diarize.");
+        if (!string.IsNullOrWhiteSpace(vad.InputRunId) && !string.Equals(vad.InputRunId, extraction.RunId, StringComparison.Ordinal))
+            throw new InvalidOperationException("The latest Vad result is based on an older Extract result. Rerun Vad before Diarize.");
+        return vad.RunId;
     }
 
     private async Task UpdateProgressAsync(

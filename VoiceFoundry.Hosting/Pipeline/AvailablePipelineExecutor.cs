@@ -6,7 +6,7 @@ using VoiceFoundry.Workers.Vad;
 
 namespace VoiceFoundry.Hosting.Pipeline;
 
-/// <summary>Runs the explicitly available management pipeline profile.</summary>
+/// <summary>Runs the explicitly available management pipeline profile and stage reruns.</summary>
 public sealed class AvailablePipelineExecutor
 {
     public const string Profile = "development-m1-m3";
@@ -38,79 +38,171 @@ public sealed class AvailablePipelineExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(reportStageAsync);
 
-        var runRoot = Path.Combine(_options.OutputRoot, runId);
-        var audioRoot = Path.Combine(runRoot, "audio");
-        var outputRoot = Path.Combine(runRoot, "stages");
-        Directory.CreateDirectory(audioRoot);
-        Directory.CreateDirectory(outputRoot);
+        var stages = new List<PipelineStageResult>();
+        var extraction = await RunExtractionAsync(source, runId, reportStageAsync, cancellationToken).ConfigureAwait(false);
+        stages.Add(extraction.Stage);
+
+        var vad = await RunVadAsync(source, runId, extraction.Record.RunId, extraction.Artifact, reportStageAsync, cancellationToken).ConfigureAwait(false);
+        stages.Add(vad.Stage);
+
+        var diarization = await RunDiarizationAsync(
+            source,
+            runId,
+            vad.Record.RunId,
+            extraction.Artifact,
+            vad.Intervals,
+            reportStageAsync,
+            cancellationToken).ConfigureAwait(false);
+        stages.Add(diarization.Stage);
+
+        AddSkippedStages(stages);
+        return CreateRunResult(runId, source, stages);
+    }
+
+    public async Task<PipelineRunResult> ExecuteStageAsync(
+        SourceMedia source,
+        string runId,
+        PipelineStage requestedStage,
+        string? inputRunId,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentNullException.ThrowIfNull(reportStageAsync);
 
         var stages = new List<PipelineStageResult>();
+        switch (requestedStage)
+        {
+            case PipelineStage.Extract:
+            {
+                var extraction = await RunExtractionAsync(source, runId, reportStageAsync, cancellationToken).ConfigureAwait(false);
+                stages.Add(extraction.Stage);
+                break;
+            }
+            case PipelineStage.Vad:
+            {
+                var extraction = await RequireExtractionAsync(source.Id, inputRunId, cancellationToken).ConfigureAwait(false);
+                var vad = await RunVadAsync(source, runId, extraction.RunId, extraction.Artifact, reportStageAsync, cancellationToken).ConfigureAwait(false);
+                stages.Add(vad.Stage);
+                break;
+            }
+            case PipelineStage.Diarize:
+            {
+                var vad = await RequireVadAsync(source.Id, inputRunId, cancellationToken).ConfigureAwait(false);
+                var extraction = await RequireExtractionAsync(source.Id, vad.InputRunId, cancellationToken).ConfigureAwait(false);
+                var diarization = await RunDiarizationAsync(
+                    source,
+                    runId,
+                    vad.RunId,
+                    extraction.Artifact,
+                    vad.Intervals,
+                    reportStageAsync,
+                    cancellationToken).ConfigureAwait(false);
+                stages.Add(diarization.Stage);
+                break;
+            }
+            default:
+                throw new InvalidOperationException(
+                    $"Stage '{requestedStage}' is not available in the '{Profile}' management profile.");
+        }
 
+        return CreateRunResult(runId, source, stages);
+    }
+
+    private async Task<(AudioExtractionRecord Record, AudioArtifact Artifact, PipelineStageResult Stage)> RunExtractionAsync(
+        SourceMedia source,
+        string runId,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken)
+    {
         await reportStageAsync(PipelineStage.Extract).ConfigureAwait(false);
-        var extractionStarted = DateTimeOffset.UtcNow;
-        var extraction = await new FFmpegAudioExtractor().RunAsync(
+        var started = DateTimeOffset.UtcNow;
+        var result = await new FFmpegAudioExtractor().RunAsync(
             new ExtractAudioArguments
             {
                 RunId = runId,
                 Source = source,
-                OutputDirectory = audioRoot,
+                OutputDirectory = Path.Combine(_options.OutputRoot, runId, "audio"),
                 SampleRate = 44_100,
                 Channels = 1,
             },
             cancellationToken).ConfigureAwait(false);
-        var extractionFinished = DateTimeOffset.UtcNow;
-        stages.Add(CreateStageResult(PipelineStage.Extract, extraction, extractionStarted, extractionFinished));
-        EnsureCompleted(extraction, PipelineStage.Extract);
-        var artifact = extraction.Output!;
-        await _audioExtractionCatalog.UpsertAsync(
-            new AudioExtractionRecord
-            {
-                RunId = runId,
-                SourceId = source.Id,
-                Artifact = artifact,
-                CompletedAt = extractionFinished,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var finished = DateTimeOffset.UtcNow;
+        var stage = CreateStageResult(PipelineStage.Extract, result, started, finished);
+        EnsureCompleted(result, PipelineStage.Extract);
 
+        var record = new AudioExtractionRecord
+        {
+            RunId = runId,
+            SourceId = source.Id,
+            Artifact = result.Output!,
+            CompletedAt = finished,
+        };
+        await _audioExtractionCatalog.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
+        return (record, result.Output!, stage);
+    }
+
+    private async Task<(SpeechDetectionRecord Record, IReadOnlyList<SpeechInterval> Intervals, PipelineStageResult Stage)> RunVadAsync(
+        SourceMedia source,
+        string runId,
+        string extractionRunId,
+        AudioArtifact artifact,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken)
+    {
         await reportStageAsync(PipelineStage.Vad).ConfigureAwait(false);
-        var vadStarted = DateTimeOffset.UtcNow;
-        var vad = await new EnergyVadWorker().RunAsync(
+        var started = DateTimeOffset.UtcNow;
+        var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "vad.json");
+        var result = await new EnergyVadWorker().RunAsync(
             new VadArguments
             {
                 RunId = runId,
                 Source = source,
                 InputAudio = artifact,
-                OutputPath = Path.Combine(outputRoot, "vad.json"),
+                OutputPath = outputPath,
                 Backend = "energy",
                 SampleRate = 44_100,
                 Threshold = 0.02,
             },
             cancellationToken).ConfigureAwait(false);
-        var vadFinished = DateTimeOffset.UtcNow;
-        stages.Add(CreateStageResult(PipelineStage.Vad, vad, vadStarted, vadFinished));
-        EnsureCompleted(vad, PipelineStage.Vad);
-        var intervals = vad.Output!;
-        await _speechIntervalCatalog.UpsertAsync(
-            new SpeechDetectionRecord
-            {
-                RunId = runId,
-                SourceId = source.Id,
-                OutputPath = Path.Combine(outputRoot, "vad.json"),
-                Intervals = intervals,
-                CompletedAt = vadFinished,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var finished = DateTimeOffset.UtcNow;
+        var stage = CreateStageResult(PipelineStage.Vad, result, started, finished);
+        EnsureCompleted(result, PipelineStage.Vad);
 
+        var record = new SpeechDetectionRecord
+        {
+            RunId = runId,
+            SourceId = source.Id,
+            InputRunId = extractionRunId,
+            OutputPath = outputPath,
+            Intervals = result.Output!,
+            CompletedAt = finished,
+        };
+        await _speechIntervalCatalog.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
+        return (record, result.Output!, stage);
+    }
+
+    private async Task<(SpeakerDiarizationRecord Record, PipelineStageResult Stage)> RunDiarizationAsync(
+        SourceMedia source,
+        string runId,
+        string vadRunId,
+        AudioArtifact artifact,
+        IReadOnlyList<SpeechInterval> intervals,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken)
+    {
         await reportStageAsync(PipelineStage.Diarize).ConfigureAwait(false);
-        var diarizationStarted = DateTimeOffset.UtcNow;
-        var diarization = await new SingleSpeakerDiarizationWorker().RunAsync(
+        var started = DateTimeOffset.UtcNow;
+        var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "diarization.json");
+        var result = await new SingleSpeakerDiarizationWorker().RunAsync(
             new DiarizationArguments
             {
                 RunId = runId,
                 Source = source,
                 InputAudio = artifact,
                 SpeechIntervals = intervals,
-                OutputPath = Path.Combine(outputRoot, "diarization.json"),
+                OutputPath = outputPath,
                 Backend = "single_speaker",
                 Model = "development.single_speaker",
                 ExpectedSpeakerCount = 1,
@@ -118,24 +210,75 @@ public sealed class AvailablePipelineExecutor
                 MaximumSpeakerCount = 1,
             },
             cancellationToken).ConfigureAwait(false);
-        var diarizationFinished = DateTimeOffset.UtcNow;
-        stages.Add(CreateStageResult(PipelineStage.Diarize, diarization, diarizationStarted, diarizationFinished));
-        EnsureCompleted(diarization, PipelineStage.Diarize);
-        var turns = diarization.Output!;
-        await _speakerTurnCatalog.UpsertAsync(
-            new SpeakerDiarizationRecord
-            {
-                RunId = runId,
-                SourceId = source.Id,
-                Backend = "single_speaker",
-                Model = "development.single_speaker",
-                InputAudioPath = artifact.Path,
-                OutputPath = Path.Combine(outputRoot, "diarization.json"),
-                Turns = turns,
-                CompletedAt = diarizationFinished,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var finished = DateTimeOffset.UtcNow;
+        var stage = CreateStageResult(PipelineStage.Diarize, result, started, finished);
+        EnsureCompleted(result, PipelineStage.Diarize);
 
+        var record = new SpeakerDiarizationRecord
+        {
+            RunId = runId,
+            SourceId = source.Id,
+            InputRunId = vadRunId,
+            Backend = "single_speaker",
+            Model = "development.single_speaker",
+            InputAudioPath = artifact.Path,
+            OutputPath = outputPath,
+            Turns = result.Output!,
+            CompletedAt = finished,
+        };
+        await _speakerTurnCatalog.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
+        return (record, stage);
+    }
+
+    private async Task<AudioExtractionRecord> RequireExtractionAsync(
+        string sourceId,
+        string? runId,
+        CancellationToken cancellationToken)
+    {
+        var extraction = string.IsNullOrWhiteSpace(runId)
+            ? await _audioExtractionCatalog.GetLatestBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false)
+            : await _audioExtractionCatalog.GetAsync(runId, cancellationToken).ConfigureAwait(false);
+        if (extraction is not null && string.Equals(extraction.SourceId, sourceId, StringComparison.Ordinal))
+            return extraction;
+
+        throw new InvalidOperationException(
+            string.IsNullOrWhiteSpace(runId)
+                ? "This stage requires a completed Extract result. Run Extract first."
+                : $"The requested Extract result '{runId}' is no longer available.");
+    }
+
+    private async Task<SpeechDetectionRecord> RequireVadAsync(
+        string sourceId,
+        string? runId,
+        CancellationToken cancellationToken)
+    {
+        var vad = string.IsNullOrWhiteSpace(runId)
+            ? await _speechIntervalCatalog.GetLatestBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false)
+            : await _speechIntervalCatalog.GetAsync(runId, cancellationToken).ConfigureAwait(false);
+        if (vad is null || !string.Equals(vad.SourceId, sourceId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(runId)
+                    ? "This stage requires a completed Vad result. Run Vad first."
+                    : $"The requested Vad result '{runId}' is no longer available.");
+        }
+        return vad;
+    }
+
+    private static PipelineRunResult CreateRunResult(
+        string runId,
+        SourceMedia source,
+        IReadOnlyList<PipelineStageResult> stages) => new()
+    {
+        RunId = runId,
+        Source = source,
+        Status = WorkerStatus.Completed,
+        Stages = stages,
+        Segments = Array.Empty<VoiceSegment>(),
+    };
+
+    private static void AddSkippedStages(ICollection<PipelineStageResult> stages)
+    {
         foreach (var skippedStage in new[]
                  {
                      PipelineStage.Separate,
@@ -156,15 +299,6 @@ public sealed class AvailablePipelineExecutor
                 FinishedAt = now,
             });
         }
-
-        return new PipelineRunResult
-        {
-            RunId = runId,
-            Source = source,
-            Status = WorkerStatus.Completed,
-            Stages = stages,
-            Segments = Array.Empty<VoiceSegment>(),
-        };
     }
 
     private static PipelineStageResult CreateStageResult<T>(
