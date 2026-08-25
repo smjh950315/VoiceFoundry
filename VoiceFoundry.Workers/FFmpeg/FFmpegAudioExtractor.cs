@@ -140,16 +140,19 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         output.Position = 44;
         ulong offsetMillis = 0;
         ulong dataBytes = 0;
+        ulong perFetchMillis = SegmentDurationMillis;
 
         while (offsetMillis < durationMillis)
         {
-            if (durationMillis - offsetMillis < (uint)audioFormat.SampleRate)
-                break;
+            var remaining = durationMillis - offsetMillis;
+            // when the remaining duration is in 1X~2X perfetch, split in two segments
+            if (perFetchMillis * 1 < remaining && remaining < perFetchMillis * 2)
+                perFetchMillis = (remaining % 2 == 0 ? (remaining / 2) : ((remaining + 1) / 2)) / 2;
 
             cancellationToken.ThrowIfCancellationRequested();
 
             var requestedDuration = Math.Min(
-                SegmentDurationMillis,
+                perFetchMillis,
                 durationMillis - offsetMillis);
 
             EnsureNativeSuccess(
