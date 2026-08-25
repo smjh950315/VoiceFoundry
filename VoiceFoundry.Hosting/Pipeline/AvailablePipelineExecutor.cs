@@ -1,8 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Workers.Diarization;
-using VoiceFoundry.Workers.FFmpeg;
-using VoiceFoundry.Workers.Vad;
 
 namespace VoiceFoundry.Hosting.Pipeline;
 
@@ -14,17 +12,21 @@ public sealed class AvailablePipelineExecutor
     private readonly IAudioExtractionCatalog _audioExtractionCatalog;
     private readonly ISpeechIntervalCatalog _speechIntervalCatalog;
     private readonly ISpeakerTurnCatalog _speakerTurnCatalog;
+    private readonly IServiceScopeFactory _scopeFactory;
+
     private readonly VoiceFoundryPipelineOptions _options;
 
     public AvailablePipelineExecutor(
         IAudioExtractionCatalog audioExtractionCatalog,
         ISpeechIntervalCatalog speechIntervalCatalog,
         ISpeakerTurnCatalog speakerTurnCatalog,
+        IServiceScopeFactory scopeFactory,
         VoiceFoundryPipelineOptions options)
     {
         _audioExtractionCatalog = audioExtractionCatalog;
         _speechIntervalCatalog = speechIntervalCatalog;
         _speakerTurnCatalog = speakerTurnCatalog;
+        _scopeFactory = scopeFactory;
         _options = options;
     }
 
@@ -38,11 +40,13 @@ public sealed class AvailablePipelineExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(reportStageAsync);
 
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
         var stages = new List<PipelineStageResult>();
-        var extraction = await RunExtractionAsync(source, runId, reportStageAsync, cancellationToken).ConfigureAwait(false);
+        var extraction = await RunExtractionAsync(source, runId, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
         stages.Add(extraction.Stage);
 
-        var vad = await RunVadAsync(source, runId, extraction.Record.RunId, extraction.Artifact, reportStageAsync, cancellationToken).ConfigureAwait(false);
+        var vad = await RunVadAsync(source, runId, extraction.Record.RunId, extraction.Artifact, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
         stages.Add(vad.Stage);
 
         var diarization = await RunDiarizationAsync(
@@ -51,6 +55,7 @@ public sealed class AvailablePipelineExecutor
             vad.Record.RunId,
             extraction.Artifact,
             vad.Intervals,
+            services,
             reportStageAsync,
             cancellationToken).ConfigureAwait(false);
         stages.Add(diarization.Stage);
@@ -71,19 +76,21 @@ public sealed class AvailablePipelineExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(reportStageAsync);
 
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
         var stages = new List<PipelineStageResult>();
         switch (requestedStage)
         {
             case PipelineStage.Extract:
             {
-                var extraction = await RunExtractionAsync(source, runId, reportStageAsync, cancellationToken).ConfigureAwait(false);
+                var extraction = await RunExtractionAsync(source, runId, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
                 stages.Add(extraction.Stage);
                 break;
             }
             case PipelineStage.Vad:
             {
                 var extraction = await RequireExtractionAsync(source.Id, inputRunId, cancellationToken).ConfigureAwait(false);
-                var vad = await RunVadAsync(source, runId, extraction.RunId, extraction.Artifact, reportStageAsync, cancellationToken).ConfigureAwait(false);
+                var vad = await RunVadAsync(source, runId, extraction.RunId, extraction.Artifact, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
                 stages.Add(vad.Stage);
                 break;
             }
@@ -97,6 +104,7 @@ public sealed class AvailablePipelineExecutor
                     vad.RunId,
                     extraction.Artifact,
                     vad.Intervals,
+                    services,
                     reportStageAsync,
                     cancellationToken).ConfigureAwait(false);
                 stages.Add(diarization.Stage);
@@ -113,12 +121,13 @@ public sealed class AvailablePipelineExecutor
     private async Task<(AudioExtractionRecord Record, AudioArtifact Artifact, PipelineStageResult Stage)> RunExtractionAsync(
         SourceMedia source,
         string runId,
+        IServiceProvider services,
         Func<PipelineStage, Task> reportStageAsync,
         CancellationToken cancellationToken)
     {
         await reportStageAsync(PipelineStage.Extract).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
-        var result = await new FFmpegAudioExtractor().RunAsync(
+        var result = await services.GetRequiredService<IAudioExtractor>().RunAsync(
             new ExtractAudioArguments
             {
                 RunId = runId,
@@ -148,13 +157,14 @@ public sealed class AvailablePipelineExecutor
         string runId,
         string extractionRunId,
         AudioArtifact artifact,
+        IServiceProvider services,
         Func<PipelineStage, Task> reportStageAsync,
         CancellationToken cancellationToken)
     {
         await reportStageAsync(PipelineStage.Vad).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "vad.json");
-        var result = await new EnergyVadWorker().RunAsync(
+        var result = await services.GetRequiredService<IVadWorker>().RunAsync(
             new VadArguments
             {
                 RunId = runId,
@@ -189,13 +199,14 @@ public sealed class AvailablePipelineExecutor
         string vadRunId,
         AudioArtifact artifact,
         IReadOnlyList<SpeechInterval> intervals,
+        IServiceProvider services,
         Func<PipelineStage, Task> reportStageAsync,
         CancellationToken cancellationToken)
     {
         await reportStageAsync(PipelineStage.Diarize).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "diarization.json");
-        var result = await new SingleSpeakerDiarizationWorker().RunAsync(
+        var result = await services.GetRequiredService<IDiarizationWorker>().RunAsync(
             new DiarizationArguments
             {
                 RunId = runId,

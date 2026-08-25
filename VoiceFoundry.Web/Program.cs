@@ -1,12 +1,16 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http.Features;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.AspNetCore.Http.Features;
 using VoiceFoundry.Application.Management;
+using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Workers.Diarization;
+using VoiceFoundry.Workers.FFmpeg;
+using VoiceFoundry.Workers.Vad;
 
 namespace VoiceFoundry.Web;
 
@@ -15,6 +19,13 @@ public static class Program
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+
+        #region All worker implementations are registered here
+        builder.Services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
+        builder.Services.AddScoped<IVadWorker, EnergyVadWorker>();
+        builder.Services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
+        #endregion
+
         builder.Services.AddVoiceFoundryManagement(builder.Configuration);
         builder.Services.Configure<FormOptions>(options =>
             options.MultipartBodyLengthLimit = VoiceFoundryUploadDefaults.ResolveMaxUploadBytes(builder.Configuration));
