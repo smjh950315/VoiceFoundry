@@ -27,6 +27,7 @@ public sealed class DetailsModel : PageModel
 
     public PipelineJobRecord? Job { get; private set; }
     public IReadOnlySet<PipelineStage> AvailableStages { get; private set; } = new HashSet<PipelineStage>();
+    public PipelineStage? NextStage { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
@@ -35,6 +36,7 @@ public sealed class DetailsModel : PageModel
             return NotFound();
 
         await LoadAvailableStagesAsync(Job.SourceId, cancellationToken);
+        NextStage = ResolveNextStage(Job);
         return Page();
     }
 
@@ -67,6 +69,60 @@ public sealed class DetailsModel : PageModel
             TempData["JobMessage"] = exception.Message;
             return RedirectToPage(new { id });
         }
+    }
+
+    public async Task<IActionResult> OnPostRunNextStageAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var job = await _jobService.QueueNextStageAsync(id, cancellationToken);
+            return job is null ? NotFound() : RedirectToPage(new { id = job.JobId });
+        }
+        catch (InvalidOperationException exception)
+        {
+            TempData["JobMessage"] = exception.Message;
+            return RedirectToPage(new { id });
+        }
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var removed = await _jobService.DeleteAsync(id, cancellationToken);
+            if (!removed)
+                return NotFound();
+
+            TempData["JobMessage"] = "Job history removed. Persisted stage metadata was retained.";
+            return RedirectToPage("/Jobs/Index");
+        }
+        catch (InvalidOperationException exception)
+        {
+            TempData["JobMessage"] = exception.Message;
+            return RedirectToPage(new { id });
+        }
+    }
+
+    private static PipelineStage? ResolveNextStage(PipelineJobRecord job)
+    {
+        if (job.Status != PipelineJobStatus.Completed || job.Result is null)
+            return null;
+
+        var completedStages = job.Result.Stages
+            .Where(stage => stage.Stage is PipelineStage.Extract or PipelineStage.Vad or PipelineStage.Diarize)
+            .Where(stage => stage.Status == WorkerStatus.Completed)
+            .ToArray();
+        var currentStage = job.RequestedStage ?? (completedStages.Length == 1 ? completedStages[0].Stage : null);
+        return currentStage switch
+        {
+            PipelineStage.Extract => PipelineStage.Vad,
+            PipelineStage.Vad => PipelineStage.Diarize,
+            _ => null,
+        };
     }
 
     private async Task LoadAvailableStagesAsync(

@@ -15,6 +15,14 @@ public interface IPipelineJobService
         string? parentJobId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Queues the next available stage from the current job's persisted result.</summary>
+    Task<PipelineJobRecord?> QueueNextStageAsync(
+        string jobId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Requests cancellation of one queued or running job.</summary>
     Task<PipelineJobRecord?> CancelAsync(string jobId, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one terminal job from the management history.</summary>
+    Task<bool> DeleteAsync(string jobId, CancellationToken cancellationToken = default);
 }

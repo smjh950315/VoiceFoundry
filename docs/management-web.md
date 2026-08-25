@@ -27,9 +27,9 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Dashboard summary
 - Source catalog and source details
 - Source upload with validation, hashing, and catalog registration
-- Durable pipeline queue with progress, job details, cancellation, and per-stage reruns
+- Durable pipeline queue with progress, job details, cancellation, per-stage reruns, and terminal-job history removal
 - Exported dataset catalog
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
-The available Web profile is intentionally explicit: FFmpeg extraction, energy VAD, and development single-speaker diarization. Each available stage can be rerun independently; VAD consumes the selected extraction result and diarization consumes the selected VAD result. Separation, target-speaker identification, transcription, quality, review, and export remain visible as skipped stages until their model and review configuration is supplied to a host profile.
+The available Web profile is intentionally explicit: FFmpeg extraction, energy VAD, and development single-speaker diarization. Each available stage can be rerun independently, and a completed stage job has a `Run next stage` action that consumes that job's persisted result metadata. VAD consumes the selected extraction result and diarization consumes the selected VAD result. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected. Separation, target-speaker identification, transcription, quality, review, and export remain visible as skipped stages until their model and review configuration is supplied to a host profile.

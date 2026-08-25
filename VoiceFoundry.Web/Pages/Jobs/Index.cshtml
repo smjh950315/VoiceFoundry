@@ -11,6 +11,10 @@
 </div>
 
 <section class="panel">
+    @if (TempData["JobMessage"] is string jobMessage)
+    {
+        <div class="success-banner">@jobMessage</div>
+    }
     @if (Model.Jobs.Count == 0)
     {
         <div class="empty-state">No pipeline jobs have been queued yet.</div>
@@ -30,7 +34,16 @@
                         <td>@(job.RequestedStage?.ToString() ?? "Full")</td>
                         <td>@(job.CurrentStage?.ToString() ?? "—")</td>
                         <td>@job.QueuedAt.ToLocalTime().ToString("g")</td>
-                        <td><a asp-page="/Jobs/Details" asp-route-id="@job.JobId" class="text-link">Details</a></td>
+                        <td>
+                            <a asp-page="/Jobs/Details" asp-route-id="@job.JobId" class="text-link">Details</a>
+                            @if (job.Status is not (PipelineJobStatus.Queued or PipelineJobStatus.Running))
+                            {
+                                <form method="post" asp-page-handler="Delete" class="inline-form" onsubmit="return confirm('Remove this job from history? Its persisted stage metadata will be retained.');">
+                                    <input type="hidden" name="jobId" value="@job.JobId" />
+                                    <button type="submit" class="link-button danger-link">Remove</button>
+                                </form>
+                            }
+                        </td>
                     </tr>
                 }
                 </tbody>

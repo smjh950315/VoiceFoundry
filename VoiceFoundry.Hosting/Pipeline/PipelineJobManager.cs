@@ -66,15 +66,60 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         var source = await _sourceCatalog.GetAsync(sourceId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Source '{sourceId}' was not found.");
 
-        var inputRunId = stage switch
+        var inputRunId = await ResolveLatestInputRunIdAsync(source.Id, stage, cancellationToken).ConfigureAwait(false);
+        return await QueueStageRecordAsync(
+            source,
+            stage,
+            parentJobId,
+            inputRunId,
+            "latest compatible upstream result",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PipelineJobRecord?> QueueNextStageAsync(
+        string jobId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        var current = await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (current is null)
+            return null;
+
+        var currentStage = GetSingleCompletedStage(current);
+        var nextStage = currentStage switch
         {
-            PipelineStage.Extract => null,
-            PipelineStage.Vad => (await _audioExtractionCatalog.GetLatestBySourceAsync(source.Id, cancellationToken).ConfigureAwait(false))?.RunId
-                ?? throw new InvalidOperationException("Run Extract before rerunning Vad."),
-            PipelineStage.Diarize => await GetDiarizationInputRunIdAsync(source.Id, cancellationToken).ConfigureAwait(false),
+            PipelineStage.Extract => PipelineStage.Vad,
+            PipelineStage.Vad => PipelineStage.Diarize,
             _ => throw new InvalidOperationException(
-                $"Stage '{stage}' is not available in the '{AvailablePipelineExecutor.Profile}' management profile."),
+                "This job has no next stage in the available management profile."),
         };
+        var source = await _sourceCatalog.GetAsync(current.SourceId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Source '{current.SourceId}' was not found.");
+        var inputRunId = current.Result?.RunId
+            ?? throw new InvalidOperationException("The current job has no persisted result to use as stage input.");
+        await ValidateStageInputAsync(source.Id, nextStage, inputRunId, cancellationToken).ConfigureAwait(false);
+        return await QueueStageRecordAsync(
+            source,
+            nextStage,
+            current.JobId,
+            inputRunId,
+            $"current {currentStage} result ({inputRunId})",
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PipelineJobRecord> QueueStageRecordAsync(
+        SourceMedia source,
+        PipelineStage stage,
+        string? parentJobId,
+        string? inputRunId,
+        string inputDescription,
+        CancellationToken cancellationToken)
+    {
+        if (stage is not (PipelineStage.Extract or PipelineStage.Vad or PipelineStage.Diarize))
+        {
+            throw new InvalidOperationException(
+                $"Stage '{stage}' is not available in the '{AvailablePipelineExecutor.Profile}' management profile.");
+        }
 
         var now = DateTimeOffset.UtcNow;
         var job = new PipelineJobRecord
@@ -88,7 +133,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             Status = PipelineJobStatus.Queued,
             QueuedAt = now,
             UpdatedAt = now,
-            Message = $"Waiting to rerun {stage} from the latest compatible upstream result.",
+            Message = $"Waiting to run {stage} from the {inputDescription}.",
         };
         await _jobCatalog.UpsertAsync(job, cancellationToken).ConfigureAwait(false);
         await _queue.Writer.WriteAsync(job.JobId, cancellationToken).ConfigureAwait(false);
@@ -128,6 +173,24 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         }
 
         return job;
+    }
+
+    public async Task<bool> DeleteAsync(
+        string jobId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        var job = await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
+        if (job is null)
+            return false;
+
+        if (job.Status is PipelineJobStatus.Queued or PipelineJobStatus.Running)
+        {
+            throw new InvalidOperationException(
+                "Queued or running jobs cannot be removed. Cancel the job and remove it after it reaches a terminal state.");
+        }
+
+        return await _jobCatalog.DeleteAsync(jobId, cancellationToken).ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -215,6 +278,74 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         {
             _active.TryRemove(jobId, out _);
         }
+    }
+
+    private async Task<string?> ResolveLatestInputRunIdAsync(
+        string sourceId,
+        PipelineStage stage,
+        CancellationToken cancellationToken)
+    {
+        var inputRunId = stage switch
+        {
+            PipelineStage.Extract => null,
+            PipelineStage.Vad => (await _audioExtractionCatalog.GetLatestBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false))?.RunId
+                ?? throw new InvalidOperationException("Run Extract before running Vad."),
+            PipelineStage.Diarize => await GetDiarizationInputRunIdAsync(sourceId, cancellationToken).ConfigureAwait(false),
+            _ => throw new InvalidOperationException(
+                $"Stage '{stage}' is not available in the '{AvailablePipelineExecutor.Profile}' management profile."),
+        };
+        await ValidateStageInputAsync(sourceId, stage, inputRunId, cancellationToken).ConfigureAwait(false);
+        return inputRunId;
+    }
+
+    private async Task ValidateStageInputAsync(
+        string sourceId,
+        PipelineStage stage,
+        string? inputRunId,
+        CancellationToken cancellationToken)
+    {
+        if (stage == PipelineStage.Extract)
+            return;
+
+        if (stage == PipelineStage.Vad)
+        {
+            var extraction = string.IsNullOrWhiteSpace(inputRunId)
+                ? null
+                : await _audioExtractionCatalog.GetAsync(inputRunId, cancellationToken).ConfigureAwait(false);
+            if (extraction is null || !string.Equals(extraction.SourceId, sourceId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Run Extract before running Vad.");
+            return;
+        }
+
+        if (stage == PipelineStage.Diarize)
+        {
+            var vad = string.IsNullOrWhiteSpace(inputRunId)
+                ? null
+                : await _speechIntervalCatalog.GetAsync(inputRunId, cancellationToken).ConfigureAwait(false);
+            if (vad is null || !string.Equals(vad.SourceId, sourceId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Run Vad before running Diarize.");
+            if (!string.IsNullOrWhiteSpace(vad.InputRunId))
+            {
+                var extraction = await _audioExtractionCatalog.GetAsync(vad.InputRunId, cancellationToken).ConfigureAwait(false);
+                if (extraction is null || !string.Equals(extraction.SourceId, sourceId, StringComparison.Ordinal))
+                    throw new InvalidOperationException("The selected Vad result has no available Extract result.");
+            }
+        }
+    }
+
+    private static PipelineStage GetSingleCompletedStage(PipelineJobRecord job)
+    {
+        if (job.Status != PipelineJobStatus.Completed || job.Result is null)
+            throw new InvalidOperationException("The current job must be completed before running its next stage.");
+
+        var stages = job.Result.Stages
+            .Where(stage => stage.Stage is PipelineStage.Extract or PipelineStage.Vad or PipelineStage.Diarize)
+            .Where(stage => stage.Status == WorkerStatus.Completed)
+            .ToArray();
+        var currentStage = job.RequestedStage ?? (stages.Length == 1 ? stages[0].Stage : null);
+        if (currentStage is null || stages.All(stage => stage.Stage != currentStage))
+            throw new InvalidOperationException("The current job does not identify one completed stage for next-stage execution.");
+        return currentStage.Value;
     }
 
     private async Task<string> GetDiarizationInputRunIdAsync(

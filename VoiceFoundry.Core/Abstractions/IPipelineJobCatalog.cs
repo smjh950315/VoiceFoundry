@@ -16,4 +16,7 @@ public interface IPipelineJobCatalog
 
     /// <summary>Creates or updates one job snapshot.</summary>
     Task UpsertAsync(PipelineJobRecord job, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one durable job-history record.</summary>
+    Task<bool> DeleteAsync(string jobId, CancellationToken cancellationToken = default);
 }

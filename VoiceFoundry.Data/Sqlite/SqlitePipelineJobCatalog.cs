@@ -86,4 +86,17 @@ public sealed class SqlitePipelineJobCatalog : IPipelineJobCatalog
         command.Parameters.AddWithValue("$payload_json", SqliteCatalogStore.Serialize(job));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<bool> DeleteAsync(
+        string jobId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM pipeline_jobs WHERE job_id = $job_id;";
+        command.Parameters.AddWithValue("$job_id", jobId);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0;
+    }
 }

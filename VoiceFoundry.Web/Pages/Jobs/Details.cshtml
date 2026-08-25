@@ -5,6 +5,7 @@
     ViewData["Title"] = "Pipeline job";
     var job = Model.Job!;
     var canCancel = job.Status is PipelineJobStatus.Queued or PipelineJobStatus.Running;
+    var canDelete = !canCancel;
 }
 
 <div class="page-heading">
@@ -35,6 +36,18 @@
         @if (canCancel)
         {
             <form method="post" asp-page-handler="Cancel"><button type="submit" class="button danger">Cancel job</button></form>
+        }
+        @if (Model.NextStage is { } nextStage)
+        {
+            <form method="post" asp-page-handler="RunNextStage" class="next-stage-form">
+                <button type="submit" class="button">Run next stage: @nextStage</button>
+            </form>
+        }
+        @if (canDelete)
+        {
+            <form method="post" asp-page-handler="Delete" class="delete-form" onsubmit="return confirm('Remove this job from history? Its persisted stage metadata will be retained.');">
+                <button type="submit" class="button danger">Remove job history</button>
+            </form>
         }
     </article>
     <article class="panel">
@@ -77,7 +90,7 @@
             @foreach (var availableStage in new[] { PipelineStage.Extract, PipelineStage.Vad, PipelineStage.Diarize })
             {
                 var hasResult = job.Result?.Stages.Any(result => result.Stage == availableStage) == true;
-                if (Model.AvailableStages.Contains(availableStage) && !hasResult)
+                if (Model.AvailableStages.Contains(availableStage) && !hasResult && Model.NextStage != availableStage)
                 {
                     <form method="post" asp-page-handler="RerunStage" class="inline-form">
                         <input type="hidden" name="stage" value="@availableStage" />
