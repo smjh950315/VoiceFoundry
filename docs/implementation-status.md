@@ -35,6 +35,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Manual review worker | Contract only | `IReviewWorker`; no concrete adapter yet |
 | Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
 | Application host | M6 implemented; backend selection added | `VoiceFoundry.App` supports cancellation, optional JSON host configuration, `cyh_ort`/`python` separation selection, `energy`/`silero_python` VAD selection, extraction/VAD/separation/M3 diarization/M4 ONNX diarization/M5 ECAPA identification/M6 Whisper transcription paths, and result persistence |
+| Management Web Host | M0 implemented; read-only milestone | `VoiceFoundry.Web` provides the dashboard, source catalog, dataset catalog, health/readiness endpoints, shared catalog composition, and production cookie-authentication boundary; durable jobs and management mutations remain planned |
 | Source-management workflow | M2 implemented | Source registration is part of the extraction/VAD commands; broader browsing/editing UI is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |

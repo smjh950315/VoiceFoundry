@@ -1,0 +1,78 @@
+@page
+@model VoiceFoundry.Web.Pages.IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<section class="hero">
+    <div>
+        <p class="eyebrow">Management host</p>
+        <h1>Voice data, in one place.</h1>
+        <p class="lede">A safe read-only view of the current source and dataset catalogs.</p>
+    </div>
+    <div class="health-pill"><span></span> Database ready</div>
+</section>
+
+<div class="metric-grid">
+    <a class="metric-card" asp-page="/Sources/Index">
+        <span class="metric-label">Registered sources</span>
+        <strong>@Model.Overview?.Sources.Count</strong>
+        <span class="metric-link">Browse sources →</span>
+    </a>
+    <a class="metric-card" asp-page="/Datasets/Index">
+        <span class="metric-label">Exported datasets</span>
+        <strong>@Model.Overview?.Datasets.Count</strong>
+        <span class="metric-link">Browse datasets →</span>
+    </a>
+    <div class="metric-card muted-card">
+        <span class="metric-label">Processing jobs</span>
+        <strong>—</strong>
+        <span class="metric-note">Queued jobs arrive in milestone 2.</span>
+    </div>
+</div>
+
+<section class="panel-grid">
+    <article class="panel">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Latest sources</p>
+                <h2>Source catalog</h2>
+            </div>
+            <a asp-page="/Sources/Index" class="text-link">View all</a>
+        </div>
+        @if (Model.Overview?.Sources.Count > 0)
+        {
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Name</th><th>Path</th></tr></thead>
+                    <tbody>
+                    @foreach (var source in Model.Overview.Sources.Take(5))
+                    {
+                        <tr>
+                            <td><a asp-page="/Sources/Details" asp-route-id="@source.Id">@(source.FileName ?? source.Id)</a></td>
+                            <td class="path-cell">@source.Path</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <div class="empty-state">No sources have been registered yet.</div>
+        }
+    </article>
+    <article class="panel">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Catalog state</p>
+                <h2>What is next</h2>
+            </div>
+        </div>
+        <ul class="roadmap">
+            <li class="done"><span>✓</span><div><strong>Web host online</strong><small>Health, navigation, and catalog views</small></div></li>
+            <li><span>2</span><div><strong>Processing jobs</strong><small>Durable queue, progress, and cancellation</small></div></li>
+            <li><span>3</span><div><strong>Segment review</strong><small>Review decisions and interval preview</small></div></li>
+        </ul>
+    </article>
+</section>

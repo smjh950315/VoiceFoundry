@@ -1,0 +1,36 @@
+@page
+@model VoiceFoundry.Web.Pages.Sources.IndexModel
+@{
+    ViewData["Title"] = "Sources";
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Catalog</p><h1>Sources</h1><p class="lede">Registered media sources and their stable identities.</p></div>
+    <span class="count-badge">@Model.Sources.Count sources</span>
+</div>
+
+<section class="panel">
+    @if (Model.Sources.Count == 0)
+    {
+        <div class="empty-state">No sources have been registered. Use the existing CLI extraction workflow to add one.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Source</th><th>Path</th><th>Content hash</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var source in Model.Sources)
+                {
+                    <tr>
+                        <td><strong>@(source.FileName ?? source.Id)</strong><small class="subtle">@source.Id</small></td>
+                        <td class="path-cell">@source.Path</td>
+                        <td class="mono">@(source.ContentHash ?? "—")</td>
+                        <td><a asp-page="/Sources/Details" asp-route-id="@source.Id" class="text-link">Details</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

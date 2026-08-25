@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] - VoiceFoundry Management</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" asp-page="/Index">VoiceFoundry <span>Management</span></a>
+        <nav>
+            <a asp-page="/Index">Dashboard</a>
+            <a asp-page="/Sources/Index">Sources</a>
+            <a asp-page="/Datasets/Index">Datasets</a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <span class="identity">@User.Identity.Name</span>
+                <form method="post" asp-page="/Account/Login" asp-page-handler="Logout" class="inline-form">
+                    <button type="submit" class="link-button">Sign out</button>
+                </form>
+            }
+        </nav>
+    </header>
+    <main class="content">
+        @RenderBody()
+    </main>
+    <footer class="footer">Read-only milestone · @DateTimeOffset.UtcNow.ToString("yyyy") VoiceFoundry</footer>
+</body>
+</html>

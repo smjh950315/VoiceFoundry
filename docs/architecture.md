@@ -10,9 +10,12 @@ The architecture is intentionally dependency-light. A worker may be implemented 
 
 ```mermaid
 flowchart LR
-    Host[VoiceFoundry.App] --> Core[VoiceFoundry.Core]
-    Host --> Data[VoiceFoundry.Data]
-    Host --> Workers[VoiceFoundry.Workers]
+    App[VoiceFoundry.App] --> Hosting[VoiceFoundry.Hosting]
+    Web[VoiceFoundry.Web] --> Hosting
+    Hosting --> Application[VoiceFoundry.Application]
+    Hosting --> Core[VoiceFoundry.Core]
+    Hosting --> Data[VoiceFoundry.Data]
+    Hosting --> Workers[VoiceFoundry.Workers]
     Workers --> Adapter[FFMpegAdaptor.Native]
     Adapter --> Package[CyhFFmpeg.NET package]
     Workers --> OrtAdapter[CyhOrtAdapter.Native]
@@ -27,6 +30,7 @@ flowchart LR
     Workers --> PythonBackends[Packaged Python .exe backends]
     PythonBackends --> DemucsPython[Demucs.Python]
     PythonBackends --> SileroPython[SileroVAD.Python]
+    Application --> Core
     Data --> Core
     Workers --> Core
 ```
@@ -42,7 +46,8 @@ flowchart LR
 - `EcapaOnnxSpeakerIdentificationWorker` is the M5 speaker-identification adapter. It uses the same `CyhOrtAdapter.Native` boundary, supplies the ordered `feats` and `wav_lens` inputs required by the selected ECAPA export, and maps cosine comparisons to Core `SpeakerMatch` records.
 - `WhisperOnnxTranscriptionWorker` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
-- `VoiceFoundry.App` is the composition root. It will create workers, catalogs, and `VoiceFoundryPipeline`.
+- `VoiceFoundry.Hosting` owns shared catalog/application registration used by both `VoiceFoundry.App` and `VoiceFoundry.Web`; executable hosts remain responsible for their transport-specific entry points.
+- `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
 - `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the .NET Workers project launches those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
 

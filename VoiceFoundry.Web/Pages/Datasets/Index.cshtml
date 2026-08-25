@@ -1,0 +1,31 @@
+@page
+@model VoiceFoundry.Web.Pages.Datasets.IndexModel
+@{
+    ViewData["Title"] = "Datasets";
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Catalog</p><h1>Datasets</h1><p class="lede">Export manifests recorded by the processing pipeline.</p></div>
+    <span class="count-badge">@Model.Datasets.Count datasets</span>
+</div>
+
+<section class="panel">
+    @if (Model.Datasets.Count == 0)
+    {
+        <div class="empty-state">No exported dataset manifests have been recorded yet.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Manifest</th><th>Records</th><th>Audio artifacts</th></tr></thead>
+                <tbody>
+                @foreach (var dataset in Model.Datasets)
+                {
+                    <tr><td class="path-cell mono">@dataset.ManifestPath</td><td>@dataset.RecordCount</td><td>@dataset.AudioPaths.Count</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
