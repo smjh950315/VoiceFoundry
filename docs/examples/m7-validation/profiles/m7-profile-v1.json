@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "profile_id": "m7-profile",
+  "version": 1,
+  "interval_iou_match_threshold": 0.5,
+  "speaker_time_tolerance_seconds": 0.25,
+  "vad": {
+    "speech_recall_min": 0.85,
+    "speech_precision_min": 0.80
+  },
+  "diarization": {
+    "der_max": 0.25,
+    "speaker_count_must_match": true
+  },
+  "speaker_identification": {
+    "precision_min": 0.90,
+    "recall_min": 0.85
+  },
+  "transcription": {
+    "character_error_rate_max": 0.25,
+    "empty_transcript_rate_max": 0.05,
+    "ignore_whitespace": true,
+    "ignore_punctuation": false
+  },
+  "persistence": {
+    "require_source_audio": true,
+    "require_extracted_audio": true,
+    "require_database": true
+  }
+}

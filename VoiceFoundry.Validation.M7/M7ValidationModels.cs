@@ -1,0 +1,138 @@
+namespace VoiceFoundry.Validation.M7;
+
+using VoiceFoundry.Core.Models;
+
+public sealed record M7ValidationManifest
+{
+    public int SchemaVersion { get; init; } = 1;
+    public required string ValidationSetId { get; init; }
+    public required string Profile { get; init; }
+    public string RunsDirectory { get; init; } = "runs";
+    public string ReportsDirectory { get; init; } = "reports";
+    public IReadOnlyList<M7ValidationCase> Cases { get; init; } = Array.Empty<M7ValidationCase>();
+}
+
+public sealed record M7ValidationCase
+{
+    public required string CaseId { get; init; }
+    public required string Split { get; init; }
+    public required string SourceAudio { get; init; }
+    public required string LabelFile { get; init; }
+    public string Language { get; init; } = "en";
+    public string? RunDirectory { get; init; }
+    public IReadOnlyList<string> EnrollmentAudio { get; init; } = Array.Empty<string>();
+    public M7RunArtifacts Artifacts { get; init; } = new();
+}
+
+public sealed record M7RunArtifacts
+{
+    public string ExtractedAudio { get; init; } = "extracted.wav";
+    public string Vad { get; init; } = "vad.json";
+    public string Diarization { get; init; } = "diarization.json";
+    public string SpeakerMatches { get; init; } = "speaker-matches.json";
+    public string Transcription { get; init; } = "transcription.json";
+    public string Database { get; init; } = "database.sqlite";
+}
+
+public sealed record M7ReferenceLabels
+{
+    public int SchemaVersion { get; init; } = 1;
+    public required string CaseId { get; init; }
+    public required double DurationSeconds { get; init; }
+    public required string TargetSpeaker { get; init; }
+    public IReadOnlyList<SpeechInterval> SpeechIntervals { get; init; } = Array.Empty<SpeechInterval>();
+    public IReadOnlyList<SpeakerTurn> SpeakerTurns { get; init; } = Array.Empty<SpeakerTurn>();
+    public IReadOnlyList<TranscriptSegment> TranscriptSegments { get; init; } = Array.Empty<TranscriptSegment>();
+}
+
+public sealed record M7ValidationProfile
+{
+    public int SchemaVersion { get; init; } = 1;
+    public required string ProfileId { get; init; }
+    public int Version { get; init; } = 1;
+    public double IntervalIouMatchThreshold { get; init; } = 0.5;
+    public double SpeakerTimeToleranceSeconds { get; init; } = 0.25;
+    public M7VadRules Vad { get; init; } = new();
+    public M7DiarizationRules Diarization { get; init; } = new();
+    public M7SpeakerIdentificationRules SpeakerIdentification { get; init; } = new();
+    public M7TranscriptionRules Transcription { get; init; } = new();
+    public M7PersistenceRules Persistence { get; init; } = new();
+}
+
+public sealed record M7VadRules
+{
+    public double SpeechRecallMin { get; init; } = 0.85;
+    public double SpeechPrecisionMin { get; init; } = 0.80;
+}
+
+public sealed record M7DiarizationRules
+{
+    public double DerMax { get; init; } = 0.25;
+    public bool SpeakerCountMustMatch { get; init; } = true;
+}
+
+public sealed record M7SpeakerIdentificationRules
+{
+    public double PrecisionMin { get; init; } = 0.90;
+    public double RecallMin { get; init; } = 0.85;
+}
+
+public sealed record M7TranscriptionRules
+{
+    public double CharacterErrorRateMax { get; init; } = 0.25;
+    public double EmptyTranscriptRateMax { get; init; } = 0.05;
+    public bool IgnoreWhitespace { get; init; } = true;
+    public bool IgnorePunctuation { get; init; } = false;
+}
+
+public sealed record M7PersistenceRules
+{
+    public bool RequireSourceAudio { get; init; } = true;
+    public bool RequireExtractedAudio { get; init; } = true;
+    public bool RequireDatabase { get; init; } = true;
+}
+
+public sealed record M7MetricResult
+{
+    public required string Name { get; init; }
+    public double? Value { get; init; }
+    public double? Limit { get; init; }
+    public required string Comparison { get; init; }
+    public required bool Passed { get; init; }
+    public string? Details { get; init; }
+}
+
+public sealed record M7StageEvaluation
+{
+    public required bool Passed { get; init; }
+    public IReadOnlyList<M7MetricResult> Metrics { get; init; } = Array.Empty<M7MetricResult>();
+}
+
+public sealed record M7CaseEvaluation
+{
+    public required string CaseId { get; init; }
+    public required string Split { get; init; }
+    public required bool Passed { get; init; }
+    public string? RunDirectory { get; init; }
+    public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
+    public IReadOnlyDictionary<string, M7StageEvaluation> Stages { get; init; } =
+        new Dictionary<string, M7StageEvaluation>(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed record M7EvaluationReport
+{
+    public int SchemaVersion { get; init; } = 1;
+    public required string ValidationSetId { get; init; }
+    public required string ProfileId { get; init; }
+    public int ProfileVersion { get; init; }
+    public required string ManifestPath { get; init; }
+    public required string ProfilePath { get; init; }
+    public required string ReportPath { get; init; }
+    public required string ManifestSha256 { get; init; }
+    public required string ProfileSha256 { get; init; }
+    public DateTimeOffset EvaluatedAt { get; init; }
+    public bool Passed { get; init; }
+    public int CaseCount { get; init; }
+    public int PassedCaseCount { get; init; }
+    public IReadOnlyList<M7CaseEvaluation> Cases { get; init; } = Array.Empty<M7CaseEvaluation>();
+}

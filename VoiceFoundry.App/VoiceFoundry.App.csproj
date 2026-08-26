@@ -19,6 +19,8 @@
     <ProjectReference Include="..\VoiceFoundry.Processing.Transcription.WhisperOnnx\VoiceFoundry.Processing.Transcription.WhisperOnnx.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.Energy\VoiceFoundry.Processing.Vad.Energy.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.SileroPython\VoiceFoundry.Processing.Vad.SileroPython.csproj" />
+    <Compile Include="..\VoiceFoundry.Validation.M7\M7ValidationModels.cs" Link="Validation\M7ValidationModels.cs" />
+    <Compile Include="..\VoiceFoundry.Validation.M7\M7ValidationEvaluator.cs" Link="Validation\M7ValidationEvaluator.cs" />
   </ItemGroup>
 
 </Project>

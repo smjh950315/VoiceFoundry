@@ -15,6 +15,7 @@ using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
 using VoiceFoundry.Processing.Transcription.WhisperOnnx;
 using VoiceFoundry.Processing.Vad.Energy;
 using VoiceFoundry.Processing.Vad.SileroPython;
+using VoiceFoundry.Validation.M7;
 
 internal static class Program
 {
@@ -271,6 +272,11 @@ internal static class Program
                 return 0;
             }
 
+            if ((args.Length == 2 || args.Length == 3) && string.Equals(args[0], "--m7-evaluate", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteM7EvaluationAsync(args[1], args.Length == 3 ? args[2] : null, cancellationToken);
+            }
+
             Console.WriteLine("VoiceFoundry host commands:");
             Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
             Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
@@ -287,6 +293,7 @@ internal static class Program
             Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
             Console.WriteLine("  --inspect-onnx <modelPath>");
             Console.WriteLine("  --data-smoke <databasePath>");
+            Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
             return 0;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -294,6 +301,26 @@ internal static class Program
             Console.Error.WriteLine("VoiceFoundry operation cancelled.");
             return 130;
         }
+    }
+
+    static async Task<int> ExecuteM7EvaluationAsync(
+        string manifestPathArgument,
+        string? reportPathArgument,
+        CancellationToken cancellationToken)
+    {
+        var evaluator = new M7ValidationEvaluator();
+        var report = await evaluator.EvaluateAsync(
+            manifestPathArgument,
+            reportPathArgument,
+            cancellationToken).ConfigureAwait(false);
+        Console.WriteLine($"M7 validation {(report.Passed ? "passed" : "failed")}: {report.PassedCaseCount}/{report.CaseCount} case(s) passed.");
+        Console.WriteLine($"M7 report: {report.ReportPath}");
+        foreach (var result in report.Cases)
+        {
+            Console.WriteLine($"  {result.CaseId}: {(result.Passed ? "passed" : "failed")}" +
+                (result.Errors.Count == 0 ? string.Empty : $" ({result.Errors.Count} error(s))"));
+        }
+        return report.Passed ? 0 : 1;
     }
 
     static async Task<int> ExecuteExtractionAsync(

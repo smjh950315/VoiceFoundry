@@ -1,0 +1,131 @@
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+
+function Write-M7Json {
+    param(
+        [Parameter(Mandatory)] [string] $Path,
+        [Parameter(Mandatory)] $Value
+    )
+
+    ConvertTo-Json -InputObject $Value -Depth 20 | Set-Content -LiteralPath $Path -Encoding utf8
+}
+
+function Invoke-M7Cli {
+    param(
+        [Parameter(Mandatory)] [string] $ManifestPath,
+        [Parameter(Mandatory)] [string] $ReportPath
+    )
+
+    $appDll = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\bin\Debug\net8.0\VoiceFoundry.App.dll')).Path
+    & dotnet $appDll --m7-evaluate $ManifestPath $ReportPath | ForEach-Object { Write-Host $_ }
+    return $LASTEXITCODE
+}
+
+$fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("VoiceFoundry-M7-" + [guid]::NewGuid().ToString('N'))
+try {
+    $appProject = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\VoiceFoundry.App.csproj')).Path
+    & dotnet build $appProject --nologo -m:1 --no-restore
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The App host must build before the M7 fixture can run.'
+    }
+
+    $null = New-Item -ItemType Directory -Path $fixtureRoot -Force
+    foreach ($directory in @('audio', 'enrollment', 'labels', 'profiles', 'runs\case-001', 'reports')) {
+        $null = New-Item -ItemType Directory -Path (Join-Path $fixtureRoot $directory) -Force
+    }
+
+    [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'audio\case-001.wav'), [byte[]](1, 2, 3, 4))
+    [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'enrollment\target.wav'), [byte[]](5, 6, 7, 8))
+    [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'runs\case-001\extracted.wav'), [byte[]](9, 10, 11, 12))
+    [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'runs\case-001\database.sqlite'), [byte[]](13, 14, 15, 16))
+
+    $interval = [pscustomobject]@{ id = 'speech-001'; start_seconds = 1.0; end_seconds = 3.0 }
+    $turn = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; speaker = 'target'; overlap = $false }
+    $transcript = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; text = 'hello' }
+
+    Write-M7Json (Join-Path $fixtureRoot 'labels\case-001.json') ([pscustomobject]@{
+        schema_version = 1
+        case_id = 'case-001'
+        duration_seconds = 4.0
+        target_speaker = 'target'
+        speech_intervals = @($interval)
+        speaker_turns = @($turn)
+        transcript_segments = @($transcript)
+    })
+
+    Write-M7Json (Join-Path $fixtureRoot 'profiles\m7-profile.json') ([pscustomobject]@{
+        schema_version = 1
+        profile_id = 'm7-test'
+        version = 1
+        interval_iou_match_threshold = 0.5
+        vad = [pscustomobject]@{ speech_recall_min = 1.0; speech_precision_min = 1.0 }
+        diarization = [pscustomobject]@{ der_max = 0.0; speaker_count_must_match = $true }
+        speaker_identification = [pscustomobject]@{ precision_min = 1.0; recall_min = 1.0 }
+        transcription = [pscustomobject]@{ character_error_rate_max = 0.0; empty_transcript_rate_max = 0.0; ignore_whitespace = $true; ignore_punctuation = $false }
+        persistence = [pscustomobject]@{ require_source_audio = $true; require_extracted_audio = $true; require_database = $true }
+    })
+
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($interval)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @($turn)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
+        segment_id = 'turn-001'
+        target_speaker = 'target'
+        is_match = $true
+        confidence = 1.0
+    })
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($transcript)
+
+    $manifest = [pscustomobject]@{
+        schema_version = 1
+        validation_set_id = 'm7-test-set'
+        profile = 'profiles/m7-profile.json'
+        runs_directory = 'runs'
+        reports_directory = 'reports'
+        cases = @([pscustomobject]@{
+            case_id = 'case-001'
+            split = 'locked-test'
+            source_audio = 'audio/case-001.wav'
+            label_file = 'labels/case-001.json'
+            language = 'en'
+            enrollment_audio = @('enrollment/target.wav')
+        })
+    }
+    $manifestPath = Join-Path $fixtureRoot 'manifest.json'
+    Write-M7Json $manifestPath $manifest
+
+    $passReport = Join-Path $fixtureRoot 'reports\pass.json'
+    $passExitCode = Invoke-M7Cli $manifestPath $passReport
+    if ($passExitCode -ne 0) {
+        if (Test-Path -LiteralPath $passReport) {
+            $passReportObject = Get-Content -Raw -LiteralPath $passReport | ConvertFrom-Json
+            $passReportObject.cases[0].errors | ForEach-Object { Write-Host "M7 fixture error: $_" }
+        }
+        throw 'The matching M7 fixture was expected to pass.'
+    }
+    if (-not (Test-Path -LiteralPath $passReport)) {
+        throw 'The passing M7 report was not written.'
+    }
+
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
+        segment_id = 'turn-001'
+        target_speaker = 'target'
+        is_match = $false
+        confidence = 0.1
+    })
+    $failReport = Join-Path $fixtureRoot 'reports\fail.json'
+    if ((Invoke-M7Cli $manifestPath $failReport) -eq 0) {
+        throw 'The corrupted M7 fixture was expected to fail.'
+    }
+    if (-not (Test-Path -LiteralPath $failReport)) {
+        throw 'The failing M7 report was not written.'
+    }
+
+    Write-Host 'M7 validation fixture passed: matching artifacts pass and corrupted speaker identification fails.'
+}
+finally {
+    if (Test-Path -LiteralPath $fixtureRoot) {
+        Remove-Item -LiteralPath $fixtureRoot -Recurse -Force
+    }
+}

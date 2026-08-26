@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "case_id": "sample-002",
+  "duration_seconds": 8.0,
+  "target_speaker": "target",
+  "speech_intervals": [
+    {
+      "id": "speech-001",
+      "start_seconds": 0.8,
+      "end_seconds": 3.2
+    },
+    {
+      "id": "speech-002",
+      "start_seconds": 4.5,
+      "end_seconds": 7.1
+    }
+  ],
+  "speaker_turns": [
+    {
+      "id": "turn-001",
+      "start_seconds": 0.8,
+      "end_seconds": 3.2,
+      "speaker": "target",
+      "overlap": false
+    },
+    {
+      "id": "turn-002",
+      "start_seconds": 4.5,
+      "end_seconds": 7.1,
+      "speaker": "target",
+      "overlap": false
+    }
+  ],
+  "transcript_segments": [
+    {
+      "id": "turn-001",
+      "start_seconds": 0.8,
+      "end_seconds": 3.2,
+      "text": "ロックテストの対象話者です。"
+    },
+    {
+      "id": "turn-002",
+      "start_seconds": 4.5,
+      "end_seconds": 7.1,
+      "text": "このケースは閾値を調整するために使いません。"
+    }
+  ]
+}

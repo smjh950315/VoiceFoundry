@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "validation_set_id": "voicefoundry-m7-v1",
+  "profile": "profiles/m7-profile-v1.json",
+  "runs_directory": "runs",
+  "reports_directory": "reports",
+  "cases": [
+    {
+      "case_id": "sample-001",
+      "split": "calibration",
+      "source_audio": "audio/sample-001.wav",
+      "label_file": "labels/sample-001.json",
+      "language": "ja",
+      "enrollment_audio": [
+        "enrollment/target-speaker.wav"
+      ]
+    },
+    {
+      "case_id": "sample-002",
+      "split": "locked-test",
+      "source_audio": "audio/sample-002.wav",
+      "label_file": "labels/sample-002.json",
+      "language": "ja",
+      "enrollment_audio": [
+        "enrollment/target-speaker.wav"
+      ]
+    }
+  ]
+}

@@ -19,6 +19,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | M3 diarization result model and catalog contract | Implemented | `SpeakerDiarizationRecord` and `ISpeakerTurnCatalog` |
 | M5 speaker-identification result model and catalog contract | Implemented | `SpeakerIdentificationRecord` and `ISpeakerMatchCatalog` |
 | M6 transcription result model and catalog contract | Implemented | `TranscriptionRecord` and `ITranscriptCatalog` |
+| M7 persisted-artifact validation evaluator | Implemented; real-data quality validation pending | `VoiceFoundry.Validation.M7`, versioned manifest/profile/label format, JSON/Markdown reports, and `--m7-evaluate` |
 | Typed worker contracts | Implemented | `VoiceFoundry.Core/Abstractions` |
 | Sequential pipeline coordinator | Implemented | `VoiceFoundry.Core/Pipeline/VoiceFoundryPipeline.cs` |
 | Source catalog boundary | Implemented | `ISourceCatalog` and `SqliteSourceCatalog` |
@@ -39,7 +40,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
 | Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
-| Solution project structure | Implemented | Core, Data, native boundaries, and provider-specific projects are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, and `04 Hosts`; each processing stage has its own solution folder |
+| Solution project structure | Implemented | Core, Data, native boundaries, provider-specific projects, hosts, and the M7 validation library are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, `04 Hosts`, and `05 Validation`; each processing stage has its own solution folder |
 
 ## Pipeline-stage indicator
 
@@ -58,13 +59,15 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 
 ## What is genuinely runnable today
 
-The current repository can build the managed solution, persist source/segment/dataset/extraction/separation/VAD/diarization/identification/transcription records through SQLite, and run the M1/M2 extraction-to-VAD path, the M2b HT-Demucs separation path, the provider-neutral M3 path, the M4 Community-1 ONNX path, the M5 ECAPA ONNX identification path, and the M6 Whisper ONNX transcription path. M2b has been verified against the local `samples/demucs/htdemucs.onnx` model and produces a stereo 44.1 kHz WAV stem. M3 has been verified with the `single_speaker` development backend. M4 has been verified with the two local ONNX model files for model loading, inference, JSON output, and SQLite persistence; its synthetic tone fixture produces zero turns, so representative speech quality and speaker-count accuracy are not yet verified. M5 has been verified with the selected two-input ECAPA model, a synthetic enrollment/turn comparison, JSON output, and SQLite persistence; representative-speaker quality and threshold calibration are not yet verified. M6 has been verified with the supplied Whisper encoder/decoder bundle, tokenizer metadata, synthetic-tone inference, JSON output, and SQLite persistence; the fixture output is not evidence of speech-recognition quality, and word-level alignment remains pending. The remaining pipeline stages are not included.
+The current repository can build the managed solution, persist source/segment/dataset/extraction/separation/VAD/diarization/identification/transcription records through SQLite, and run the M1/M2 extraction-to-VAD path, the M2b HT-Demucs separation path, the provider-neutral M3 path, the M4 Community-1 ONNX path, the M5 ECAPA ONNX identification path, and the M6 Whisper ONNX transcription path. M2b has been verified against the local `samples/demucs/htdemucs.onnx` model and produces a stereo 44.1 kHz WAV stem. M3 has been verified with the `single_speaker` development backend. M4 has been verified with the two local ONNX model files for model loading, inference, JSON output, and SQLite persistence; its synthetic tone fixture produces zero turns, so representative speech quality and speaker-count accuracy are not yet verified. M5 has been verified with the selected two-input ECAPA model, a synthetic enrollment/turn comparison, JSON output, and SQLite persistence; representative-speaker quality and threshold calibration are not yet verified. M6 has been verified with the supplied Whisper encoder/decoder bundle, tokenizer metadata, synthetic-tone inference, JSON output, and SQLite persistence; the fixture output is not evidence of speech-recognition quality, and word-level alignment remains pending. M7 has been verified with a synthetic evaluator fixture that passes matching artifacts and fails a corrupted speaker-match artifact; real representative audio, labels, and model-quality thresholds are still pending. The remaining pipeline stages are not included.
 
 ## Next implementation order
 
-1. Run M6 against representative speech and compare output with a reference Whisper implementation.
-2. Add dedicated word-level alignment/timestamp handling and quality validation.
-3. Add review and authorization persistence before enabling dataset export in a host.
+1. Assemble authorized representative audio, enrollment recordings, and reference labels in the M7 package layout.
+2. Run calibration cases, review metric failures, and create a locked profile version without using locked-test results for tuning.
+3. Run the locked-test cases and preserve the report as the M4-M6 quality-validation baseline.
+4. Add dedicated word-level alignment/timestamp handling and quality validation.
+5. Add review and authorization persistence before enabling dataset export in a host.
 
 ## Validation baseline
 

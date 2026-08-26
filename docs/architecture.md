@@ -11,6 +11,7 @@ The architecture is intentionally dependency-light. A worker may be implemented 
 ```mermaid
 flowchart LR
     App[VoiceFoundry.App] --> Hosting[VoiceFoundry.Hosting]
+    App --> M7[VoiceFoundry.Validation.M7]
     Web[VoiceFoundry.Web] --> Hosting
     Hosting --> Application[VoiceFoundry.Application]
     Hosting --> Core[VoiceFoundry.Core]
@@ -41,6 +42,7 @@ flowchart LR
     Application --> Core
     Data --> Core
     Processing --> Core
+    M7 --> Core
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
@@ -56,6 +58,7 @@ flowchart LR
 - `VoiceFoundry.Processing.Transcription.WhisperOnnx` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.Hosting` owns shared catalog/application registration used by both `VoiceFoundry.App` and `VoiceFoundry.Web`; executable hosts remain responsible for their transport-specific entry points.
+- `VoiceFoundry.Validation.M7` is an evaluation boundary around persisted M1-M6 artifacts. It loads a versioned manifest, profile, and reference labels, computes stage metrics, and writes reports without invoking workers, mutating thresholds, or silently rerunning upstream stages.
 - `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
 - `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the corresponding processing provider projects launch those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
@@ -151,7 +154,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 

@@ -65,6 +65,9 @@ SileroVAD.Python/
 
 VoiceFoundry.App/
   Application composition root, cancellation handling, and smoke host
+
+VoiceFoundry.Validation.M7/
+  Versioned manifest/profile/label evaluator for persisted M1-M6 artifacts
 ```
 
 `VoiceFoundry.Data`, the provider projects under `03 Processing`, and
@@ -175,6 +178,14 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-smo
 
 M6 returns one coarse transcript segment per supplied speaker turn and persists `TranscriptionRecord`. It deliberately leaves `Words` empty: word-level timestamp alignment requires a separate alignment model/algorithm and is not inferred from the coarse turn interval. The smoke fixture validates preprocessing, tokenizer loading, encoder/decoder invocation, JSON output, and SQLite persistence; it does not validate speech recognition quality. Keep the large Whisper files under the model-artifact policy rather than ordinary source history.
 
+M7 evaluates completed M1-M6 runs against user-provided reference labels. It does not rerun processing or change thresholds. The manifest selects a versioned profile, separates calibration cases from locked-test cases, and points to each case's persisted JSON/audio/database artifacts:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --m7-evaluate <validation-root>\manifest.json [report-path]
+```
+
+The evaluator writes a machine-readable report, a Markdown summary, and per-case `metrics.json` files. It checks persistence, VAD speech-timeline precision/recall, diarization error rate and speaker count, target-speaker precision/recall, and transcript character error rate/empty rate. The ready-to-copy structure and snake_case examples are in [`docs/examples/m7-validation`](docs/examples/m7-validation). Use [`scripts/Test-M7Validation.ps1`](scripts/Test-M7Validation.ps1) for a synthetic evaluator-only pass/fail probe; it does not claim model quality.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:
@@ -219,7 +230,9 @@ compatible model explicitly:
 The scripts write databases, JSON results, and generated audio below
 `.dotnet\milestones`. M4, M5, and M6 require the model files already
 present under `samples`; these smoke tests prove loading, inference, output,
-and persistence, not representative speech quality.
+and persistence, not representative speech quality. M7 is intentionally
+separate because its audio, labels, and completed run artifacts are supplied
+by the user; invoke it explicitly with `-Milestone M7 -M7ManifestPath <manifest>`.
 
 ## Documentation
 

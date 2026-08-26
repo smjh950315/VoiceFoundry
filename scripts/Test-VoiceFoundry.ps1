@@ -1,11 +1,13 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'All')]
+    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'M7', 'All')]
     [string]$Milestone = 'All',
 
     [string]$ValidationRoot = '',
 
     [string]$M5ModelPath = '',
+
+    [string]$M7ManifestPath = '',
 
     [switch]$NoBuild,
 
@@ -236,6 +238,30 @@ function Test-M6 {
     Write-Host 'M6 passed: Whisper ONNX decoding and transcript persistence.' -ForegroundColor Green
 }
 
+function Test-M7 {
+    if ([string]::IsNullOrWhiteSpace($M7ManifestPath)) {
+        throw 'M7 requires -M7ManifestPath because validation audio, labels, and completed M1-M6 artifacts are user-provided.'
+    }
+
+    $manifestPath = [IO.Path]::GetFullPath($M7ManifestPath)
+    Assert-PathExists -Path $manifestPath -Description 'M7 validation manifest'
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    $manifestDirectory = Split-Path -Parent $manifestPath
+    $reportsDirectory = if ([string]::IsNullOrWhiteSpace([string]$manifest.reports_directory)) {
+        'reports'
+    }
+    else {
+        [string]$manifest.reports_directory
+    }
+    $reportPath = Join-Path $manifestDirectory (Join-Path $reportsDirectory 'm7-report.json')
+
+    Invoke-AppSmoke -Description 'M7 validation evaluation' -CommandArguments @(
+        '--m7-evaluate', $manifestPath
+    )
+    Assert-PathExists -Path $reportPath -Description 'M7 JSON report'
+    Write-Host "M7 passed: validation report written to $reportPath." -ForegroundColor Green
+}
+
 Push-Location $repoRoot
 try {
     if (-not $NoBuild) {
@@ -254,8 +280,14 @@ try {
         M4 = ${function:Test-M4}
         M5 = ${function:Test-M5}
         M6 = ${function:Test-M6}
+        M7 = ${function:Test-M7}
     }
-    $selected = if ($Milestone -eq 'All') { @($tests.Keys) } else { @($Milestone) }
+    $selected = if ($Milestone -eq 'All') {
+        @($tests.Keys | Where-Object { $_ -ne 'M7' })
+    }
+    else {
+        @($Milestone)
+    }
 
     foreach ($name in $selected) {
         & $tests[$name]
