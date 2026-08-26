@@ -85,6 +85,15 @@ public sealed record TranscriptionArguments : WorkerArguments
     public int MaxTokens { get; init; } = 128;
 }
 
+public sealed record WordAlignmentArguments : WorkerArguments
+{
+    public required AudioArtifact InputAudio { get; init; }
+    public required IReadOnlyList<TranscriptSegment> Transcripts { get; init; }
+    public required string OutputPath { get; init; }
+    public string Backend { get; init; } = "proportional";
+    public bool RequireNonEmptyTranscript { get; init; } = true;
+}
+
 public sealed record QualityArguments : WorkerArguments
 {
     public required AudioArtifact InputAudio { get; init; }

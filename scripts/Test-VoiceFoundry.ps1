@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'M7', 'All')]
+    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'All')]
     [string]$Milestone = 'All',
 
     [string]$ValidationRoot = '',
@@ -262,6 +262,10 @@ function Test-M7 {
     Write-Host "M7 passed: validation report written to $reportPath." -ForegroundColor Green
 }
 
+function Test-M8 {
+    & (Join-Path $PSScriptRoot 'Test-M8Alignment.ps1')
+}
+
 Push-Location $repoRoot
 try {
     if (-not $NoBuild) {
@@ -281,6 +285,7 @@ try {
         M5 = ${function:Test-M5}
         M6 = ${function:Test-M6}
         M7 = ${function:Test-M7}
+        M8 = ${function:Test-M8}
     }
     $selected = if ($Milestone -eq 'All') {
         @($tests.Keys | Where-Object { $_ -ne 'M7' })

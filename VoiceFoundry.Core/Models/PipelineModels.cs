@@ -8,6 +8,7 @@ public enum PipelineStage
     Diarize,
     SpeakerIdentification,
     Transcribe,
+    Align,
     Quality,
     Review,
     Export,

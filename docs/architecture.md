@@ -24,6 +24,7 @@ flowchart LR
     Processing --> Diarization[VoiceFoundry.Processing.Diarization.*]
     Processing --> Identification[VoiceFoundry.Processing.SpeakerIdentification.*]
     Processing --> Transcription[VoiceFoundry.Processing.Transcription.*]
+    Processing --> Alignment[VoiceFoundry.Processing.Alignment.*]
     Extraction --> Adapter[FFMpegAdaptor.Native]
     Adapter --> Package[CyhFFmpeg.NET package]
     Separation --> OrtAdapter[CyhOrtAdapter.Native]
@@ -35,6 +36,7 @@ flowchart LR
     EcapaIdentification --> OrtAdapter
     Transcription --> WhisperTranscription[Whisper ONNX transcription worker]
     WhisperTranscription --> OrtAdapter
+    Alignment --> ProportionalAlignment[Deterministic proportional timing worker]
     Vad --> PythonBackends[Packaged Python .exe backends]
     Separation --> PythonBackends
     PythonBackends --> DemucsPython[Demucs.Python]
@@ -56,6 +58,7 @@ flowchart LR
 - `VoiceFoundry.Processing.Diarization.CommunityOnnx` is the M4 ONNX adapter. It uses `CyhOrtAdapter.Native` for the explicit Community-1 segmentation and embedding models, computes the required filter-bank features, clusters normalized embeddings, and maps the result to Core speaker turns. It does not add an ONNX package reference of its own.
 - `VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx` is the M5 speaker-identification adapter. It uses the same `CyhOrtAdapter.Native` boundary, supplies the ordered `feats` and `wav_lens` inputs required by the selected ECAPA export, and maps cosine comparisons to Core `SpeakerMatch` records.
 - `VoiceFoundry.Processing.Transcription.WhisperOnnx` is the M6 transcription adapter. It owns Whisper's 16 kHz/128-bin log-mel preprocessing, tokenizer metadata loading, greedy decoding against the non-merged encoder/decoder graphs, and coarse mapping of decoded text to diarized turn intervals. It uses `CyhOrtAdapter.Native` and does not add another ONNX dependency.
+- `VoiceFoundry.Processing.Alignment.Proportional` is the first M8 alignment adapter. It consumes completed M6 `TranscriptSegment` records, tokenizes their text, and projects contiguous `WordTiming` intervals across each existing segment interval. It validates interval bounds and persists the aligned JSON, but deliberately does not inspect audio samples; a waveform/model-backed acoustic aligner remains a later provider.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.Hosting` owns shared catalog/application registration used by both `VoiceFoundry.App` and `VoiceFoundry.Web`; executable hosts remain responsible for their transport-specific entry points.
 - `VoiceFoundry.Validation.M7` is an evaluation boundary around persisted M1-M6 artifacts. It loads a versioned manifest, profile, and reference labels, computes stage metrics, and writes reports without invoking workers, mutating thresholds, or silently rerunning upstream stages.
@@ -100,7 +103,8 @@ flowchart TD
     VAD --> Diarize[IDiarizationWorker]
     Diarize --> Identify[ISpeakerIdentificationWorker]
     Identify --> Transcribe[ITranscriptionWorker]
-    Transcribe --> Merge[Coordinator merges transcript and speaker data]
+    Transcribe --> Align[IWordAlignmentWorker]
+    Align --> Merge[Coordinator merges transcript and speaker data]
     Merge --> Quality[IQualityWorker]
     Quality --> Review{Review enabled?}
     Review -->|yes| ReviewWorker[IReviewWorker]
@@ -154,7 +158,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--align-words <audio-path> <transcription-json> <output-path>` runs the M8 proportional word-timing provider over an existing M6-style transcript. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. `scripts/Test-M8Alignment.ps1` provides the deterministic alignment fixture. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 

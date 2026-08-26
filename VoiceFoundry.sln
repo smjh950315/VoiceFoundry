@@ -39,6 +39,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Speaker Identification", "0
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Transcription", "03 Processing\Transcription", "{F7071727-3777-5777-7787-97A7B7C7D7E7}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Alignment", "03 Processing\Alignment", "{F8182838-4858-495A-8B9C-0D1E2F3A4B5C}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "04 Hosts", "04 Hosts", "{D4F5B6C7-89AB-4DEF-2ABC-3456789ABCD4}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "05 Validation", "05 Validation", "{F8A1B2C3-4D5E-4F60-8A71-9B2C3D4E5F60}"
@@ -80,6 +82,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx", "VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx\VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx.csproj", "{0EB7D718-454C-4419-9CB7-C15AAF0DCA1B}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Processing.Transcription.WhisperOnnx", "VoiceFoundry.Processing.Transcription.WhisperOnnx\VoiceFoundry.Processing.Transcription.WhisperOnnx.csproj", "{E7578901-6924-4720-9B62-A193FAAB8391}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Processing.Alignment.Proportional", "VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj", "{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -454,6 +458,24 @@ Global
 		{E7578901-6924-4720-9B62-A193FAAB8391}.Release|x64.Build.0 = Release|Any CPU
 		{E7578901-6924-4720-9B62-A193FAAB8391}.Release|x86.ActiveCfg = Release|Any CPU
 		{E7578901-6924-4720-9B62-A193FAAB8391}.Release|x86.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|x64.Build.0 = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Debug|x86.Build.0 = Debug|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|Any CPU.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|Any CPU.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|x64.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|x64.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|x86.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.MTRelease|x86.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|x64.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|x64.Build.0 = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|x86.ActiveCfg = Release|Any CPU
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -488,6 +510,8 @@ Global
 		{27CD4C0B-2531-488D-83FB-F7CC17710F1A} = {F5051525-3555-5565-7585-95A5B5C5D5E5}
 		{0EB7D718-454C-4419-9CB7-C15AAF0DCA1B} = {F6061626-3666-5666-7686-96A6B6C6D6E6}
 		{E7578901-6924-4720-9B62-A193FAAB8391} = {F7071727-3777-5777-7787-97A7B7C7D7E7}
+		{F8182838-4858-495A-8B9C-0D1E2F3A4B5C} = {C3E4A5B6-789A-4CDE-1FAB-23456789ABC3}
+		{A8182838-4858-495A-8B9C-0D1E2F3A4B5C} = {F8182838-4858-495A-8B9C-0D1E2F3A4B5C}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {78BA1A4F-6845-4D12-9465-695C2A8F6C30}

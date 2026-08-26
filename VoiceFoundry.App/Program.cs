@@ -15,6 +15,8 @@ using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
 using VoiceFoundry.Processing.Transcription.WhisperOnnx;
 using VoiceFoundry.Processing.Vad.Energy;
 using VoiceFoundry.Processing.Vad.SileroPython;
+using VoiceFoundry.Processing.Alignment.Proportional;
+using VoiceFoundry.Processing.Shared.Audio;
 using VoiceFoundry.Validation.M7;
 
 internal static class Program
@@ -228,6 +230,11 @@ internal static class Program
                     cancellationToken);
             }
 
+            if (args.Length == 4 && string.Equals(args[0], "--align-words", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteWordAlignmentAsync(args[1], args[2], args[3], cancellationToken);
+            }
+
             if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var databasePath = args[1];
@@ -291,6 +298,7 @@ internal static class Program
             Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
             Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
             Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
+            Console.WriteLine("  --align-words <audioPath> <transcriptionJson> <outputPath>");
             Console.WriteLine("  --inspect-onnx <modelPath>");
             Console.WriteLine("  --data-smoke <databasePath>");
             Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
@@ -844,6 +852,78 @@ internal static class Program
         Console.WriteLine($"M6 Whisper ONNX transcription completed: {result.Output.Count} segment(s)");
         Console.WriteLine($"Transcription result persisted: {transcription.OutputPath}");
         return 0;
+    }
+
+    static async Task<int> ExecuteWordAlignmentAsync(
+        string audioPathArgument,
+        string transcriptionPathArgument,
+        string outputPathArgument,
+        CancellationToken cancellationToken)
+    {
+        var audioPath = Path.GetFullPath(audioPathArgument);
+        var transcriptionPath = Path.GetFullPath(transcriptionPathArgument);
+        if (!File.Exists(audioPath))
+        {
+            Console.Error.WriteLine($"Alignment input audio was not found: {audioPath}");
+            return 1;
+        }
+
+        if (!File.Exists(transcriptionPath))
+        {
+            Console.Error.WriteLine($"Alignment transcription was not found: {transcriptionPath}");
+            return 1;
+        }
+
+        try
+        {
+            await using var transcriptionStream = File.OpenRead(transcriptionPath);
+            var transcripts = await JsonSerializer.DeserializeAsync<TranscriptSegment[]>(
+                transcriptionStream,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                cancellationToken);
+            if (transcripts is null)
+            {
+                Console.Error.WriteLine("Alignment transcription JSON contained no segments.");
+                return 1;
+            }
+
+            var samples = WaveAudioReader.ReadMono(audioPath, out var sampleRate);
+            var duration = samples.Length / (double)sampleRate;
+            var result = await new ProportionalWordAlignmentWorker().RunAsync(new WordAlignmentArguments
+            {
+                RunId = Guid.NewGuid().ToString("N"),
+                Source = new SourceMedia
+                {
+                    Id = "alignment-source",
+                    Path = audioPath,
+                    FileName = Path.GetFileName(audioPath),
+                },
+                InputAudio = new AudioArtifact
+                {
+                    Path = audioPath,
+                    SampleRate = sampleRate,
+                    Channels = 1,
+                    Duration = TimeSpan.FromSeconds(duration),
+                },
+                Transcripts = transcripts,
+                OutputPath = outputPathArgument,
+                Backend = "proportional",
+            }, cancellationToken);
+            if (!result.IsSuccessful || result.Output is null)
+            {
+                Console.Error.WriteLine(result.Message ?? "Word alignment failed.");
+                return 1;
+            }
+
+            Console.WriteLine($"M8 proportional word alignment completed: {result.Output.Sum(segment => segment.Words.Count)} word timing(s)");
+            Console.WriteLine($"Aligned transcription persisted: {Path.GetFullPath(outputPathArgument)}");
+            return 0;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Word alignment failed: {exception.Message}");
+            return 1;
+        }
     }
 
     static async Task<int> ExecuteSeparationAsync(

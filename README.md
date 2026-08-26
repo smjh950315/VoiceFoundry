@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, M4, M5, and M6 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, and durable result persistence are runnable through the application host. Word-level alignment, review, export, and the full pipeline host remain separate implementation work.
+The M1, M2, M2b, M3, M4, M5, M6, and M8 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, and durable result persistence are runnable through the application host. M8's proportional backend is a deterministic timestamp fallback; acoustic alignment quality, review, export, and the full pipeline host remain separate implementation work.
 
 ## Current pipeline
 
@@ -49,6 +49,7 @@ CyhOrtAdapter.Native/
   Diarization/                    Single-speaker and Community-1 ONNX providers
   Speaker Identification/        ECAPA ONNX provider
   Transcription/                  Whisper ONNX provider
+  Alignment/                      Proportional word-timing provider
 
 The provider projects are named after their stage and provider, for example
 `VoiceFoundry.Processing.Vad.Energy` and
@@ -186,6 +187,14 @@ dotnet run --project VoiceFoundry.App -- --m7-evaluate <validation-root>\manifes
 
 The evaluator writes a machine-readable report, a Markdown summary, and per-case `metrics.json` files. It checks persistence, VAD speech-timeline precision/recall, diarization error rate and speaker count, target-speaker precision/recall, and transcript character error rate/empty rate. The ready-to-copy structure and snake_case examples are in [`docs/examples/m7-validation`](docs/examples/m7-validation). Use [`scripts/Test-M7Validation.ps1`](scripts/Test-M7Validation.ps1) for a synthetic evaluator-only pass/fail probe; it does not claim model quality.
 
+M8 adds a separate word-level timestamp boundary over completed M6 transcript segments. The proportional backend tokenizes each segment and assigns contiguous timing across its existing coarse interval, then persists the aligned JSON without changing the M6 transcript record:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --align-words <audio-path> <transcription-json> <output-path>
+```
+
+This backend validates audio and transcript intervals but does not inspect the waveform, so it is useful for establishing the contract and downstream data shape—not for measuring acoustic alignment accuracy. Use [`scripts/Test-M8Alignment.ps1`](scripts/Test-M8Alignment.ps1) for the deterministic contract and validation-error probe.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:
@@ -233,6 +242,7 @@ present under `samples`; these smoke tests prove loading, inference, output,
 and persistence, not representative speech quality. M7 is intentionally
 separate because its audio, labels, and completed run artifacts are supplied
 by the user; invoke it explicitly with `-Milestone M7 -M7ManifestPath <manifest>`.
+M8 is included in `All` and runs its deterministic word-alignment fixture.
 
 ## Documentation
 
