@@ -16,6 +16,7 @@ using VoiceFoundry.Processing.Transcription.WhisperOnnx;
 using VoiceFoundry.Processing.Vad.Energy;
 using VoiceFoundry.Processing.Vad.SileroPython;
 using VoiceFoundry.Processing.Alignment.Proportional;
+using VoiceFoundry.Processing.Quality.Rules;
 using VoiceFoundry.Processing.Shared.Audio;
 using VoiceFoundry.Validation.M7;
 
@@ -235,6 +236,11 @@ internal static class Program
                 return await ExecuteWordAlignmentAsync(args[1], args[2], args[3], cancellationToken);
             }
 
+            if (args.Length == 4 && string.Equals(args[0], "--quality-rules", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteQualityRulesAsync(args[1], args[2], args[3], cancellationToken);
+            }
+
             if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var databasePath = args[1];
@@ -299,6 +305,7 @@ internal static class Program
             Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
             Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
             Console.WriteLine("  --align-words <audioPath> <transcriptionJson> <outputPath>");
+            Console.WriteLine("  --quality-rules <audioPath> <segmentsJson> <outputPath>");
             Console.WriteLine("  --inspect-onnx <modelPath>");
             Console.WriteLine("  --data-smoke <databasePath>");
             Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
@@ -922,6 +929,83 @@ internal static class Program
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine($"Word alignment failed: {exception.Message}");
+            return 1;
+        }
+    }
+
+    static async Task<int> ExecuteQualityRulesAsync(
+        string audioPathArgument,
+        string segmentsPathArgument,
+        string outputPathArgument,
+        CancellationToken cancellationToken)
+    {
+        var audioPath = Path.GetFullPath(audioPathArgument);
+        var segmentsPath = Path.GetFullPath(segmentsPathArgument);
+        if (!File.Exists(audioPath))
+        {
+            Console.Error.WriteLine($"Quality input audio was not found: {audioPath}");
+            return 1;
+        }
+
+        if (!File.Exists(segmentsPath))
+        {
+            Console.Error.WriteLine($"Quality segment JSON was not found: {segmentsPath}");
+            return 1;
+        }
+
+        try
+        {
+            await using var segmentsStream = File.OpenRead(segmentsPath);
+            var segments = await JsonSerializer.DeserializeAsync<VoiceSegment[]>(
+                segmentsStream,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web),
+                cancellationToken);
+            if (segments is null)
+            {
+                Console.Error.WriteLine("Quality segment JSON contained no segments.");
+                return 1;
+            }
+
+            var samples = WaveAudioReader.ReadMono(audioPath, out var sampleRate);
+            var duration = samples.Length / (double)sampleRate;
+            var result = await new RulesQualityWorker().RunAsync(new QualityArguments
+            {
+                RunId = Guid.NewGuid().ToString("N"),
+                Source = new SourceMedia
+                {
+                    Id = "quality-source",
+                    Path = audioPath,
+                    FileName = Path.GetFileName(audioPath),
+                },
+                InputAudio = new AudioArtifact
+                {
+                    Path = audioPath,
+                    SampleRate = sampleRate,
+                    Channels = 1,
+                    Duration = TimeSpan.FromSeconds(duration),
+                },
+                Segments = segments,
+                OutputPath = outputPathArgument,
+                MinimumDurationSeconds = 0.5,
+                MaximumDurationSeconds = 20.0,
+                RequireTranscript = true,
+                RejectOverlap = true,
+                RequireSpeakerMatch = true,
+            }, cancellationToken);
+            if (!result.IsSuccessful || result.Output is null)
+            {
+                Console.Error.WriteLine(result.Message ?? "Quality evaluation failed.");
+                return 1;
+            }
+
+            var accepted = result.Output.Count(segment => segment.Quality?.Accepted == true);
+            Console.WriteLine($"M9 rules quality evaluation completed: {accepted}/{result.Output.Count} segment(s) accepted");
+            Console.WriteLine($"Quality result persisted: {Path.GetFullPath(outputPathArgument)}");
+            return 0;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Quality evaluation failed: {exception.Message}");
             return 1;
         }
     }

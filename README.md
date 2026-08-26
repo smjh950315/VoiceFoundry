@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, M4, M5, M6, and M8 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, and durable result persistence are runnable through the application host. M8's proportional backend is a deterministic timestamp fallback; acoustic alignment quality, review, export, and the full pipeline host remain separate implementation work.
+The M1, M2, M2b, M3, M4, M5, M6, M8, and M9 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, rules-based quality acceptance, and durable result persistence are runnable through the application host. M8's proportional backend is a deterministic timestamp fallback, and M9's rules backend evaluates supplied segment metadata; acoustic alignment quality, review, export, and the full pipeline host remain separate implementation work.
 
 ## Current pipeline
 
@@ -195,6 +195,14 @@ dotnet run --project VoiceFoundry.App -- --align-words <audio-path> <transcripti
 
 This backend validates audio and transcript intervals but does not inspect the waveform, so it is useful for establishing the contract and downstream data shape—not for measuring acoustic alignment accuracy. Use [`scripts/Test-M8Alignment.ps1`](scripts/Test-M8Alignment.ps1) for the deterministic contract and validation-error probe.
 
+M9 adds deterministic rules-based quality evaluation over merged `VoiceSegment` records. It checks duration bounds, transcript presence, target-speaker match, segment overlap, optional SNR metadata, and word-timing validity, then persists `QualityAssessment` flags:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --quality-rules <audio-path> <segments-json> <output-path>
+```
+
+The rules provider does not invent acoustic measurements: when a minimum SNR is requested but no SNR is present, it reports `snr_unavailable`. Use [`scripts/Test-M9QualityRules.ps1`](scripts/Test-M9QualityRules.ps1) for accepted/rejected segments and invalid-interval coverage.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:
@@ -242,7 +250,7 @@ present under `samples`; these smoke tests prove loading, inference, output,
 and persistence, not representative speech quality. M7 is intentionally
 separate because its audio, labels, and completed run artifacts are supplied
 by the user; invoke it explicitly with `-Milestone M7 -M7ManifestPath <manifest>`.
-M8 is included in `All` and runs its deterministic word-alignment fixture.
+M8 and M9 are included in `All` and run their deterministic alignment and quality fixtures.
 
 ## Documentation
 

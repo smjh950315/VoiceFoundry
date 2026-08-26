@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'All')]
+    [ValidateSet('M0', 'M1', 'M2', 'M2b', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'All')]
     [string]$Milestone = 'All',
 
     [string]$ValidationRoot = '',
@@ -266,6 +266,10 @@ function Test-M8 {
     & (Join-Path $PSScriptRoot 'Test-M8Alignment.ps1')
 }
 
+function Test-M9 {
+    & (Join-Path $PSScriptRoot 'Test-M9QualityRules.ps1')
+}
+
 Push-Location $repoRoot
 try {
     if (-not $NoBuild) {
@@ -286,6 +290,7 @@ try {
         M6 = ${function:Test-M6}
         M7 = ${function:Test-M7}
         M8 = ${function:Test-M8}
+        M9 = ${function:Test-M9}
     }
     $selected = if ($Milestone -eq 'All') {
         @($tests.Keys | Where-Object { $_ -ne 'M7' })
