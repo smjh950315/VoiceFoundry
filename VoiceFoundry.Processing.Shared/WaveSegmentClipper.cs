@@ -1,28 +1,29 @@
 using System.Buffers.Binary;
 using System.Text;
-using VoiceFoundry.Core.Models;
 
-namespace VoiceFoundry.Web;
+namespace VoiceFoundry.Processing.Shared.Audio;
 
-internal static class SegmentWavePreview
+public static class WaveSegmentClipper
 {
-    private const double MaximumPreviewSeconds = 60;
-
-    public static async Task<byte[]> CreateAsync(VoiceSegment segment, CancellationToken cancellationToken)
+    public static async Task<byte[]> CreateAsync(
+        string inputPath,
+        double startSeconds,
+        double endSeconds,
+        double maximumDurationSeconds,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(segment);
-        if (string.IsNullOrWhiteSpace(segment.AudioPath) || !File.Exists(segment.AudioPath))
-            throw new FileNotFoundException("The segment audio artifact is unavailable.", segment.AudioPath);
-        if (segment.StartSeconds < 0 || segment.EndSeconds <= segment.StartSeconds)
-            throw new InvalidDataException("The segment interval is invalid.");
-        if (segment.EndSeconds - segment.StartSeconds > MaximumPreviewSeconds)
-            throw new InvalidDataException($"Segment previews cannot exceed {MaximumPreviewSeconds:0} seconds.");
+        if (string.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+            throw new FileNotFoundException("The input WAVE artifact is unavailable.", inputPath);
+        if (startSeconds < 0 || endSeconds <= startSeconds)
+            throw new InvalidDataException("The audio interval is invalid.");
+        if (maximumDurationSeconds <= 0 || endSeconds - startSeconds > maximumDurationSeconds)
+            throw new InvalidDataException($"The audio interval cannot exceed {maximumDurationSeconds:0.###} seconds.");
 
-        await using var input = new FileStream(segment.AudioPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using var input = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var header = new byte[12];
         await input.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
         if (!header.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !header.AsSpan(8, 4).SequenceEqual("WAVE"u8))
-            throw new InvalidDataException("Segment preview currently requires a RIFF WAVE audio artifact.");
+            throw new InvalidDataException("Audio clipping requires a RIFF WAVE artifact.");
 
         byte[]? format = null;
         long dataOffset = -1;
@@ -41,14 +42,13 @@ internal static class SegmentWavePreview
                 format = new byte[checked((int)chunkLength)];
                 await input.ReadExactlyAsync(format, cancellationToken).ConfigureAwait(false);
             }
-            else if (chunkId == "data")
-            {
-                dataOffset = chunkDataOffset;
-                dataLength = chunkLength;
-                input.Position = checked(chunkDataOffset + chunkLength);
-            }
             else
             {
+                if (chunkId == "data")
+                {
+                    dataOffset = chunkDataOffset;
+                    dataLength = chunkLength;
+                }
                 input.Position = checked(chunkDataOffset + chunkLength);
             }
 
@@ -60,7 +60,6 @@ internal static class SegmentWavePreview
 
         if (format is null || dataOffset < 0)
             throw new InvalidDataException("The WAVE artifact is missing its format or data chunk.");
-
         var audioFormat = BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(0, 2));
         var sampleRate = BinaryPrimitives.ReadUInt32LittleEndian(format.AsSpan(4, 4));
         var blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(12, 2));
@@ -68,10 +67,10 @@ internal static class SegmentWavePreview
             throw new InvalidDataException("The WAVE artifact uses an unsupported audio format.");
 
         var totalFrames = dataLength / blockAlign;
-        var startFrame = Math.Min(totalFrames, checked((uint)Math.Floor(segment.StartSeconds * sampleRate)));
-        var endFrame = Math.Min(totalFrames, checked((uint)Math.Ceiling(segment.EndSeconds * sampleRate)));
+        var startFrame = Math.Min(totalFrames, checked((uint)Math.Floor(startSeconds * sampleRate)));
+        var endFrame = Math.Min(totalFrames, checked((uint)Math.Ceiling(endSeconds * sampleRate)));
         if (endFrame <= startFrame)
-            throw new InvalidDataException("The segment interval falls outside the audio artifact.");
+            throw new InvalidDataException("The audio interval falls outside the artifact.");
 
         var previewLength = checked((int)((endFrame - startFrame) * blockAlign));
         var audio = new byte[previewLength];
@@ -93,5 +92,18 @@ internal static class SegmentWavePreview
         if ((audio.Length & 1) != 0) writer.Write((byte)0);
         writer.Flush();
         return output.ToArray();
+    }
+
+    public static async Task WriteAsync(
+        string inputPath,
+        double startSeconds,
+        double endSeconds,
+        string outputPath,
+        double maximumDurationSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        var bytes = await CreateAsync(inputPath, startSeconds, endSeconds, maximumDurationSeconds, cancellationToken).ConfigureAwait(false);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+        await File.WriteAllBytesAsync(outputPath, bytes, cancellationToken).ConfigureAwait(false);
     }
 }

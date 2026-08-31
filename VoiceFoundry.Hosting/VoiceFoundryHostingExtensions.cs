@@ -47,6 +47,13 @@ public static class VoiceFoundryHostingExtensions
             : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, pipelineOutputPath));
         Directory.CreateDirectory(pipelineOutputPath);
 
+        var datasetOutputPath = configuration["VoiceFoundry:Export:OutputPath"];
+        if (string.IsNullOrWhiteSpace(datasetOutputPath))
+            datasetOutputPath = Path.Combine("App_Data", "datasets");
+        datasetOutputPath = Path.IsPathRooted(datasetOutputPath)
+            ? Path.GetFullPath(datasetOutputPath)
+            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, datasetOutputPath));
+
         services.AddSingleton<ISourceCatalog>(_ => new SqliteSourceCatalog(databasePath));
         services.AddSingleton<IDatasetCatalog>(_ => new SqliteDatasetCatalog(databasePath));
         services.AddSingleton<ISegmentCatalog>(_ => new SqliteSegmentCatalog(databasePath));
@@ -61,9 +68,11 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton<IPipelineJobCatalog>(_ => new SqlitePipelineJobCatalog(databasePath));
         services.AddSingleton<IManagementQueryService, ManagementQueryService>();
         services.AddSingleton<ISegmentManagementService, SegmentManagementService>();
+        services.AddScoped<IDatasetExportService, DatasetExportService>();
         services.AddSingleton(new VoiceFoundryUploadOptions(uploadPath, maxUploadBytes));
         services.AddSingleton<ISourceUploadService, LocalSourceUploadService>();
         services.AddSingleton(new VoiceFoundryDatabaseOptions(databasePath));
+        services.AddSingleton(new VoiceFoundryDatasetExportOptions(datasetOutputPath));
         var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
         var vadSampleRate = ParsePositiveInt(
             configuration["VoiceFoundry:Processing:VadSampleRate"],

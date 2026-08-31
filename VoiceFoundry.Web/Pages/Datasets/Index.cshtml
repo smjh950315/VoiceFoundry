@@ -9,6 +9,17 @@
     <span class="count-badge">@Model.Datasets.Count datasets</span>
 </div>
 
+@if (TempData["DatasetMessage"] is string message) { <div class="success-banner">@message</div> }
+<div asp-validation-summary="All" class="validation"></div>
+
+<section class="panel export-panel">
+    <div><p class="eyebrow">Authorized export</p><h2>Export selected segments</h2><p class="body-copy">Creates or reuses an idempotent WAV package only when every selected segment still passes authorization, quality, review, and speaker-match gates.</p></div>
+    <form method="post" asp-page-handler="Export">
+        <label>Dataset name<input asp-for="DatasetName" placeholder="training-set-v1" /></label>
+        <button class="button" type="submit">Export selected</button>
+    </form>
+</section>
+
 <section class="panel">
     @if (Model.Datasets.Count == 0)
     {
@@ -18,11 +29,11 @@
     {
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Manifest</th><th>Records</th><th>Audio artifacts</th></tr></thead>
+                <thead><tr><th>Dataset</th><th>Manifest</th><th>Records</th><th>Audio artifacts</th><th>Created</th></tr></thead>
                 <tbody>
                 @foreach (var dataset in Model.Datasets)
                 {
-                    <tr><td class="path-cell mono">@dataset.ManifestPath</td><td>@dataset.RecordCount</td><td>@dataset.AudioPaths.Count</td></tr>
+                    <tr><td class="mono">@(dataset.DatasetId ?? "legacy")</td><td class="path-cell mono">@dataset.ManifestPath<small>@dataset.ManifestHash</small></td><td>@dataset.RecordCount</td><td>@dataset.AudioPaths.Count</td><td>@dataset.CreatedAt</td></tr>
                 }
                 </tbody>
             </table>

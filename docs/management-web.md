@@ -29,7 +29,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Source upload with validation, hashing, and catalog registration
 - Durable pipeline queue with progress, job details, cancellation, per-stage reruns, and terminal-job history removal
 - Separate segment catalog with server-side filtering, sorting, paging, exact-interval audio preview, review, authorization, and enrollment controls
-- Exported dataset catalog
+- Authorized idempotent WAV dataset export and exported-dataset catalog
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
@@ -39,7 +39,9 @@ Provider selection is explicit; the host never chooses an implementation by prob
 
 Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected.
 
-Quality-stage output is materialized in the segment catalog. Review and authorization remain independent decisions with reviewer identity, notes/reason, and timestamps. Enrollment selection is allowed only when authorization is `Authorized`, quality is accepted, review is `Approved`, and the target-speaker match is true. The UI reports the actual first unmet gate and automatically clears an existing enrollment selection if a later decision makes the segment ineligible. Preview requests return a newly framed WAV containing only the stored segment interval; the full source artifact is never served by the preview endpoint. Dataset export is the next implementation milestone.
+Quality-stage output is materialized in the segment catalog. Review and authorization remain independent decisions with reviewer identity, notes/reason, and timestamps. Enrollment selection is allowed only when authorization is `Authorized`, quality is accepted, review is `Approved`, and the target-speaker match is true. The UI reports the actual first unmet gate and automatically clears an existing enrollment selection if a later decision makes the segment ineligible. Preview requests return a newly framed WAV containing only the stored segment interval; the full source artifact is never served by the preview endpoint.
+
+The Datasets page exports the current enrollment selections to `VoiceFoundry:Export:OutputPath`. A dataset name identifies one immutable request path: retrying identical inputs verifies and reuses the existing manifest and audio hashes, while different inputs at the same name are rejected instead of overwritten. Export uses a private staging directory and publishes it atomically only after every interval and manifest has been written. The manifest records source/segment IDs, source-relative intervals, text, target speaker, input/output hashes, configuration hash, run ID, requester, and creation time.
 
 The CLI can run the same configured executor:
 

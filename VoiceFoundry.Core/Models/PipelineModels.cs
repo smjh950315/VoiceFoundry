@@ -154,9 +154,16 @@ public sealed record VoiceSegment
 
 public sealed record ExportedDataset
 {
+    public string? DatasetId { get; init; }
+    public string? RunId { get; init; }
+    public string? RequestedBy { get; init; }
     public required string ManifestPath { get; init; }
     public IReadOnlyList<string> AudioPaths { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> SourceIds { get; init; } = Array.Empty<string>();
     public int RecordCount { get; init; }
+    public string? ManifestHash { get; init; }
+    public StageProvenance? Provenance { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
 }
 
 public sealed record WorkerDiagnostic

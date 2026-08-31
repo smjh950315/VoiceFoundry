@@ -12,7 +12,9 @@ using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
 using VoiceFoundry.Processing.Extraction.FFmpeg;
+using VoiceFoundry.Processing.Export.Wav;
 using VoiceFoundry.Processing.Quality.Rules;
+using VoiceFoundry.Processing.Shared.Audio;
 using VoiceFoundry.Processing.Separation.CyhOrt;
 using VoiceFoundry.Processing.Separation.DemucsPython;
 using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
@@ -37,6 +39,7 @@ public static class Program
         builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         builder.Services.AddScoped<IQualityWorker, RulesQualityWorker>();
+        builder.Services.AddScoped<IExportWorker, WavDatasetExportWorker>();
         #endregion
 
         builder.Services.AddVoiceFoundryManagement(builder.Configuration);
@@ -109,7 +112,8 @@ public static class Program
                 return Results.NotFound();
             try
             {
-                var preview = await SegmentWavePreview.CreateAsync(segment, cancellationToken);
+                var preview = await WaveSegmentClipper.CreateAsync(
+                    segment.AudioPath!, segment.StartSeconds, segment.EndSeconds, 60, cancellationToken);
                 return Results.File(preview, "audio/wav", enableRangeProcessing: false);
             }
             catch (FileNotFoundException)

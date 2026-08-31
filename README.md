@@ -216,6 +216,8 @@ The default configuration stops automatically after M3. Raising `VoiceFoundry:Pi
 
 M11 adds the durable human-decision boundary. The management host exposes a separate segment catalog with server-side filtering, allowlisted sorting, paging, exact-interval WAV preview, audited review and authorization decisions, and enrollment selection. Enrollment eligibility is evaluated from the current persisted segment and requires authorization, accepted quality, approved review, and a target-speaker match; changing a gate clears an existing enrollment selection.
 
+M12 adds authorized dataset export. The `wav.dataset` provider exports only explicitly selected segments that still pass all four gates, clips only their stored intervals, writes per-artifact and manifest hashes, records run/requester/configuration/input provenance, uses an atomic staging directory, and reuses an existing byte-identical package on retry. Run the focused probe with `--export-smoke <database-path> <workspace-directory>`, or export current catalog selections with `--export-dataset <database-path> <output-root> <dataset-name>`.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:

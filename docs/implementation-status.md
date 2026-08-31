@@ -36,12 +36,12 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Transcription/alignment adapter | M6 and M8 implemented; acoustic alignment quality pending | `WhisperOnnxTranscriptionWorker` writes coarse turn-level transcript segments; `ProportionalWordAlignmentWorker` projects text units across those intervals and persists word timings without waveform inspection |
 | Quality worker | M9 implemented; calibration pending | `RulesQualityWorker` applies duration, transcript, speaker-match, overlap, SNR-metadata, and word-timing rules; representative-data calibration and waveform-derived quality measurements remain pending |
 | Manual review | Management workflow implemented | Separate segment catalog, exact-interval preview, audited review decisions, authorization decisions, and enrollment gating are implemented; the optional batch `IReviewWorker` remains a contract |
-| Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
+| Dataset export worker | M12 implemented | `WavDatasetExportWorker` enforces selection plus authorization/quality/review/speaker gates and creates atomic idempotent WAV packages with hashes and provenance |
 | Application host | Durable M1-M9 execution implemented | `--run-pipeline` uses the same configured executor as Web; existing stage-specific commands remain available |
 | Management Web Host | Durable M1-M9 execution implemented; default profile stops at M3 | Pipeline jobs and exact-input reruns use the shared executor; later stages become available only when their providers and upstream records are configured |
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
 | Segment review workflow | M11 implemented | Server-side filtered/sorted/paged catalog, exact-interval WAV preview, review/authorization forms, and eligibility-gated enrollment selection |
-| Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
+| Dataset-management workflow | M12 implemented | Web and CLI export selected eligible segments, persist manifests in SQLite, and safely reuse identical requests |
 | Solution project structure | Implemented | Core, Data, native boundaries, provider-specific projects, hosts, the M7 validation library, the M8 alignment provider, and the M9 quality provider are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, `04 Hosts`, and `05 Validation`; each processing stage has its own solution folder |
 
 ## Pipeline-stage indicator
@@ -56,7 +56,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Transcription and alignment | `ITranscriptionWorker`, `IWordAlignmentWorker`, and typed arguments | M6 runs explicit Whisper ONNX preprocessing/greedy decoding and persists coarse turn-level text; M8 provides deterministic proportional word timings while acoustic alignment remains pending |
 | Quality filtering | `IQualityWorker` and `QualityArguments` | M9 `RulesQualityWorker` attaches deterministic acceptance flags and persists assessed segments; SNR is only evaluated when metadata is already present |
 | Manual review | `ReviewDecision`, `AuthorizationDecision`, `EnrollmentDecision`, and `ISegmentManagementService` | Durable human decisions are implemented in the management workflow; enrollment requires all four gates and is cleared when a gate changes |
-| Authorization-aware export | `IExportWorker`, `AuthorizationDecision`, and `ExportArguments` | Contract only |
+| Authorization-aware export | `WavDatasetExportWorker`, `DatasetExportService`, and `ExportedDataset` provenance | Atomic WAV package and JSON manifest implemented; bypassing authorization/review gates is rejected |
 | Source/segment/dataset cataloging | Stage-specific catalog contracts through `IQualityAssessmentCatalog` | SQLite persistence implemented through M9; accepted/rejected quality-evaluated segments are materialized in the segment catalog |
 
 ## What is genuinely runnable today

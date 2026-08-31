@@ -12,6 +12,7 @@ using CyhOrtAdapter.Native;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
 using VoiceFoundry.Processing.Extraction.FFmpeg;
+using VoiceFoundry.Processing.Export.Wav;
 using VoiceFoundry.Processing.Separation.CyhOrt;
 using VoiceFoundry.Processing.Separation.DemucsPython;
 using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
@@ -375,6 +376,12 @@ internal static class Program
                     cancellationToken);
             }
 
+            if (args.Length == 4 && string.Equals(args[0], "--export-dataset", StringComparison.OrdinalIgnoreCase))
+                return await ExecuteDatasetExportAsync(args[1], args[2], args[3], cancellationToken);
+
+            if (args.Length == 3 && string.Equals(args[0], "--export-smoke", StringComparison.OrdinalIgnoreCase))
+                return await ExecuteDatasetExportSmokeAsync(args[1], args[2], cancellationToken);
+
             Console.WriteLine("VoiceFoundry host commands:");
             Console.WriteLine("  --extract-audio <sourcePath> <outputDirectory> <databasePath>");
             Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
@@ -395,12 +402,19 @@ internal static class Program
             Console.WriteLine("  --data-smoke <databasePath>");
             Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
             Console.WriteLine("  --run-pipeline <sourcePath> <databasePath> <outputRoot> [configurationPath]");
+            Console.WriteLine("  --export-dataset <databasePath> <outputRoot> <datasetName>");
+            Console.WriteLine("  --export-smoke <databasePath> <workspaceDirectory>");
             return 0;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             Console.Error.WriteLine("VoiceFoundry operation cancelled.");
             return 130;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 1;
         }
     }
 
@@ -520,6 +534,83 @@ internal static class Program
         services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         services.AddScoped<IQualityWorker, RulesQualityWorker>();
+        services.AddScoped<IExportWorker, WavDatasetExportWorker>();
+    }
+
+    static async Task<int> ExecuteDatasetExportAsync(
+        string databasePath,
+        string outputRoot,
+        string datasetName,
+        CancellationToken cancellationToken)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["VoiceFoundry:DatabasePath"] = Path.GetFullPath(databasePath),
+            ["VoiceFoundry:Export:OutputPath"] = Path.GetFullPath(outputRoot),
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddScoped<IExportWorker, WavDatasetExportWorker>();
+        services.AddVoiceFoundryManagement(configuration);
+        await using var provider = services.BuildServiceProvider();
+        var dataset = await provider.GetRequiredService<IDatasetExportService>().ExportSelectedAsync(
+            datasetName, Path.GetFullPath(outputRoot), "cli", cancellationToken);
+        Console.WriteLine($"Dataset {dataset.DatasetId} exported: {dataset.ManifestPath} ({dataset.RecordCount} record(s)).");
+        return 0;
+    }
+
+    static async Task<int> ExecuteDatasetExportSmokeAsync(
+        string databasePath,
+        string workspaceDirectory,
+        CancellationToken cancellationToken)
+    {
+        var workspace = Path.GetFullPath(workspaceDirectory);
+        Directory.CreateDirectory(workspace);
+        var audioPath = Path.Combine(workspace, "export-source.wav");
+        WriteTestWave(audioPath, durationSeconds: 2);
+        var source = new SourceMedia { Id = "export-source", Path = audioPath, FileName = "export-source.wav" };
+        var segment = new VoiceSegment
+        {
+            Id = "export-segment",
+            SourceId = source.Id,
+            AudioPath = audioPath,
+            StartSeconds = 0.25,
+            EndSeconds = 1.75,
+            Text = "export smoke",
+            TargetSpeaker = "speaker-1",
+            SpeakerMatch = true,
+            Quality = new QualityAssessment { Accepted = true },
+            Review = new ReviewDecision { Status = ReviewStatus.Approved, Reviewer = "smoke", ReviewedAt = DateTimeOffset.UtcNow },
+            Authorization = new AuthorizationDecision { Status = AuthorizationStatus.Authorized, Reviewer = "smoke", DecidedAt = DateTimeOffset.UtcNow },
+            Enrollment = new EnrollmentDecision { Selected = true, SelectedBy = "smoke", SelectedAt = DateTimeOffset.UtcNow },
+        };
+        var sourceCatalog = new SqliteSourceCatalog(databasePath);
+        var segmentCatalog = new SqliteSegmentCatalog(databasePath);
+        var datasetCatalog = new SqliteDatasetCatalog(databasePath);
+        await sourceCatalog.UpsertAsync(source, cancellationToken);
+        await segmentCatalog.UpsertAsync(segment, cancellationToken);
+        var service = new DatasetExportService(segmentCatalog, sourceCatalog, datasetCatalog, new WavDatasetExportWorker());
+        var outputRoot = Path.Combine(workspace, "datasets");
+        var first = await service.ExportSelectedAsync("smoke-dataset", outputRoot, "smoke", cancellationToken);
+        var second = await service.ExportSelectedAsync("smoke-dataset", outputRoot, "smoke", cancellationToken);
+        if (first.DatasetId != second.DatasetId || first.ManifestHash != second.ManifestHash ||
+            first.RecordCount != 1 || first.AudioPaths.Count != 1 || !File.Exists(first.ManifestPath))
+            throw new InvalidOperationException("Idempotent dataset export smoke failed.");
+
+        await segmentCatalog.UpsertAsync(segment with
+        {
+            Authorization = new AuthorizationDecision { Status = AuthorizationStatus.Rejected, Reviewer = "smoke", DecidedAt = DateTimeOffset.UtcNow },
+        }, cancellationToken);
+        try
+        {
+            await service.ExportSelectedAsync("blocked-dataset", outputRoot, "smoke", cancellationToken);
+            throw new InvalidOperationException("Export gate smoke unexpectedly accepted a rejected segment.");
+        }
+        catch (InvalidOperationException exception) when (exception.Message.Contains("Authorization rejected", StringComparison.Ordinal))
+        {
+        }
+
+        Console.WriteLine($"Dataset export smoke passed: {first.DatasetId}, idempotent manifest and gate rejection verified.");
+        return 0;
     }
 
     static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)

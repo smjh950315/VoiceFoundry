@@ -123,6 +123,7 @@ public sealed record ExportArguments : WorkerArguments
     public bool RequireAuthorization { get; init; } = true;
     public bool RequireReviewApproval { get; init; } = true;
     public string AudioFormat { get; init; } = "wav";
+    public string? RequestedBy { get; init; }
 }
 
 public sealed record PipelineRunRequest
