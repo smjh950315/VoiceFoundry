@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, M4, M5, M6, M8, and M9 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, rules-based quality acceptance, and durable result persistence are runnable through one executor shared by the CLI and Web hosts. M8's proportional backend is a deterministic timestamp fallback, and M9's rules backend evaluates supplied segment metadata; acoustic alignment quality, manual review, and export remain separate implementation work.
+The M1-M9 processing and validation slices plus the M11-M14 management slices are implemented: durable processing through rules-based quality, human review and authorization, enrollment selection, idempotent WAV dataset export, configuration-aware readiness, and deterministic workflow regression validation are runnable through shared application services. M8's proportional backend is a timestamp fallback and M9 evaluates supplied segment metadata; representative-audio accuracy, acoustic alignment, and waveform-derived quality remain validation/provider work.
 
 ## Current pipeline
 
@@ -275,6 +275,7 @@ M8 and M9 are included in `All` and run their deterministic alignment and qualit
 
 - [Architecture](docs/architecture.md) describes ownership, dependencies, data flow, and extension boundaries.
 - [Implementation status](docs/implementation-status.md) distinguishes implemented contracts from planned adapters and application features.
+- [Representative validation handoff](docs/representative-validation-handoff.md) lists the external assets, commands, evidence, and acceptance boundary for the remaining real-data work.
 
 ## Relationship to SoundExtractPipeline
 

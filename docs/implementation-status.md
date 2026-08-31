@@ -72,6 +72,8 @@ The isolated provider evidence remains: M2b produced a stereo 44.1 kHz WAV stem 
 2. Run M7 calibration cases, lock a profile without tuning on locked-test results, and preserve the locked-test report.
 3. Replace or complement proportional timing with an acoustic aligner, then calibrate quality rules or waveform-derived measurements against representative audio.
 
+The required private inputs, run order, retained evidence, and claim boundary are specified in [`representative-validation-handoff.md`](representative-validation-handoff.md).
+
 ## Validation baseline
 
 The current solution validation command is:
