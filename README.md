@@ -2,7 +2,7 @@
 
 VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
 
-The M1, M2, M2b, M3, M4, M5, M6, M8, and M9 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, rules-based quality acceptance, and durable result persistence are runnable through the application host. M8's proportional backend is a deterministic timestamp fallback, and M9's rules backend evaluates supplied segment metadata; acoustic alignment quality, review, export, and the full pipeline host remain separate implementation work.
+The M1, M2, M2b, M3, M4, M5, M6, M8, and M9 vertical slices are implemented: source registration, native FFmpeg audio extraction, energy-based voice activity detection, HT-Demucs ONNX vocal separation, Community-1 ONNX diarization, ECAPA ONNX speaker identification, Whisper ONNX transcription, deterministic word-timing projection, rules-based quality acceptance, and durable result persistence are runnable through one executor shared by the CLI and Web hosts. M8's proportional backend is a deterministic timestamp fallback, and M9's rules backend evaluates supplied segment metadata; acoustic alignment quality, manual review, and export remain separate implementation work.
 
 ## Current pipeline
 
@@ -33,7 +33,7 @@ VoiceFoundry.Core/
   Pipeline/        Dependency-free sequential coordinator
 
 VoiceFoundry.Data/
-  Sqlite/          SQLite-backed source, segment, dataset, and extraction catalogs
+  Sqlite/          SQLite-backed source, segment, dataset, and M1-M9 stage catalogs
 
 FFMpegAdaptor.Native/
   NativeAudioDecoder.cs  Managed boundary around CyhFFmpeg.NET
@@ -73,7 +73,10 @@ VoiceFoundry.Validation.M7/
 
 `VoiceFoundry.Data`, the provider projects under `03 Processing`, and
 `VoiceFoundry.App` reference Core. Core does not reference infrastructure or
-hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`;
+hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; its
+`Microsoft.Data.Sqlite.Core 8.0.8` dependency is restored from the configured
+external NuGet source. `.dotnet/nuget-packages` is only an ignored project-local
+cache when `NUGET_PACKAGES` is set;
 `CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET`
 is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is
 used for API inspection only and is not referenced by this solution.
@@ -202,6 +205,14 @@ dotnet run --project VoiceFoundry.App -- --quality-rules <audio-path> <segments-
 ```
 
 The rules provider does not invent acoustic measurements: when a minimum SNR is requested but no SNR is present, it reports `snr_unavailable`. Use [`scripts/Test-M9QualityRules.ps1`](scripts/Test-M9QualityRules.ps1) for accepted/rejected segments and invalid-interval coverage.
+
+For a durable configured run, use the same executor as the management Web host:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --run-pipeline <source-path> <database-path> <output-root> [configuration-path]
+```
+
+The default configuration stops automatically after M3. Raising `VoiceFoundry:Pipeline:MaximumAutomaticStage` enables later configured stages; M5-M9 require explicit ECAPA model, enrollment audio, target-speaker, and Whisper model settings. Each stage record stores its exact upstream run ID and backend/model/configuration/input/output provenance.
 
 ## Build
 

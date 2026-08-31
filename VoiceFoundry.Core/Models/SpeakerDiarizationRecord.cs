@@ -12,5 +12,6 @@ public sealed record SpeakerDiarizationRecord
     public required string InputAudioPath { get; init; }
     public required string OutputPath { get; init; }
     public IReadOnlyList<SpeakerTurn> Turns { get; init; } = Array.Empty<SpeakerTurn>();
+    public StageProvenance? Provenance { get; init; }
     public DateTimeOffset CompletedAt { get; init; }
 }

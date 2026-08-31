@@ -138,6 +138,7 @@ public sealed record PipelineRunRequest
     public required DiarizationArguments Diarization { get; init; }
     public required SpeakerIdentificationArguments SpeakerIdentification { get; init; }
     public required TranscriptionArguments Transcription { get; init; }
+    public required WordAlignmentArguments Alignment { get; init; }
     public required QualityArguments Quality { get; init; }
     public ReviewArguments? Review { get; init; }
     public ExportArguments? Export { get; init; }

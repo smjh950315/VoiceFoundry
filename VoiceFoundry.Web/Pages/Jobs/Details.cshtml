@@ -87,7 +87,7 @@
         }
         <div class="stage-actions">
             <p class="eyebrow">Available stage controls</p>
-            @foreach (var availableStage in new[] { PipelineStage.Extract, PipelineStage.Vad, PipelineStage.Diarize })
+            @foreach (var availableStage in Enum.GetValues<PipelineStage>().Where(stage => stage <= PipelineStage.Quality))
             {
                 var hasResult = job.Result?.Stages.Any(result => result.Stage == availableStage) == true;
                 if (Model.AvailableStages.Contains(availableStage) && !hasResult && Model.NextStage != availableStage)

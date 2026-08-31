@@ -32,4 +32,14 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
-The available Web profile is intentionally explicit: FFmpeg extraction, a configured VAD provider (`energy` by default or `silero_python`), and development single-speaker diarization. Select the provider with `VoiceFoundry:Processing:VadBackend`; Silero additionally requires `VoiceFoundry:Processing:SileroVadPython:ExecutablePath`. Each available stage can be rerun independently, and a completed stage job has a `Run next stage` action that consumes that job's persisted result metadata. VAD consumes the selected extraction result and diarization consumes the selected VAD result. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected. Separation, target-speaker identification, transcription, quality, review, and export remain visible as skipped stages until their model and review configuration is supplied to a host profile.
+The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The default Web profile deliberately stops automatic jobs after development single-speaker diarization, preserving the current no-model setup. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
+
+Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Processing:VadBackend` (`energy` or `silero_python`), `VoiceFoundry:Processing:DiarizationBackend` (`single_speaker` or `community_onnx`), and optionally enable separation with `VoiceFoundry:Processing:EnableSeparation`. Continuing through quality additionally requires an ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration.
+
+Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected. Review and export remain skipped because their concrete workflow and authorization persistence are not implemented.
+
+The CLI can run the same configured executor:
+
+```powershell
+dotnet run --project VoiceFoundry.App -- --run-pipeline <source-path> <database-path> <output-root> [configuration-path]
+```

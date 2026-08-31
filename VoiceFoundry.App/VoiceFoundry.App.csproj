@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Hosting\VoiceFoundry.Hosting.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.CommunityOnnx\VoiceFoundry.Processing.Diarization.CommunityOnnx.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.SingleSpeaker\VoiceFoundry.Processing.Diarization.SingleSpeaker.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Extraction.FFmpeg\VoiceFoundry.Processing.Extraction.FFmpeg.csproj" />
@@ -19,10 +20,13 @@
     <ProjectReference Include="..\VoiceFoundry.Processing.Transcription.WhisperOnnx\VoiceFoundry.Processing.Transcription.WhisperOnnx.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.Energy\VoiceFoundry.Processing.Vad.Energy.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.SileroPython\VoiceFoundry.Processing.Vad.SileroPython.csproj" />
-    <Compile Include="..\VoiceFoundry.Processing.Alignment.Proportional\ProportionalWordAlignmentWorker.cs" Link="Processing\Alignment\ProportionalWordAlignmentWorker.cs" />
-    <Compile Include="..\VoiceFoundry.Processing.Quality.Rules\RulesQualityWorker.cs" Link="Processing\Quality\RulesQualityWorker.cs" />
-    <Compile Include="..\VoiceFoundry.Validation.M7\M7ValidationModels.cs" Link="Validation\M7ValidationModels.cs" />
-    <Compile Include="..\VoiceFoundry.Validation.M7\M7ValidationEvaluator.cs" Link="Validation\M7ValidationEvaluator.cs" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Quality.Rules\VoiceFoundry.Processing.Quality.Rules.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.M7\VoiceFoundry.Validation.M7.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

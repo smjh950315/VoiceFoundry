@@ -9,5 +9,6 @@ public sealed record SpeechDetectionRecord
     public string? InputRunId { get; init; }
     public required string OutputPath { get; init; }
     public IReadOnlyList<SpeechInterval> Intervals { get; init; } = Array.Empty<SpeechInterval>();
+    public StageProvenance? Provenance { get; init; }
     public DateTimeOffset CompletedAt { get; init; }
 }

@@ -14,6 +14,7 @@ public sealed class VoiceFoundryPipeline : IVoiceFoundryPipeline
     private readonly IDiarizationWorker _diarization;
     private readonly ISpeakerIdentificationWorker _speakerIdentification;
     private readonly ITranscriptionWorker _transcription;
+    private readonly IWordAlignmentWorker _alignment;
     private readonly IQualityWorker _quality;
     private readonly IReviewWorker? _review;
     private readonly IExportWorker? _export;
@@ -25,6 +26,7 @@ public sealed class VoiceFoundryPipeline : IVoiceFoundryPipeline
         IDiarizationWorker diarization,
         ISpeakerIdentificationWorker speakerIdentification,
         ITranscriptionWorker transcription,
+        IWordAlignmentWorker alignment,
         IQualityWorker quality,
         IReviewWorker? review = null,
         IExportWorker? export = null)
@@ -35,6 +37,7 @@ public sealed class VoiceFoundryPipeline : IVoiceFoundryPipeline
         _diarization = diarization ?? throw new ArgumentNullException(nameof(diarization));
         _speakerIdentification = speakerIdentification ?? throw new ArgumentNullException(nameof(speakerIdentification));
         _transcription = transcription ?? throw new ArgumentNullException(nameof(transcription));
+        _alignment = alignment ?? throw new ArgumentNullException(nameof(alignment));
         _quality = quality ?? throw new ArgumentNullException(nameof(quality));
         _review = review;
         _export = export;
@@ -131,10 +134,24 @@ public sealed class VoiceFoundryPipeline : IVoiceFoundryPipeline
         if (!transcription.IsSuccessful || transcription.Output is null)
             return FailedRun(runId, request.Source, stageResults);
 
+        var alignment = await ExecuteAsync(
+            _alignment,
+            request.Alignment with
+            {
+                RunId = runId,
+                Source = request.Source,
+                InputAudio = audio,
+                Transcripts = transcription.Output,
+            },
+            stageResults,
+            cancellationToken).ConfigureAwait(false);
+        if (!alignment.IsSuccessful || alignment.Output is null)
+            return FailedRun(runId, request.Source, stageResults);
+
         var segments = MergeSegments(
             request.Source,
             audio,
-            transcription.Output,
+            alignment.Output,
             diarization.Output,
             speakerIdentification.Output);
 

@@ -81,6 +81,20 @@ internal sealed class SqliteCatalogStore
                 completed_at TEXT NOT NULL,
                 payload_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS alignment_runs (
+                run_id TEXT NOT NULL PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                input_run_id TEXT NOT NULL,
+                completed_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS quality_runs (
+                run_id TEXT NOT NULL PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                input_run_id TEXT NOT NULL,
+                completed_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS pipeline_jobs (
                 job_id TEXT NOT NULL PRIMARY KEY,
                 source_id TEXT NOT NULL,
@@ -99,6 +113,10 @@ internal sealed class SqliteCatalogStore
                 ON speaker_identification_runs(source_id);
             CREATE INDEX IF NOT EXISTS ix_transcription_runs_source_id
                 ON transcription_runs(source_id);
+            CREATE INDEX IF NOT EXISTS ix_alignment_runs_source_id
+                ON alignment_runs(source_id);
+            CREATE INDEX IF NOT EXISTS ix_quality_runs_source_id
+                ON quality_runs(source_id);
             CREATE INDEX IF NOT EXISTS ix_pipeline_jobs_status_queued_at
                 ON pipeline_jobs(status, queued_at);
             """;

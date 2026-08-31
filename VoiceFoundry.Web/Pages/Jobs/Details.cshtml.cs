@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using VoiceFoundry.Application.Management;
-using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
+using VoiceFoundry.Hosting.Pipeline;
 
 namespace VoiceFoundry.Web.Pages.Jobs;
 
@@ -10,19 +10,16 @@ public sealed class DetailsModel : PageModel
 {
     private readonly IManagementQueryService _queryService;
     private readonly IPipelineJobService _jobService;
-    private readonly IAudioExtractionCatalog _audioExtractionCatalog;
-    private readonly ISpeechIntervalCatalog _speechIntervalCatalog;
+    private readonly AvailablePipelineExecutor _executor;
 
     public DetailsModel(
         IManagementQueryService queryService,
         IPipelineJobService jobService,
-        IAudioExtractionCatalog audioExtractionCatalog,
-        ISpeechIntervalCatalog speechIntervalCatalog)
+        AvailablePipelineExecutor executor)
     {
         _queryService = queryService;
         _jobService = jobService;
-        _audioExtractionCatalog = audioExtractionCatalog;
-        _speechIntervalCatalog = speechIntervalCatalog;
+        _executor = executor;
     }
 
     public PipelineJobRecord? Job { get; private set; }
@@ -107,44 +104,23 @@ public sealed class DetailsModel : PageModel
         }
     }
 
-    private static PipelineStage? ResolveNextStage(PipelineJobRecord job)
+    private PipelineStage? ResolveNextStage(PipelineJobRecord job)
     {
         if (job.Status != PipelineJobStatus.Completed || job.Result is null)
             return null;
 
         var completedStages = job.Result.Stages
-            .Where(stage => stage.Stage is PipelineStage.Extract or PipelineStage.Vad or PipelineStage.Diarize)
+            .Where(stage => stage.Stage <= PipelineStage.Quality)
             .Where(stage => stage.Status == WorkerStatus.Completed)
             .ToArray();
         var currentStage = job.RequestedStage ?? (completedStages.Length == 1 ? completedStages[0].Stage : null);
-        return currentStage switch
-        {
-            PipelineStage.Extract => PipelineStage.Vad,
-            PipelineStage.Vad => PipelineStage.Diarize,
-            _ => null,
-        };
+        return currentStage is { } stage ? _executor.GetNextStage(stage) : null;
     }
 
     private async Task LoadAvailableStagesAsync(
         string sourceId,
         CancellationToken cancellationToken)
     {
-        var extractionTask = _audioExtractionCatalog.GetLatestBySourceAsync(sourceId, cancellationToken);
-        var vadTask = _speechIntervalCatalog.GetLatestBySourceAsync(sourceId, cancellationToken);
-        await Task.WhenAll(extractionTask, vadTask).ConfigureAwait(false);
-
-        var available = new HashSet<PipelineStage> { PipelineStage.Extract };
-        var extraction = await extractionTask.ConfigureAwait(false);
-        var vad = await vadTask.ConfigureAwait(false);
-        if (extraction is not null)
-            available.Add(PipelineStage.Vad);
-        if (extraction is not null &&
-            vad is not null &&
-            (string.IsNullOrWhiteSpace(vad.InputRunId) || string.Equals(vad.InputRunId, extraction.RunId, StringComparison.Ordinal)))
-        {
-            available.Add(PipelineStage.Diarize);
-        }
-
-        AvailableStages = available;
+        AvailableStages = await _executor.GetAvailableStagesAsync(sourceId, cancellationToken).ConfigureAwait(false);
     }
 }

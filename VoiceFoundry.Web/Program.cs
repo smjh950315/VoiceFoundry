@@ -8,8 +8,15 @@ using System.Text;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Processing.Alignment.Proportional;
+using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
 using VoiceFoundry.Processing.Extraction.FFmpeg;
+using VoiceFoundry.Processing.Quality.Rules;
+using VoiceFoundry.Processing.Separation.CyhOrt;
+using VoiceFoundry.Processing.Separation.DemucsPython;
+using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
+using VoiceFoundry.Processing.Transcription.WhisperOnnx;
 using VoiceFoundry.Processing.Vad.Energy;
 using VoiceFoundry.Processing.Vad.SileroPython;
 
@@ -23,8 +30,13 @@ public static class Program
 
         #region Processing provider composition
         builder.Services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
+        RegisterSeparationWorker(builder.Services, builder.Configuration);
         RegisterVadWorker(builder.Services, builder.Configuration);
-        builder.Services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
+        RegisterDiarizationWorker(builder.Services, builder.Configuration);
+        builder.Services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
+        builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
+        builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
+        builder.Services.AddScoped<IQualityWorker, RulesQualityWorker>();
         #endregion
 
         builder.Services.AddVoiceFoundryManagement(builder.Configuration);
@@ -147,6 +159,54 @@ public static class Program
             default:
                 throw new InvalidOperationException(
                     $"Unsupported Web VAD backend '{backend}'. Expected 'energy' or 'silero_python'.");
+        }
+    }
+
+    private static void RegisterSeparationWorker(IServiceCollection services, IConfiguration configuration)
+    {
+        if (!bool.TryParse(configuration["VoiceFoundry:Processing:EnableSeparation"], out var enabled) || !enabled)
+            return;
+
+        var backend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort";
+        switch (backend.Trim().ToLowerInvariant())
+        {
+            case "cyh_ort":
+                services.AddScoped<IVocalSeparator, DemucsVocalSeparator>();
+                return;
+            case "python":
+            {
+                var executablePath = configuration["VoiceFoundry:Processing:Separation:ExecutablePath"];
+                if (string.IsNullOrWhiteSpace(executablePath))
+                    throw new InvalidOperationException("A separation executable path is required for the Python backend.");
+                var workingDirectory = configuration["VoiceFoundry:Processing:Separation:WorkingDirectory"];
+                var timeoutSeconds = ParsePositiveInt(
+                    configuration["VoiceFoundry:Processing:Separation:TimeoutSeconds"],
+                    7200,
+                    "Demucs separation timeout");
+                services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(
+                    ResolveConfiguredPath(executablePath),
+                    ResolveOptionalConfiguredPath(workingDirectory),
+                    TimeSpan.FromSeconds(timeoutSeconds)));
+                return;
+            }
+            default:
+                throw new InvalidOperationException($"Unsupported Web separation backend '{backend}'. Expected 'cyh_ort' or 'python'.");
+        }
+    }
+
+    private static void RegisterDiarizationWorker(IServiceCollection services, IConfiguration configuration)
+    {
+        var backend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
+        switch (backend.Trim().ToLowerInvariant())
+        {
+            case "single_speaker":
+                services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
+                return;
+            case "community1_onnx":
+                services.AddScoped<IDiarizationWorker, CommunityOnnxDiarizationWorker>();
+                return;
+            default:
+                throw new InvalidOperationException($"Unsupported Web diarization backend '{backend}'. Expected 'single_speaker' or 'community1_onnx'.");
         }
     }
 

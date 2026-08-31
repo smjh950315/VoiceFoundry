@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
+using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Hosting.Uploads;
@@ -48,9 +49,15 @@ public static class VoiceFoundryHostingExtensions
 
         services.AddSingleton<ISourceCatalog>(_ => new SqliteSourceCatalog(databasePath));
         services.AddSingleton<IDatasetCatalog>(_ => new SqliteDatasetCatalog(databasePath));
+        services.AddSingleton<ISegmentCatalog>(_ => new SqliteSegmentCatalog(databasePath));
         services.AddSingleton<IAudioExtractionCatalog>(_ => new SqliteAudioExtractionCatalog(databasePath));
+        services.AddSingleton<IAudioSeparationCatalog>(_ => new SqliteAudioSeparationCatalog(databasePath));
         services.AddSingleton<ISpeechIntervalCatalog>(_ => new SqliteSpeechIntervalCatalog(databasePath));
         services.AddSingleton<ISpeakerTurnCatalog>(_ => new SqliteSpeakerTurnCatalog(databasePath));
+        services.AddSingleton<ISpeakerMatchCatalog>(_ => new SqliteSpeakerMatchCatalog(databasePath));
+        services.AddSingleton<ITranscriptCatalog>(_ => new SqliteTranscriptCatalog(databasePath));
+        services.AddSingleton<IWordAlignmentCatalog>(_ => new SqliteWordAlignmentCatalog(databasePath));
+        services.AddSingleton<IQualityAssessmentCatalog>(_ => new SqliteQualityAssessmentCatalog(databasePath));
         services.AddSingleton<IPipelineJobCatalog>(_ => new SqlitePipelineJobCatalog(databasePath));
         services.AddSingleton<IManagementQueryService, ManagementQueryService>();
         services.AddSingleton(new VoiceFoundryUploadOptions(uploadPath, maxUploadBytes));
@@ -65,11 +72,46 @@ public static class VoiceFoundryHostingExtensions
             configuration["VoiceFoundry:Processing:VadThreshold"],
             0.02,
             "VAD threshold");
+        var maximumAutomaticStage = ParseStage(
+            configuration["VoiceFoundry:Pipeline:MaximumAutomaticStage"],
+            PipelineStage.Diarize);
+        var enableSeparation = ParseBool(configuration["VoiceFoundry:Processing:EnableSeparation"], false);
+        var diarizationBackend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
+        var defaultSpeakerCount = string.Equals(diarizationBackend, "single_speaker", StringComparison.OrdinalIgnoreCase) ? 1 : (int?)null;
         services.AddSingleton(new VoiceFoundryPipelineOptions(pipelineOutputPath)
         {
+            MaximumAutomaticStage = maximumAutomaticStage,
+            EnableSeparation = enableSeparation,
+            SeparationBackend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort",
+            SeparationModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Separation:ModelPath"]),
+            SeparationExecutablePath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Separation:ExecutablePath"]),
+            SeparationWorkingDirectory = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Separation:WorkingDirectory"]),
+            SeparationTimeoutSeconds = ParsePositiveInt(configuration["VoiceFoundry:Processing:Separation:TimeoutSeconds"], 7200, "Separation timeout"),
+            SeparationTarget = configuration["VoiceFoundry:Processing:Separation:Target"] ?? "vocals",
             VadBackend = vadBackend,
             VadSampleRate = vadSampleRate,
             VadThreshold = vadThreshold,
+            DiarizationBackend = diarizationBackend,
+            DiarizationSegmentationModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:SegmentationModelPath"]),
+            DiarizationEmbeddingModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:EmbeddingModelPath"]),
+            ExpectedSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:ExpectedSpeakerCount"]) ?? defaultSpeakerCount,
+            MinimumSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:MinimumSpeakerCount"]) ?? defaultSpeakerCount,
+            MaximumSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:MaximumSpeakerCount"]) ?? defaultSpeakerCount,
+            SpeakerIdentificationModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:SpeakerIdentification:ModelPath"]),
+            EnrollmentAudioPaths = configuration.GetSection("VoiceFoundry:Processing:SpeakerIdentification:EnrollmentAudioPaths")
+                .GetChildren().Select(value => ResolveOptionalPath(value.Value)).OfType<string>().ToArray(),
+            TargetSpeaker = configuration["VoiceFoundry:Processing:SpeakerIdentification:TargetSpeaker"],
+            SpeakerIdentificationThreshold = ParseDouble(configuration["VoiceFoundry:Processing:SpeakerIdentification:Threshold"], 0.25, "Speaker-identification threshold", -1, 1),
+            TranscriptionModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Transcription:ModelPath"]),
+            TranscriptionLanguage = configuration["VoiceFoundry:Processing:Transcription:Language"] ?? "en",
+            TranscriptionMaxTokens = ParsePositiveInt(configuration["VoiceFoundry:Processing:Transcription:MaxTokens"], 128, "Transcription maximum tokens"),
+            AlignmentBackend = configuration["VoiceFoundry:Processing:Alignment:Backend"] ?? "proportional",
+            QualityMinimumDurationSeconds = ParseDouble(configuration["VoiceFoundry:Processing:Quality:MinimumDurationSeconds"], 0.5, "Quality minimum duration", 0, double.MaxValue),
+            QualityMaximumDurationSeconds = ParseDouble(configuration["VoiceFoundry:Processing:Quality:MaximumDurationSeconds"], 20, "Quality maximum duration", 0, double.MaxValue),
+            QualityMinimumSnrDb = ParseNullableDouble(configuration["VoiceFoundry:Processing:Quality:MinimumSnrDb"], "Quality minimum SNR"),
+            QualityRequireTranscript = ParseBool(configuration["VoiceFoundry:Processing:Quality:RequireTranscript"], true),
+            QualityRejectOverlap = ParseBool(configuration["VoiceFoundry:Processing:Quality:RejectOverlap"], true),
+            QualityRequireSpeakerMatch = ParseBool(configuration["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"], true),
         });
         services.AddSingleton<AvailablePipelineExecutor>();
         services.AddSingleton<PipelineJobManager>();
@@ -87,12 +129,42 @@ public static class VoiceFoundryHostingExtensions
         return parsed;
     }
 
-    private static double ParseDouble(string? value, double defaultValue, string name)
+    private static double ParseDouble(string? value, double defaultValue, string name, double minimum = 0, double maximum = 1)
     {
         if (string.IsNullOrWhiteSpace(value))
             return defaultValue;
-        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed is < 0 or > 1)
-            throw new InvalidOperationException($"{name} must be a number between 0 and 1.");
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed < minimum || parsed > maximum)
+            throw new InvalidOperationException($"{name} must be a number between {minimum} and {maximum}.");
         return parsed;
     }
+
+    private static bool ParseBool(string? value, bool defaultValue) =>
+        string.IsNullOrWhiteSpace(value) ? defaultValue :
+        bool.TryParse(value, out var parsed) ? parsed :
+        throw new InvalidOperationException($"'{value}' must be true or false.");
+
+    private static int? ParseNullablePositiveInt(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (!int.TryParse(value, out var parsed) || parsed <= 0)
+            throw new InvalidOperationException($"'{value}' must be a positive integer.");
+        return parsed;
+    }
+
+    private static double? ParseNullableDouble(string? value, string name) =>
+        string.IsNullOrWhiteSpace(value) ? null : ParseDouble(value, 0, name, double.MinValue, double.MaxValue);
+
+    private static PipelineStage ParseStage(string? value, PipelineStage defaultValue)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+        if (!Enum.TryParse<PipelineStage>(value, ignoreCase: true, out var parsed) || parsed > PipelineStage.Quality)
+            throw new InvalidOperationException($"Automatic pipeline stage '{value}' must be between Extract and Quality.");
+        return parsed;
+    }
+
+    private static string? ResolveOptionalPath(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null :
+        Path.IsPathRooted(path) ? Path.GetFullPath(path) : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, path));
 }

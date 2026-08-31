@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.App.Host;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
@@ -19,6 +21,8 @@ using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Quality.Rules;
 using VoiceFoundry.Processing.Shared.Audio;
 using VoiceFoundry.Validation.M7;
+using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Pipeline;
 
 internal static class Program
 {
@@ -275,19 +279,77 @@ internal static class Program
                 await datasetCatalog.UpsertAsync(dataset, cancellationToken);
                 var storedDataset = await datasetCatalog.GetAsync(dataset.ManifestPath, cancellationToken);
 
-                if (storedSource?.Id != source.Id || storedSegments.Count != 1 || storedDataset?.ManifestPath != dataset.ManifestPath)
+                var alignment = new WordAlignmentRecord
+                {
+                    RunId = "smoke-alignment",
+                    SourceId = source.Id,
+                    InputRunId = "smoke-transcription",
+                    Backend = "proportional",
+                    InputAudioPath = source.Path,
+                    OutputPath = "smoke-alignment.json",
+                    Segments = new[]
+                    {
+                        new TranscriptSegment
+                        {
+                            Id = segment.Id,
+                            StartSeconds = segment.StartSeconds,
+                            EndSeconds = segment.EndSeconds,
+                            Text = segment.Text,
+                        },
+                    },
+                    CompletedAt = DateTimeOffset.UtcNow,
+                };
+                var alignmentCatalog = new SqliteWordAlignmentCatalog(databasePath);
+                await alignmentCatalog.UpsertAsync(alignment, cancellationToken);
+                var storedAlignment = await alignmentCatalog.GetAsync(alignment.RunId, cancellationToken);
+
+                var assessedSegment = segment with
+                {
+                    Quality = new QualityAssessment { Accepted = true },
+                };
+                var quality = new QualityEvaluationRecord
+                {
+                    RunId = "smoke-quality",
+                    SourceId = source.Id,
+                    InputRunId = alignment.RunId,
+                    Backend = "rules",
+                    InputAudioPath = source.Path,
+                    OutputPath = "smoke-quality.json",
+                    Segments = new[] { assessedSegment },
+                    CompletedAt = DateTimeOffset.UtcNow,
+                };
+                var qualityCatalog = new SqliteQualityAssessmentCatalog(databasePath);
+                await qualityCatalog.UpsertAsync(quality, cancellationToken);
+                var storedQuality = await qualityCatalog.GetAsync(quality.RunId, cancellationToken);
+
+                if (storedSource?.Id != source.Id ||
+                    storedSegments.Count != 1 ||
+                    storedDataset?.ManifestPath != dataset.ManifestPath ||
+                    storedAlignment?.InputRunId != "smoke-transcription" ||
+                    storedQuality?.InputRunId != alignment.RunId ||
+                    storedQuality.Segments.Single().Quality?.Accepted != true)
                 {
                     Console.Error.WriteLine("Data smoke failed.");
                     return 1;
                 }
 
-                Console.WriteLine("Data smoke passed: source, segment, and dataset catalogs persisted successfully.");
+                Console.WriteLine("Data smoke passed: source, segment, alignment, quality, and dataset catalogs persisted successfully.");
                 return 0;
             }
 
             if ((args.Length == 2 || args.Length == 3) && string.Equals(args[0], "--m7-evaluate", StringComparison.OrdinalIgnoreCase))
             {
                 return await ExecuteM7EvaluationAsync(args[1], args.Length == 3 ? args[2] : null, cancellationToken);
+            }
+
+            if ((args.Length == 4 || args.Length == 5) && string.Equals(args[0], "--run-pipeline", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ExecuteManagedPipelineAsync(
+                    args[1],
+                    args[2],
+                    args[3],
+                    args.Length == 5 ? args[4] : null,
+                    cancellationToken);
             }
 
             Console.WriteLine("VoiceFoundry host commands:");
@@ -309,6 +371,7 @@ internal static class Program
             Console.WriteLine("  --inspect-onnx <modelPath>");
             Console.WriteLine("  --data-smoke <databasePath>");
             Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
+            Console.WriteLine("  --run-pipeline <sourcePath> <databasePath> <outputRoot> [configurationPath]");
             return 0;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -316,6 +379,131 @@ internal static class Program
             Console.Error.WriteLine("VoiceFoundry operation cancelled.");
             return 130;
         }
+    }
+
+    static async Task<int> ExecuteManagedPipelineAsync(
+        string sourcePathArgument,
+        string databasePathArgument,
+        string outputRootArgument,
+        string? configurationPath,
+        CancellationToken cancellationToken)
+    {
+        var sourcePath = Path.GetFullPath(sourcePathArgument);
+        if (!File.Exists(sourcePath))
+        {
+            Console.Error.WriteLine($"Pipeline source was not found: {sourcePath}");
+            return 1;
+        }
+
+        var configurationBuilder = new ConfigurationBuilder();
+        if (!string.IsNullOrWhiteSpace(configurationPath))
+        {
+            var fullConfigurationPath = Path.GetFullPath(configurationPath);
+            configurationBuilder
+                .SetBasePath(Path.GetDirectoryName(fullConfigurationPath)!)
+                .AddJsonFile(Path.GetFileName(fullConfigurationPath), optional: false);
+        }
+        configurationBuilder.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["VoiceFoundry:DatabasePath"] = Path.GetFullPath(databasePathArgument),
+            ["VoiceFoundry:Pipeline:OutputPath"] = Path.GetFullPath(outputRootArgument),
+        });
+        var configuration = configurationBuilder.Build();
+
+        var services = new ServiceCollection();
+        RegisterManagedPipelineProviders(services, configuration, configurationPath);
+        services.AddVoiceFoundryManagement(configuration);
+        await using var provider = services.BuildServiceProvider();
+
+        var contentHash = await HashFileAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+        var source = new SourceMedia
+        {
+            Id = contentHash,
+            Path = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            ContentHash = contentHash,
+        };
+        await provider.GetRequiredService<ISourceCatalog>().UpsertAsync(source, cancellationToken).ConfigureAwait(false);
+
+        var runId = Guid.NewGuid().ToString("N");
+        var result = await provider.GetRequiredService<AvailablePipelineExecutor>().ExecuteAsync(
+            source,
+            runId,
+            stage =>
+            {
+                Console.WriteLine($"Running {stage}...");
+                return Task.CompletedTask;
+            },
+            cancellationToken).ConfigureAwait(false);
+        Console.WriteLine($"Pipeline run {result.RunId} completed through {provider.GetRequiredService<AvailablePipelineExecutor>().GetAutomaticCompletionStage()}.");
+        return 0;
+    }
+
+    static void RegisterManagedPipelineProviders(
+        IServiceCollection services,
+        IConfiguration configuration,
+        string? configurationPath)
+    {
+        services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
+
+        if (bool.TryParse(configuration["VoiceFoundry:Processing:EnableSeparation"], out var separationEnabled) && separationEnabled)
+        {
+            var backend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort";
+            if (backend.Equals("python", StringComparison.OrdinalIgnoreCase))
+            {
+                var executable = ResolveConfiguredPath(
+                    configuration["VoiceFoundry:Processing:Separation:ExecutablePath"],
+                    configurationPath,
+                    fallback: null);
+                services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(executable));
+            }
+            else if (backend.Equals("cyh_ort", StringComparison.OrdinalIgnoreCase))
+            {
+                services.AddScoped<IVocalSeparator, DemucsVocalSeparator>();
+            }
+            else
+            {
+                throw new InvalidOperationException($"Unsupported separation backend '{backend}'.");
+            }
+        }
+
+        var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
+        if (vadBackend.Equals("silero_python", StringComparison.OrdinalIgnoreCase))
+        {
+            var executable = ResolveConfiguredPath(
+                configuration["VoiceFoundry:Processing:SileroVadPython:ExecutablePath"],
+                configurationPath,
+                fallback: null);
+            services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(executable));
+        }
+        else if (vadBackend.Equals("energy", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddScoped<IVadWorker, EnergyVadWorker>();
+        }
+        else
+        {
+            throw new InvalidOperationException($"Unsupported VAD backend '{vadBackend}'.");
+        }
+
+        var diarizationBackend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
+        if (diarizationBackend.Equals("community1_onnx", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IDiarizationWorker, CommunityOnnxDiarizationWorker>();
+        else if (diarizationBackend.Equals("single_speaker", StringComparison.OrdinalIgnoreCase))
+            services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
+        else
+            throw new InvalidOperationException($"Unsupported diarization backend '{diarizationBackend}'.");
+
+        services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
+        services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
+        services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
+        services.AddScoped<IQualityWorker, RulesQualityWorker>();
+    }
+
+    static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     static async Task<int> ExecuteM7EvaluationAsync(

@@ -50,7 +50,7 @@ flowchart LR
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
-- `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite.
+- `VoiceFoundry.Data` implements the Core catalog contracts. Its current concrete backend is SQLite. `Microsoft.Data.Sqlite.Core 8.0.8` is an ordinary external NuGet dependency of this boundary; a project-local NuGet directory, when configured, is only a cache.
 - Each project under `03 Processing` is a provider-specific stage-adapter boundary. It implements one Core contract and owns the dependencies needed by that provider.
 - `VoiceFoundry.Processing.Shared` contains only reusable processing helpers, such as WAV reading, filter banks, and the packaged-Python process boundary. It does not own a stage contract or select a provider.
 - `FFMpegAdaptor.Native` is the managed native-library boundary. It owns the `CyhFFmpeg.NET` package reference and translates its provider-specific types into a small audio-decoder API.
@@ -64,6 +64,7 @@ flowchart LR
 - `VoiceFoundry.Processing.Quality.Rules` is the first M9 quality adapter. It consumes merged `VoiceSegment` records and attaches deterministic `QualityAssessment` flags for duration, transcript, target-speaker match, overlap, optional SNR metadata, and word-timing rules. It does not claim an SNR measurement when the segment has no precomputed SNR metadata.
 - Community-1 model files are deployment inputs, not source dependencies. The host receives both paths explicitly and records the backend/model identity with the persisted diarization result.
 - `VoiceFoundry.Hosting` owns shared catalog/application registration used by both `VoiceFoundry.App` and `VoiceFoundry.Web`; executable hosts remain responsible for their transport-specific entry points.
+- `VoiceFoundry.Hosting.Pipeline.AvailablePipelineExecutor` is the canonical durable M1-M9 execution spine. It is used by both executable hosts, records exact upstream run IDs, persists stage provenance, supports stage-specific reruns, and stops at the configured automatic maximum. The shipped default is M3 so the application remains runnable without external model assets.
 - `VoiceFoundry.Validation.M7` is an evaluation boundary around persisted M1-M6 artifacts. It loads a versioned manifest, profile, and reference labels, computes stage metrics, and writes reports without invoking workers, mutating thresholds, or silently rerunning upstream stages.
 - `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
 - `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the corresponding processing provider projects launch those executables without importing Python packages.
@@ -152,6 +153,7 @@ var pipeline = new VoiceFoundryPipeline(
     diarization,
     speakerIdentification,
     transcription,
+    alignment,
     quality,
     review,
     export);
@@ -161,7 +163,7 @@ var result = await pipeline.RunAsync(request, cancellationToken);
 
 Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
 
-The current host exposes `--extract-audio <source-path> <output-directory> <database-path>` for M1, `--vad-audio <source-path> <output-directory> <database-path> <vad-output-path>` for M2, `--separate-audio <source-path> <output-directory> <database-path> <model-path>` for M2b, `--diarize-onnx-audio <source-path> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>` for M4, `--identify-onnx-audio <source-path> <output-directory> <database-path> <model-path> <enrollment-audio-path> <speaker-turns-path> <target-speaker>` for M5, and `--transcribe-onnx-audio <source-path> <output-directory> <database-path> <model-directory> <speaker-turns-path> [language]` for M6. `--align-words <audio-path> <transcription-json> <output-path>` runs the M8 proportional word-timing provider over an existing M6-style transcript. `--quality-rules <audio-path> <segments-json> <output-path>` runs the M9 rules provider over merged segment JSON. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. `--extract-smoke`, `--vad-smoke`, `--separate-smoke`, `--diarize-smoke <database-path> <workspace-directory> [config-path]`, `--diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>`, `--identify-onnx-smoke <database-path> <workspace-directory> <model-path>`, and `--transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>` provide deterministic fixtures; `--data-smoke <database-path>` continues to verify source, segment, and dataset catalog persistence. `scripts/Test-M8Alignment.ps1` and `scripts/Test-M9QualityRules.ps1` provide deterministic alignment and quality fixtures. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+The current host exposes `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]` for the canonical durable executor shared with Web. Existing stage-specific commands remain available: `--extract-audio`, `--vad-audio`, `--separate-audio`, `--diarize-onnx-audio`, `--identify-onnx-audio`, `--transcribe-onnx-audio`, `--align-words`, and `--quality-rules`. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. The smoke commands and `scripts/Test-M8Alignment.ps1` / `scripts/Test-M9QualityRules.ps1` continue to provide isolated deterministic provider and persistence probes. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 
 ## Design constraints
 
