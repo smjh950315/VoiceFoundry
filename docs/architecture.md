@@ -12,6 +12,7 @@ The architecture is intentionally dependency-light. A worker may be implemented 
 flowchart LR
     App[VoiceFoundry.App] --> Hosting[VoiceFoundry.Hosting]
     App --> M7[VoiceFoundry.Validation.M7]
+    WorkflowValidation[VoiceFoundry.Validation.Workflow] --> Hosting
     Web[VoiceFoundry.Web] --> Hosting
     Hosting --> Application[VoiceFoundry.Application]
     Hosting --> Core[VoiceFoundry.Core]
@@ -47,6 +48,7 @@ flowchart LR
     Data --> Core
     Processing --> Core
     M7 --> Core
+    WorkflowValidation --> Processing
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
@@ -68,6 +70,7 @@ flowchart LR
 - `VoiceFoundry.Hosting.Pipeline.AvailablePipelineExecutor` is the canonical durable M1-M9 execution spine. It is used by both executable hosts, records exact upstream run IDs, persists stage provenance, supports stage-specific reruns, and stops at the configured automatic maximum. The shipped default is M3 so the application remains runnable without external model assets.
 - `PipelineReadinessService` evaluates the effective host profile rather than a hard-coded maximum: database/output checks and only stages required through the configured automatic maximum affect readiness, while optional disabled and manual stages remain visible without making the default profile unhealthy.
 - `VoiceFoundry.Validation.M7` is an evaluation boundary around persisted M1-M6 artifacts. It loads a versioned manifest, profile, and reference labels, computes stage metrics, and writes reports without invoking workers, mutating thresholds, or silently rerunning upstream stages.
+- `VoiceFoundry.Validation.Workflow` is the deterministic M14 regression boundary. It composes the production executor, catalogs, management services, rules-based alignment/quality, and WAV export with controlled fixture stage workers to verify success, exact-stage reruns, human gates, retry idempotency, failure rollback, and cancellation without requiring external models.
 - `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
 - `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the corresponding processing provider projects launch those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.

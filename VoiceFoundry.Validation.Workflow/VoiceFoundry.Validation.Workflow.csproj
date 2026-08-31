@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Hosting\VoiceFoundry.Hosting.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Quality.Rules\VoiceFoundry.Processing.Quality.Rules.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Export.Wav\VoiceFoundry.Processing.Export.Wav.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

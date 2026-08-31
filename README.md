@@ -220,6 +220,8 @@ M12 adds authorized dataset export. The `wav.dataset` provider exports only expl
 
 M13 makes Web readiness configuration-aware. `/health/live` reports only process liveness; `/health/ready` verifies the database, output roots, every provider required through `MaximumAutomaticStage`, and the configured model/executable/enrollment files. The `/Readiness` page displays required, optional, and manual stages separately, so an intentionally minimal M3 profile stays ready while an incomplete M9 profile returns HTTP 503 with the exact missing stages.
 
+M14 adds a deterministic workflow regression executable. It runs the durable M1-M9 executor with fixture workers, verifies exact-stage rerun lineage, exercises review/authorization/enrollment gates and idempotent export, and checks failure and cancellation do not persist partial stage output. Run it with [`scripts/Test-M14Workflow.ps1`](scripts/Test-M14Workflow.ps1). This repository-level probe validates orchestration and persistence behavior; it does not replace representative-audio model evaluation.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:

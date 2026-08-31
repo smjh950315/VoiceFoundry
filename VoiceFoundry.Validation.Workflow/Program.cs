@@ -1,0 +1,259 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using VoiceFoundry.Application.Management;
+using VoiceFoundry.Core.Abstractions;
+using VoiceFoundry.Core.Models;
+using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Pipeline;
+using VoiceFoundry.Processing.Alignment.Proportional;
+using VoiceFoundry.Processing.Export.Wav;
+using VoiceFoundry.Processing.Quality.Rules;
+
+namespace VoiceFoundry.Validation.Workflow;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            var assets = CreateAssets(root);
+            await VerifySuccessfulPipelineAndRerunsAsync(root, assets);
+            await VerifyFailureAsync(root, assets);
+            await VerifyCancellationAsync(root, assets);
+            Console.WriteLine($"M14 workflow validation passed: {root}");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"M14 workflow validation failed: {exception}");
+            return 1;
+        }
+    }
+
+    private static async Task VerifySuccessfulPipelineAndRerunsAsync(string root, FixtureAssets assets)
+    {
+        await using var services = BuildServices(Path.Combine(root, "success.sqlite"), Path.Combine(root, "success-output"), assets);
+        var source = new SourceMedia { Id = "source-success", Path = assets.AudioPath, FileName = "fixture.wav" };
+        await services.GetRequiredService<ISourceCatalog>().UpsertAsync(source);
+        var executor = services.GetRequiredService<AvailablePipelineExecutor>();
+        var result = await executor.ExecuteAsync(source, "full-run", _ => Task.CompletedTask, CancellationToken.None);
+        Assert(result.Status == WorkerStatus.Completed, "Full pipeline did not complete.");
+        foreach (var stage in new[] { PipelineStage.Extract, PipelineStage.Vad, PipelineStage.Diarize, PipelineStage.SpeakerIdentification, PipelineStage.Transcribe, PipelineStage.Align, PipelineStage.Quality })
+            Assert(result.Stages.Single(item => item.Stage == stage).Status == WorkerStatus.Completed, $"{stage} did not complete.");
+        Assert(result.Segments.Count == 1 && result.Segments[0].Quality?.Accepted == true, "Quality output was not materialized.");
+
+        var alignmentRerun = await executor.ExecuteStageAsync(source, "alignment-rerun", PipelineStage.Align, "full-run", _ => Task.CompletedTask, CancellationToken.None);
+        Assert(alignmentRerun.Stages.Single(stage => stage.Stage == PipelineStage.Align).Status == WorkerStatus.Completed, "Alignment rerun failed.");
+        var qualityRerun = await executor.ExecuteStageAsync(source, "quality-rerun", PipelineStage.Quality, "alignment-rerun", _ => Task.CompletedTask, CancellationToken.None);
+        Assert(qualityRerun.Segments.Single().Quality?.Accepted == true, "Quality rerun failed.");
+        var alignmentRecord = await services.GetRequiredService<IWordAlignmentCatalog>().GetAsync("alignment-rerun");
+        var qualityRecord = await services.GetRequiredService<IQualityAssessmentCatalog>().GetAsync("quality-rerun");
+        Assert(alignmentRecord?.InputRunId == "full-run", "Alignment rerun lost its exact transcription input.");
+        Assert(qualityRecord?.InputRunId == "alignment-rerun", "Quality rerun lost its exact alignment input.");
+
+        var management = services.GetRequiredService<ISegmentManagementService>();
+        var segment = qualityRerun.Segments.Single();
+        Assert(SegmentGateEvaluator.Evaluate(segment).Code == "authorization_pending", "Initial human gate order changed.");
+        await management.SetAuthorizationAsync(segment.SourceId, segment.Id, AuthorizationStatus.Authorized, "m14", "authorized");
+        var authorized = await management.GetAsync(segment.SourceId, segment.Id) ?? throw new InvalidOperationException("Managed segment disappeared.");
+        Assert(SegmentGateEvaluator.Evaluate(authorized).Code == "review_pending", "Review gate was not reported after authorization.");
+        await management.SetReviewAsync(segment.SourceId, segment.Id, ReviewStatus.Approved, "m14", "approved");
+        var selected = await management.SetEnrollmentAsync(segment.SourceId, segment.Id, true, "m14", "selected");
+        Assert(selected.Enrollment.Selected && SegmentGateEvaluator.Evaluate(selected).Eligible, "Eligible enrollment selection failed.");
+
+        await using var exportScope = services.CreateAsyncScope();
+        var export = exportScope.ServiceProvider.GetRequiredService<IDatasetExportService>();
+        var exportRoot = Path.Combine(root, "datasets");
+        var first = await export.ExportSelectedAsync("workflow", exportRoot, "m14");
+        var second = await export.ExportSelectedAsync("workflow", exportRoot, "m14-retry");
+        Assert(first.DatasetId == second.DatasetId && first.ManifestHash == second.ManifestHash, "Dataset retry was not idempotent.");
+        Assert(first.RecordCount == 1 && first.AudioPaths.Count == 1 && File.Exists(first.AudioPaths[0]), "Dataset artifacts are incomplete.");
+
+        var rejected = await management.SetAuthorizationAsync(segment.SourceId, segment.Id, AuthorizationStatus.Rejected, "m14", "rejected");
+        Assert(!rejected.Enrollment.Selected, "Changing an eligibility gate did not clear enrollment.");
+        await ExpectAsync<InvalidOperationException>(() => export.ExportSelectedAsync("blocked", exportRoot, "m14"), "Ineligible export was not blocked.");
+    }
+
+    private static async Task VerifyFailureAsync(string root, FixtureAssets assets)
+    {
+        await using var services = BuildServices(Path.Combine(root, "failure.sqlite"), Path.Combine(root, "failure-output"), assets, failQuality: true);
+        var source = new SourceMedia { Id = "source-failure", Path = assets.AudioPath, FileName = "fixture.wav" };
+        await ExpectAsync<InvalidOperationException>(
+            () => services.GetRequiredService<AvailablePipelineExecutor>().ExecuteAsync(source, "failure-run", _ => Task.CompletedTask, CancellationToken.None),
+            "A failed quality worker did not fail the pipeline.");
+        Assert(await services.GetRequiredService<IQualityAssessmentCatalog>().GetAsync("failure-run") is null, "Failed quality output was persisted.");
+    }
+
+    private static async Task VerifyCancellationAsync(string root, FixtureAssets assets)
+    {
+        await using var services = BuildServices(Path.Combine(root, "cancellation.sqlite"), Path.Combine(root, "cancellation-output"), assets, blockVad: true);
+        var source = new SourceMedia { Id = "source-cancel", Path = assets.AudioPath, FileName = "fixture.wav" };
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        await ExpectAsync<OperationCanceledException>(
+            () => services.GetRequiredService<AvailablePipelineExecutor>().ExecuteAsync(source, "cancel-run", _ => Task.CompletedTask, cancellation.Token),
+            "Pipeline cancellation was not propagated.");
+        Assert(await services.GetRequiredService<ISpeechIntervalCatalog>().GetAsync("cancel-run") is null, "Cancelled VAD output was persisted.");
+    }
+
+    private static ServiceProvider BuildServices(string databasePath, string outputRoot, FixtureAssets assets, bool failQuality = false, bool blockVad = false)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["VoiceFoundry:DatabasePath"] = databasePath,
+            ["VoiceFoundry:Pipeline:OutputPath"] = outputRoot,
+            ["VoiceFoundry:Pipeline:MaximumAutomaticStage"] = "Quality",
+            ["VoiceFoundry:Processing:VadBackend"] = "energy",
+            ["VoiceFoundry:Processing:DiarizationBackend"] = "single_speaker",
+            ["VoiceFoundry:Processing:SpeakerIdentification:ModelPath"] = assets.ModelPath,
+            ["VoiceFoundry:Processing:SpeakerIdentification:EnrollmentAudioPaths:0"] = assets.AudioPath,
+            ["VoiceFoundry:Processing:SpeakerIdentification:TargetSpeaker"] = "target",
+            ["VoiceFoundry:Processing:Transcription:ModelPath"] = assets.WhisperDirectory,
+            ["VoiceFoundry:Processing:Alignment:Backend"] = "proportional",
+            ["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"] = "true",
+            ["VoiceFoundry:Export:OutputPath"] = Path.Combine(outputRoot, "datasets"),
+        }).Build();
+        var collection = new ServiceCollection();
+        collection.AddScoped<IAudioExtractor, FixtureExtractor>();
+        collection.AddScoped<IVadWorker>(_ => blockVad ? new BlockingVadWorker() : new FixtureVadWorker());
+        collection.AddScoped<IDiarizationWorker, FixtureDiarizationWorker>();
+        collection.AddScoped<ISpeakerIdentificationWorker, FixtureSpeakerIdentificationWorker>();
+        collection.AddScoped<ITranscriptionWorker, FixtureTranscriptionWorker>();
+        collection.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
+        if (failQuality) collection.AddScoped<IQualityWorker, FailingQualityWorker>();
+        else collection.AddScoped<IQualityWorker, RulesQualityWorker>();
+        collection.AddScoped<IExportWorker, WavDatasetExportWorker>();
+        collection.AddVoiceFoundryManagement(configuration);
+        return collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    private static FixtureAssets CreateAssets(string root)
+    {
+        var audioPath = Path.Combine(root, "fixture.wav");
+        WriteWave(audioPath, 2);
+        var modelPath = Path.Combine(root, "ecapa.onnx");
+        File.WriteAllText(modelPath, "fixture");
+        var whisper = Path.Combine(root, "whisper");
+        Directory.CreateDirectory(Path.Combine(whisper, "onnx"));
+        foreach (var path in new[] { Path.Combine(whisper, "onnx", "encoder_model.onnx"), Path.Combine(whisper, "onnx", "decoder_model.onnx"), Path.Combine(whisper, "vocab.json"), Path.Combine(whisper, "generation_config.json") })
+            File.WriteAllText(path, "fixture");
+        return new FixtureAssets(audioPath, modelPath, whisper);
+    }
+
+    private static async Task WriteJsonAsync<T>(string path, T value, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(value), cancellationToken);
+    }
+
+    private static void WriteWave(string path, int seconds)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const int sampleRate = 44_100;
+        var samples = sampleRate * seconds;
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: false);
+        writer.Write("RIFF"u8); writer.Write(36 + samples * 2); writer.Write("WAVEfmt "u8); writer.Write(16); writer.Write((short)1); writer.Write((short)1);
+        writer.Write(sampleRate); writer.Write(sampleRate * 2); writer.Write((short)2); writer.Write((short)16); writer.Write("data"u8); writer.Write(samples * 2);
+        for (var index = 0; index < samples; index++) writer.Write((short)(Math.Sin(2 * Math.PI * 220 * index / sampleRate) * short.MaxValue * 0.2));
+    }
+
+    private static async Task ExpectAsync<T>(Func<Task> action, string message) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException(message);
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed record FixtureAssets(string AudioPath, string ModelPath, string WhisperDirectory);
+
+    private sealed class FixtureExtractor : IAudioExtractor
+    {
+        public string Name => "fixture.extract";
+        public PipelineStage Stage => PipelineStage.Extract;
+        public async Task<WorkerResult<AudioArtifact>> RunAsync(ExtractAudioArguments arguments, CancellationToken cancellationToken = default)
+        {
+            Directory.CreateDirectory(arguments.OutputDirectory);
+            var path = Path.Combine(arguments.OutputDirectory, "audio.wav");
+            File.Copy(arguments.Source.Path, path, overwrite: true);
+            await Task.CompletedTask;
+            return WorkerResult<AudioArtifact>.Completed(new AudioArtifact { Path = path, SampleRate = 44_100, Channels = 1, Duration = TimeSpan.FromSeconds(2) });
+        }
+    }
+
+    private sealed class FixtureVadWorker : IVadWorker
+    {
+        public string Name => "fixture.vad";
+        public PipelineStage Stage => PipelineStage.Vad;
+        public async Task<WorkerResult<IReadOnlyList<SpeechInterval>>> RunAsync(VadArguments arguments, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<SpeechInterval> output = new[] { new SpeechInterval { Id = "speech-1", StartSeconds = 0.25, EndSeconds = 1.75, SpeechProbability = 1 } };
+            await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
+            return WorkerResult<IReadOnlyList<SpeechInterval>>.Completed(output);
+        }
+    }
+
+    private sealed class BlockingVadWorker : IVadWorker
+    {
+        public string Name => "fixture.blocking-vad";
+        public PipelineStage Stage => PipelineStage.Vad;
+        public async Task<WorkerResult<IReadOnlyList<SpeechInterval>>> RunAsync(VadArguments arguments, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return WorkerResult<IReadOnlyList<SpeechInterval>>.Completed(Array.Empty<SpeechInterval>());
+        }
+    }
+
+    private sealed class FixtureDiarizationWorker : IDiarizationWorker
+    {
+        public string Name => "fixture.diarization";
+        public PipelineStage Stage => PipelineStage.Diarize;
+        public async Task<WorkerResult<IReadOnlyList<SpeakerTurn>>> RunAsync(DiarizationArguments arguments, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<SpeakerTurn> output = new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
+            await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
+            return WorkerResult<IReadOnlyList<SpeakerTurn>>.Completed(output);
+        }
+    }
+
+    private sealed class FixtureSpeakerIdentificationWorker : ISpeakerIdentificationWorker
+    {
+        public string Name => "fixture.identification";
+        public PipelineStage Stage => PipelineStage.SpeakerIdentification;
+        public async Task<WorkerResult<IReadOnlyList<SpeakerMatch>>> RunAsync(SpeakerIdentificationArguments arguments, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<SpeakerMatch> output = new[] { new SpeakerMatch { SegmentId = "segment-1", TargetSpeaker = arguments.TargetSpeaker, IsMatch = true, Confidence = 1 } };
+            await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
+            return WorkerResult<IReadOnlyList<SpeakerMatch>>.Completed(output);
+        }
+    }
+
+    private sealed class FixtureTranscriptionWorker : ITranscriptionWorker
+    {
+        public string Name => "fixture.transcription";
+        public PipelineStage Stage => PipelineStage.Transcribe;
+        public async Task<WorkerResult<IReadOnlyList<TranscriptSegment>>> RunAsync(TranscriptionArguments arguments, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<TranscriptSegment> output = new[] { new TranscriptSegment { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Text = "hello workflow" } };
+            await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
+            return WorkerResult<IReadOnlyList<TranscriptSegment>>.Completed(output);
+        }
+    }
+
+    private sealed class FailingQualityWorker : IQualityWorker
+    {
+        public string Name => "fixture.failing-quality";
+        public PipelineStage Stage => PipelineStage.Quality;
+        public Task<WorkerResult<IReadOnlyList<VoiceSegment>>> RunAsync(QualityArguments arguments, CancellationToken cancellationToken = default) =>
+            Task.FromResult(WorkerResult<IReadOnlyList<VoiceSegment>>.Failed("Intentional M14 quality failure.", "M14Failure"));
+    }
+}

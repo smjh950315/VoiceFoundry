@@ -22,6 +22,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | M7 persisted-artifact validation evaluator | Implemented; real-data quality validation pending | `VoiceFoundry.Validation.M7`, versioned manifest/profile/label format, JSON/Markdown reports, and `--m7-evaluate` |
 | M8 word-level alignment contract, catalog, and proportional provider | Implemented; acoustic alignment quality pending | `IWordAlignmentWorker`, `IWordAlignmentCatalog`, `SqliteWordAlignmentCatalog`, proportional provider, and deterministic fixture |
 | M9 rules-based quality provider and catalog | Implemented; acoustic measurements and representative-data calibration pending | `RulesQualityWorker`, `IQualityAssessmentCatalog`, `SqliteQualityAssessmentCatalog`, persisted flags, and deterministic fixture |
+| M14 workflow regression validation | Implemented | `VoiceFoundry.Validation.Workflow` and `scripts/Test-M14Workflow.ps1` cover M1-M9 orchestration, exact reruns, review/authorization/enrollment, export retry, failure, and cancellation |
 | Typed worker contracts | Implemented | `VoiceFoundry.Core/Abstractions` |
 | Sequential pipeline coordinator | Implemented through quality | `VoiceFoundry.Core/Pipeline/VoiceFoundryPipeline.cs` includes extraction, optional separation, VAD, diarization, identification, transcription, alignment, and quality |
 | Source catalog boundary | Implemented | `ISourceCatalog` and `SqliteSourceCatalog` |
@@ -42,7 +43,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
 | Segment review workflow | M11 implemented | Server-side filtered/sorted/paged catalog, exact-interval WAV preview, review/authorization forms, and eligibility-gated enrollment selection |
 | Dataset-management workflow | M12 implemented | Web and CLI export selected eligible segments, persist manifests in SQLite, and safely reuse identical requests |
-| Solution project structure | Implemented | Core, Data, native boundaries, provider-specific projects, hosts, the M7 validation library, the M8 alignment provider, and the M9 quality provider are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, `04 Hosts`, and `05 Validation`; each processing stage has its own solution folder |
+| Solution project structure | Implemented | Core, Data, native boundaries, provider-specific projects, hosts, M7 and M14 validation executables, the M8 alignment provider, and the M9 quality provider are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, `04 Hosts`, and `05 Validation`; each processing stage has its own solution folder |
 
 ## Pipeline-stage indicator
 
@@ -63,14 +64,13 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 
 The current repository builds the managed solution and has one durable executor shared by the CLI and Web hosts for extraction, optional separation, VAD, diarization, target-speaker identification, transcription, proportional alignment, and rules-based quality evaluation. Every persisted stage records its exact input run and backend/model/configuration/input/output provenance; M8 and M9 now have first-class SQLite catalogs, and quality-evaluated segments are persisted for downstream review. The default no-model Web profile still stops at M3. A configured full run through M9 requires the selected separation/diarization models when enabled, an ECAPA model plus enrollment audio and target speaker, and a Whisper model directory.
 
-The isolated provider evidence remains: M2b produced a stereo 44.1 kHz WAV stem with the local HT-Demucs model; M3 passed with `single_speaker`; M4-M6 loaded their supplied models and persisted synthetic-fixture output; M7 passed matching artifacts and rejected corrupted speaker-match data; M8 proved contiguous projected word timings and invalid-interval rejection; M9 proved rule flags and invalid-interval rejection. These synthetic checks do not establish representative speech, speaker, transcription, acoustic-alignment, or quality-threshold accuracy. The shared executor has been exercised through its default M1-M3 profile; a real configured M1-M9 run is still required once representative models and enrollment assets are supplied. Review and export are not implemented.
+The isolated provider evidence remains: M2b produced a stereo 44.1 kHz WAV stem with the local HT-Demucs model; M3 passed with `single_speaker`; M4-M6 loaded their supplied models and persisted synthetic-fixture output; M7 passed matching artifacts and rejected corrupted speaker-match data; M8 proved contiguous projected word timings and invalid-interval rejection; M9 proved rule flags and invalid-interval rejection. M14 also exercises the full durable M1-M9 orchestration path, exact reruns, human gates, export, failure, and cancellation with deterministic workers. These synthetic checks do not establish representative speech, speaker, transcription, acoustic-alignment, or quality-threshold accuracy. A real configured M1-M9 run is still required once authorized representative models and enrollment assets are supplied.
 
-## Next implementation order
+## Remaining validation order
 
 1. Supply authorized representative audio, enrollment recordings, model paths, and reference labels, then run the shared executor through M9.
 2. Run M7 calibration cases, lock a profile without tuning on locked-test results, and preserve the locked-test report.
-3. Replace or complement proportional timing with an acoustic aligner and calibrate quality rules or waveform-derived measurements.
-4. Implement review decisions and authorization persistence before enabling dataset export.
+3. Replace or complement proportional timing with an acoustic aligner, then calibrate quality rules or waveform-derived measurements against representative audio.
 
 ## Validation baseline
 
