@@ -38,7 +38,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Manual review | Management workflow implemented | Separate segment catalog, exact-interval preview, audited review decisions, authorization decisions, and enrollment gating are implemented; the optional batch `IReviewWorker` remains a contract |
 | Dataset export worker | M12 implemented | `WavDatasetExportWorker` enforces selection plus authorization/quality/review/speaker gates and creates atomic idempotent WAV packages with hashes and provenance |
 | Application host | Durable M1-M9 execution implemented | `--run-pipeline` uses the same configured executor as Web; existing stage-specific commands remain available |
-| Management Web Host | Durable M1-M9 execution implemented; default profile stops at M3 | Pipeline jobs and exact-input reruns use the shared executor; later stages become available only when their providers and upstream records are configured |
+| Management Web Host | M13 implemented; default profile stops at M3 | Full processing/review/export management is present; stage-aware readiness checks database/output/provider/model configuration and returns 503 for incomplete required stages |
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
 | Segment review workflow | M11 implemented | Server-side filtered/sorted/paged catalog, exact-interval WAV preview, review/authorization forms, and eligibility-gated enrollment selection |
 | Dataset-management workflow | M12 implemented | Web and CLI export selected eligible segments, persist manifests in SQLite, and safely reuse identical requests |

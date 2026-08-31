@@ -73,6 +73,7 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton<ISourceUploadService, LocalSourceUploadService>();
         services.AddSingleton(new VoiceFoundryDatabaseOptions(databasePath));
         services.AddSingleton(new VoiceFoundryDatasetExportOptions(datasetOutputPath));
+        services.AddSingleton<IPipelineReadinessService, PipelineReadinessService>();
         var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
         var vadSampleRate = ParsePositiveInt(
             configuration["VoiceFoundry:Processing:VadSampleRate"],
@@ -101,6 +102,7 @@ public static class VoiceFoundryHostingExtensions
             VadBackend = vadBackend,
             VadSampleRate = vadSampleRate,
             VadThreshold = vadThreshold,
+            VadExecutablePath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:SileroVadPython:ExecutablePath"]),
             DiarizationBackend = diarizationBackend,
             DiarizationSegmentationModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:SegmentationModelPath"]),
             DiarizationEmbeddingModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:EmbeddingModelPath"]),

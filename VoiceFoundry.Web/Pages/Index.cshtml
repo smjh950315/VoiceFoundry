@@ -10,7 +10,7 @@
         <h1>Voice data, in one place.</h1>
         <p class="lede">Manage source media, pipeline jobs, and dataset readiness from one host.</p>
     </div>
-    <div class="health-pill"><span></span> Database ready</div>
+    <a asp-page="/Readiness" class="health-pill @(Model.Readiness?.Ready == true ? "" : "not-ready")"><span></span> @(Model.Readiness?.Ready == true ? "Pipeline ready" : "Readiness action required")</a>
 </section>
 
 <div class="metric-grid">
@@ -72,7 +72,8 @@
         <ul class="roadmap">
             <li class="done"><span>✓</span><div><strong>Web host online</strong><small>Health, navigation, and catalog views</small></div></li>
             <li class="done"><span>✓</span><div><strong>Pipeline management</strong><small>Durable queue, progress, and cancellation</small></div></li>
-            <li><span>3</span><div><strong>Segment review</strong><small>Review decisions and interval preview</small></div></li>
+            <li class="done"><span>✓</span><div><strong>Segment review</strong><small>Review decisions and exact interval preview</small></div></li>
+            <li class="done"><span>✓</span><div><strong>Authorized export</strong><small>Idempotent provenance-rich WAV packages</small></div></li>
         </ul>
     </article>
 </section>

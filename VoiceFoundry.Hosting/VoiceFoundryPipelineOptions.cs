@@ -16,6 +16,7 @@ public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
     public string VadBackend { get; init; } = "energy";
     public int VadSampleRate { get; init; } = 44_100;
     public double VadThreshold { get; init; } = 0.02;
+    public string? VadExecutablePath { get; init; }
     public string DiarizationBackend { get; init; } = "single_speaker";
     public string? DiarizationSegmentationModelPath { get; init; }
     public string? DiarizationEmbeddingModelPath { get; init; }

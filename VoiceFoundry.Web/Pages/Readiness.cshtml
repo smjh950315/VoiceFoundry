@@ -1,0 +1,31 @@
+@page
+@model VoiceFoundry.Web.Pages.ReadinessModel
+@{
+    ViewData["Title"] = "Readiness";
+    var report = Model.Report!;
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Deployment state</p><h1>Pipeline readiness</h1><p class="lede">Automatic processing is configured through @report.MaximumAutomaticStage.</p></div>
+    <span class="health-pill @(report.Ready ? "" : "not-ready")"><span></span>@(report.Ready ? "Ready" : "Action required")</span>
+</div>
+
+<div class="metric-grid">
+    <article class="metric-card"><span class="metric-label">Database</span><strong>@(report.DatabaseReady ? "✓" : "×")</strong></article>
+    <article class="metric-card"><span class="metric-label">Pipeline output</span><strong>@(report.PipelineOutputReady ? "✓" : "×")</strong></article>
+    <article class="metric-card"><span class="metric-label">Dataset output</span><strong>@(report.DatasetOutputReady ? "✓" : "×")</strong></article>
+</div>
+
+<section class="panel">
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Stage</th><th>Automatic requirement</th><th>Status</th><th>Detail</th></tr></thead>
+            <tbody>
+            @foreach (var stage in report.Stages)
+            {
+                <tr><td>@stage.Stage</td><td>@(stage.RequiredForAutomaticRun ? "Required" : "Optional/manual")</td><td><span class="job-status @(stage.Ready ? "completed" : stage.RequiredForAutomaticRun ? "failed" : "queued")">@(stage.Ready ? "Ready" : "Not ready")</span></td><td>@stage.Message</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</section>

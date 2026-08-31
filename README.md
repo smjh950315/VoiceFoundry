@@ -218,6 +218,8 @@ M11 adds the durable human-decision boundary. The management host exposes a sepa
 
 M12 adds authorized dataset export. The `wav.dataset` provider exports only explicitly selected segments that still pass all four gates, clips only their stored intervals, writes per-artifact and manifest hashes, records run/requester/configuration/input provenance, uses an atomic staging directory, and reuses an existing byte-identical package on retry. Run the focused probe with `--export-smoke <database-path> <workspace-directory>`, or export current catalog selections with `--export-dataset <database-path> <output-root> <dataset-name>`.
 
+M13 makes Web readiness configuration-aware. `/health/live` reports only process liveness; `/health/ready` verifies the database, output roots, every provider required through `MaximumAutomaticStage`, and the configured model/executable/enrollment files. The `/Readiness` page displays required, optional, and manual stages separately, so an intentionally minimal M3 profile stays ready while an incomplete M9 profile returns HTTP 503 with the exact missing stages.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:

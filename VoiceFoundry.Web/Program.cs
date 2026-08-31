@@ -8,6 +8,7 @@ using System.Text;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
@@ -77,28 +78,10 @@ public static class Program
         {
             Predicate = _ => false,
         }).AllowAnonymous();
-        app.MapGet("/health/ready", async (
-            IManagementQueryService queryService,
-            CancellationToken cancellationToken) =>
+        app.MapGet("/health/ready", async (IPipelineReadinessService readinessService, CancellationToken cancellationToken) =>
         {
-            try
-            {
-                var overview = await queryService.GetOverviewAsync(cancellationToken);
-                return Results.Ok(new
-                {
-                    status = "ready",
-                    sourceCount = overview.Sources.Count,
-                    datasetCount = overview.Datasets.Count,
-                    database = "available",
-                });
-            }
-            catch (Exception exception) when (exception is IOException or InvalidOperationException)
-            {
-                return Results.Problem(
-                    title: "VoiceFoundry management database is unavailable.",
-                    detail: exception.Message,
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
-            }
+            var report = await readinessService.GetAsync(cancellationToken);
+            return Results.Json(report, statusCode: report.Ready ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
         }).AllowAnonymous();
 
         app.MapGet("/segments/{sourceId}/{segmentId}/preview.wav", async (
