@@ -35,12 +35,12 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Speaker identification adapter | M5 implemented; quality validation pending | `EcapaOnnxSpeakerIdentificationWorker` runs the explicit two-input ECAPA ONNX embedding model and compares turns with enrollment audio |
 | Transcription/alignment adapter | M6 and M8 implemented; acoustic alignment quality pending | `WhisperOnnxTranscriptionWorker` writes coarse turn-level transcript segments; `ProportionalWordAlignmentWorker` projects text units across those intervals and persists word timings without waveform inspection |
 | Quality worker | M9 implemented; calibration pending | `RulesQualityWorker` applies duration, transcript, speaker-match, overlap, SNR-metadata, and word-timing rules; representative-data calibration and waveform-derived quality measurements remain pending |
-| Manual review worker | Contract only | `IReviewWorker`; no concrete adapter yet |
+| Manual review | Management workflow implemented | Separate segment catalog, exact-interval preview, audited review decisions, authorization decisions, and enrollment gating are implemented; the optional batch `IReviewWorker` remains a contract |
 | Dataset export worker | Contract only | `IExportWorker`; no concrete adapter yet |
 | Application host | Durable M1-M9 execution implemented | `--run-pipeline` uses the same configured executor as Web; existing stage-specific commands remain available |
 | Management Web Host | Durable M1-M9 execution implemented; default profile stops at M3 | Pipeline jobs and exact-input reruns use the shared executor; later stages become available only when their providers and upstream records are configured |
 | Source-management workflow | M2 implemented | Source upload, hashing, registration, source details, and pipeline queue control are available; broader browsing/editing UI is planned |
-| Segment review workflow | Contract plus persistence | Core interface and SQLite catalog exist; user-facing workflow is planned |
+| Segment review workflow | M11 implemented | Server-side filtered/sorted/paged catalog, exact-interval WAV preview, review/authorization forms, and eligibility-gated enrollment selection |
 | Dataset-management workflow | Contract plus persistence | Core interface and SQLite catalog exist; export/authorization host flow is planned |
 | Solution project structure | Implemented | Core, Data, native boundaries, provider-specific projects, hosts, the M7 validation library, the M8 alignment provider, and the M9 quality provider are grouped under `01 Core`, `02 Infrastructure`, `03 Processing`, `04 Hosts`, and `05 Validation`; each processing stage has its own solution folder |
 
@@ -55,7 +55,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | Target-speaker identification | `ISpeakerIdentificationWorker`, `SpeakerIdentificationArguments`, and `SpeakerIdentificationRecord` | `EcapaOnnxSpeakerIdentificationWorker` computes enrollment and turn embeddings, compares cosine similarity against an explicit threshold, writes JSON matches, and persists the result |
 | Transcription and alignment | `ITranscriptionWorker`, `IWordAlignmentWorker`, and typed arguments | M6 runs explicit Whisper ONNX preprocessing/greedy decoding and persists coarse turn-level text; M8 provides deterministic proportional word timings while acoustic alignment remains pending |
 | Quality filtering | `IQualityWorker` and `QualityArguments` | M9 `RulesQualityWorker` attaches deterministic acceptance flags and persists assessed segments; SNR is only evaluated when metadata is already present |
-| Manual review | `IReviewWorker` and `ReviewDecision` | Contract only |
+| Manual review | `ReviewDecision`, `AuthorizationDecision`, `EnrollmentDecision`, and `ISegmentManagementService` | Durable human decisions are implemented in the management workflow; enrollment requires all four gates and is cleared when a gate changes |
 | Authorization-aware export | `IExportWorker`, `AuthorizationDecision`, and `ExportArguments` | Contract only |
 | Source/segment/dataset cataloging | Stage-specific catalog contracts through `IQualityAssessmentCatalog` | SQLite persistence implemented through M9; accepted/rejected quality-evaluated segments are materialized in the segment catalog |
 

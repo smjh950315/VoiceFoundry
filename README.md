@@ -214,6 +214,8 @@ dotnet run --project VoiceFoundry.App -- --run-pipeline <source-path> <database-
 
 The default configuration stops automatically after M3. Raising `VoiceFoundry:Pipeline:MaximumAutomaticStage` enables later configured stages; M5-M9 require explicit ECAPA model, enrollment audio, target-speaker, and Whisper model settings. Each stage record stores its exact upstream run ID and backend/model/configuration/input/output provenance.
 
+M11 adds the durable human-decision boundary. The management host exposes a separate segment catalog with server-side filtering, allowlisted sorting, paging, exact-interval WAV preview, audited review and authorization decisions, and enrollment selection. Enrollment eligibility is evaluated from the current persisted segment and requires authorization, accepted quality, approved review, and a target-speaker match; changing a gate clears an existing enrollment selection.
+
 ## Build
 
 Use the solution build with serialized project execution and an absolute project-local NuGet home:

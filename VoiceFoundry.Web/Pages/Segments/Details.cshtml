@@ -1,0 +1,68 @@
+@page "{sourceId}/{segmentId}"
+@model VoiceFoundry.Web.Pages.Segments.DetailsModel
+@{
+    ViewData["Title"] = "Manage segment";
+    var segment = Model.Segment!;
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Segment review</p><h1>@segment.Id</h1><p class="lede">@segment.StartSeconds.ToString("0.000")–@segment.EndSeconds.ToString("0.000") seconds · source <span class="mono">@segment.SourceId</span></p></div>
+    <a asp-page="/Segments/Index" asp-route-SourceId="@segment.SourceId" class="button secondary">← Back to segments</a>
+</div>
+
+@if (TempData["SegmentMessage"] is string message) { <div class="success-banner">@message</div> }
+<div asp-validation-summary="All" class="validation"></div>
+
+<section class="detail-grid">
+    <article class="panel">
+        <p class="eyebrow">Exact stored interval</p>
+        <h2>Audio preview</h2>
+        @if (!string.IsNullOrWhiteSpace(segment.AudioPath))
+        {
+            <audio controls preload="none" src="@Url.RouteUrl("segment-preview", new { sourceId = segment.SourceId, segmentId = segment.Id })"></audio>
+        }
+        else
+        {
+            <p class="body-copy">No audio artifact is attached to this segment.</p>
+        }
+        <p class="transcript-preview">@(string.IsNullOrWhiteSpace(segment.Text) ? "No transcript" : segment.Text)</p>
+        <dl class="compact-details">
+            <dt>Speaker</dt><dd>@(segment.Speaker ?? "—")</dd>
+            <dt>Target speaker</dt><dd>@(segment.TargetSpeaker ?? "—")</dd>
+            <dt>Speaker match</dt><dd>@(segment.SpeakerMatch?.ToString() ?? "Pending")</dd>
+            <dt>Quality</dt><dd>@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : $"Rejected: {string.Join(", ", segment.Quality.Flags)}")</dd>
+        </dl>
+    </article>
+    <article class="panel decision-form">
+        <p class="eyebrow">Enrollment gate</p>
+        <h2>@Model.Gate?.Message</h2>
+        <p class="body-copy">Enrollment and export require authorization, accepted quality, approved review, and a target-speaker match.</p>
+        <form method="post" asp-page-handler="Enrollment">
+            <label>Notes<textarea asp-for="EnrollmentNotes" rows="3"></textarea></label>
+            @if (Model.Gate?.Eligible == true && !segment.Enrollment.Selected) { <button class="button" type="submit" name="selected" value="true">Select for enrollment</button> }
+            @if (segment.Enrollment.Selected) { <button class="button secondary" type="submit" name="selected" value="false">Remove selection</button> }
+        </form>
+        @if (segment.Enrollment.SelectedAt is not null) { <small>Last changed by @segment.Enrollment.SelectedBy at @segment.Enrollment.SelectedAt</small> }
+    </article>
+</section>
+
+<section class="detail-grid decision-grid">
+    <article class="panel decision-form">
+        <p class="eyebrow">Manual review</p>
+        <form method="post" asp-page-handler="Review">
+            <label>Status<select asp-for="ReviewStatus" asp-items="Html.GetEnumSelectList<ReviewStatus>()"></select></label>
+            <label>Notes<textarea asp-for="ReviewNotes" rows="4"></textarea></label>
+            <button class="button" type="submit">Save review</button>
+        </form>
+        @if (segment.Review.ReviewedAt is not null) { <small>@segment.Review.Reviewer · @segment.Review.ReviewedAt</small> }
+    </article>
+    <article class="panel decision-form">
+        <p class="eyebrow">Authorization</p>
+        <form method="post" asp-page-handler="Authorization">
+            <label>Status<select asp-for="AuthorizationStatus" asp-items="Html.GetEnumSelectList<AuthorizationStatus>()"></select></label>
+            <label>Reason<textarea asp-for="AuthorizationReason" rows="4"></textarea></label>
+            <button class="button" type="submit">Save authorization</button>
+        </form>
+        @if (segment.Authorization.DecidedAt is not null) { <small>@segment.Authorization.Reviewer · @segment.Authorization.DecidedAt</small> }
+    </article>
+</section>

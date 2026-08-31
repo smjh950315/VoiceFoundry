@@ -1,0 +1,66 @@
+@page
+@model VoiceFoundry.Web.Pages.Segments.IndexModel
+@{
+    ViewData["Title"] = "Segments";
+}
+
+<div class="page-heading">
+    <div><p class="eyebrow">Catalog</p><h1>Segments</h1><p class="lede">Review, authorize, and select quality-assessed intervals for enrollment.</p></div>
+    <span class="count-badge">@Model.Segments.TotalCount segments</span>
+</div>
+
+<section class="panel filter-panel">
+    <form method="get" class="filter-grid">
+        <label>Source ID<input asp-for="SourceId" /></label>
+        <label>Transcript search<input asp-for="Search" /></label>
+        <label>Review<select asp-for="Review"><option value="">All</option>@foreach (var value in Enum.GetValues<ReviewStatus>()) { <option value="@value">@value</option> }</select></label>
+        <label>Authorization<select asp-for="Authorization"><option value="">All</option>@foreach (var value in Enum.GetValues<AuthorizationStatus>()) { <option value="@value">@value</option> }</select></label>
+        <label>Quality<select asp-for="QualityAccepted"><option value="">All</option><option value="true">Accepted</option><option value="false">Rejected</option></select></label>
+        <label>Enrollment<select asp-for="EnrollmentSelected"><option value="">All</option><option value="true">Selected</option><option value="false">Not selected</option></select></label>
+        <label>Sort<select asp-for="SortBy">@foreach (var value in Enum.GetValues<SegmentSortField>()) { <option value="@value">@value</option> }</select></label>
+        <label class="check-label"><input asp-for="Descending" /> Descending</label>
+        <div class="filter-actions"><button class="button" type="submit">Apply</button><a asp-page="/Segments/Index" class="button secondary">Reset</a></div>
+    </form>
+</section>
+
+<section class="panel">
+    @if (Model.Segments.Items.Count == 0)
+    {
+        <div class="empty-state">No segments match the current filters. Complete the Quality stage to materialize reviewable segments.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Segment</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var segment in Model.Segments.Items)
+                {
+                    var gate = SegmentGateEvaluator.Evaluate(segment);
+                    <tr>
+                        <td><span class="mono">@segment.Id</span><small>@segment.SourceId</small></td>
+                        <td>@segment.StartSeconds.ToString("0.000")–@segment.EndSeconds.ToString("0.000") s</td>
+                        <td class="transcript-cell">@(string.IsNullOrWhiteSpace(segment.Text) ? "—" : segment.Text)</td>
+                        <td><span class="job-status @(segment.Quality?.Accepted == true ? "completed" : "failed")">@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : "Rejected")</span></td>
+                        <td>@segment.Review.Status</td>
+                        <td>@segment.Authorization.Status</td>
+                        <td><span class="job-status @(gate.Eligible ? "completed" : "queued")">@(segment.Enrollment.Selected ? "Selected" : gate.Message)</span></td>
+                        <td><a asp-page="/Segments/Details" asp-route-sourceId="@segment.SourceId" asp-route-segmentId="@segment.Id" class="text-link">Manage →</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="pager">
+            @if (Model.PageNumber > 1)
+            {
+                <a asp-page="/Segments/Index" asp-all-route-data="@Model.RouteValuesForPage(Model.PageNumber - 1)" class="button secondary">← Previous</a>
+            }
+            <span>Page @Model.PageNumber of @Model.TotalPages</span>
+            @if (Model.PageNumber < Model.TotalPages)
+            {
+                <a asp-page="/Segments/Index" asp-all-route-data="@Model.RouteValuesForPage(Model.PageNumber + 1)" class="button secondary">Next →</a>
+            }
+        </div>
+    }
+</section>

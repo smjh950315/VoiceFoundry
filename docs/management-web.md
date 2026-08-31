@@ -28,6 +28,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Source catalog and source details
 - Source upload with validation, hashing, and catalog registration
 - Durable pipeline queue with progress, job details, cancellation, per-stage reruns, and terminal-job history removal
+- Separate segment catalog with server-side filtering, sorting, paging, exact-interval audio preview, review, authorization, and enrollment controls
 - Exported dataset catalog
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
@@ -36,7 +37,9 @@ The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It c
 
 Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Processing:VadBackend` (`energy` or `silero_python`), `VoiceFoundry:Processing:DiarizationBackend` (`single_speaker` or `community_onnx`), and optionally enable separation with `VoiceFoundry:Processing:EnableSeparation`. Continuing through quality additionally requires an ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration.
 
-Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected. Review and export remain skipped because their concrete workflow and authorization persistence are not implemented.
+Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected.
+
+Quality-stage output is materialized in the segment catalog. Review and authorization remain independent decisions with reviewer identity, notes/reason, and timestamps. Enrollment selection is allowed only when authorization is `Authorized`, quality is accepted, review is `Approved`, and the target-speaker match is true. The UI reports the actual first unmet gate and automatically clears an existing enrollment selection if a later decision makes the segment ineligible. Preview requests return a newly framed WAV containing only the stored segment interval; the full source artifact is never served by the preview endpoint. Dataset export is the next implementation milestone.
 
 The CLI can run the same configured executor:
 

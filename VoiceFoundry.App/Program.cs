@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.App.Host;
+using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
@@ -248,10 +249,12 @@ internal static class Program
             if (args.Length == 2 && string.Equals(args[0], "--data-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var databasePath = args[1];
+                var smokeAudioPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(databasePath))!, "m11-preview.wav");
+                WriteTestWave(smokeAudioPath, durationSeconds: 2);
                 var source = new SourceMedia
                 {
                     Id = "smoke-source",
-                    Path = "smoke.wav",
+                    Path = smokeAudioPath,
                     FileName = "smoke.wav",
                 };
                 var sourceCatalog = new SqliteSourceCatalog(databasePath);
@@ -264,6 +267,7 @@ internal static class Program
                     SourceId = source.Id,
                     StartSeconds = 0,
                     EndSeconds = 1.5,
+                    AudioPath = smokeAudioPath,
                     Text = "smoke",
                 };
                 var segmentCatalog = new SqliteSegmentCatalog(databasePath);
@@ -305,6 +309,7 @@ internal static class Program
 
                 var assessedSegment = segment with
                 {
+                    SpeakerMatch = true,
                     Quality = new QualityAssessment { Accepted = true },
                 };
                 var quality = new QualityEvaluationRecord
@@ -322,18 +327,36 @@ internal static class Program
                 await qualityCatalog.UpsertAsync(quality, cancellationToken);
                 var storedQuality = await qualityCatalog.GetAsync(quality.RunId, cancellationToken);
 
+                await segmentCatalog.UpsertAsync(assessedSegment, cancellationToken);
+                var management = new SegmentManagementService(segmentCatalog);
+                await management.SetReviewAsync(source.Id, segment.Id, ReviewStatus.Approved, "smoke-reviewer", "approved", cancellationToken);
+                await management.SetAuthorizationAsync(source.Id, segment.Id, AuthorizationStatus.Authorized, "smoke-reviewer", "authorized", cancellationToken);
+                var selectedSegment = await management.SetEnrollmentAsync(source.Id, segment.Id, true, "smoke-reviewer", "enrollment", cancellationToken);
+                var selectedPage = await management.QueryAsync(new SegmentQuery
+                {
+                    SourceId = source.Id,
+                    EnrollmentSelected = true,
+                    Limit = 10,
+                }, cancellationToken);
+                var rejectedSegment = await management.SetAuthorizationAsync(
+                    source.Id, segment.Id, AuthorizationStatus.Rejected, "smoke-reviewer", "gate probe", cancellationToken);
+
                 if (storedSource?.Id != source.Id ||
                     storedSegments.Count != 1 ||
                     storedDataset?.ManifestPath != dataset.ManifestPath ||
                     storedAlignment?.InputRunId != "smoke-transcription" ||
                     storedQuality?.InputRunId != alignment.RunId ||
-                    storedQuality.Segments.Single().Quality?.Accepted != true)
+                    storedQuality.Segments.Single().Quality?.Accepted != true ||
+                    !selectedSegment.Enrollment.Selected ||
+                    selectedPage.TotalCount != 1 ||
+                    rejectedSegment.Enrollment.Selected ||
+                    SegmentGateEvaluator.Evaluate(rejectedSegment).Code != "authorization_rejected")
                 {
                     Console.Error.WriteLine("Data smoke failed.");
                     return 1;
                 }
 
-                Console.WriteLine("Data smoke passed: source, segment, alignment, quality, and dataset catalogs persisted successfully.");
+                Console.WriteLine("Data smoke passed: catalogs, review, authorization, enrollment gating, and paging persisted successfully.");
                 return 0;
             }
 

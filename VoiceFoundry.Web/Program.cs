@@ -98,6 +98,34 @@ public static class Program
             }
         }).AllowAnonymous();
 
+        app.MapGet("/segments/{sourceId}/{segmentId}/preview.wav", async (
+            string sourceId,
+            string segmentId,
+            ISegmentCatalog segmentCatalog,
+            CancellationToken cancellationToken) =>
+        {
+            var segment = await segmentCatalog.GetAsync(sourceId, segmentId, cancellationToken);
+            if (segment is null)
+                return Results.NotFound();
+            try
+            {
+                var preview = await SegmentWavePreview.CreateAsync(segment, cancellationToken);
+                return Results.File(preview, "audio/wav", enableRangeProcessing: false);
+            }
+            catch (FileNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (InvalidDataException exception)
+            {
+                return Results.Problem(exception.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (IOException exception)
+            {
+                return Results.Problem(exception.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+        }).WithName("segment-preview");
+
         app.MapRazorPages();
         await app.RunAsync();
     }

@@ -58,6 +58,73 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         return segments;
     }
 
+    public async Task<SegmentPage> QueryAsync(
+        SegmentQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Offset < 0)
+            throw new ArgumentOutOfRangeException(nameof(query), "Segment query offset cannot be negative.");
+        if (query.Limit is < 1 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(query), "Segment query limit must be between 1 and 200.");
+
+        var filters = new List<string>();
+        if (!string.IsNullOrWhiteSpace(query.SourceId))
+            filters.Add("source_id = $source_id");
+        if (!string.IsNullOrWhiteSpace(query.Search))
+            filters.Add("lower(COALESCE(json_extract(payload_json, '$.text'), '')) LIKE $search");
+        if (query.ReviewStatus is not null)
+            filters.Add("COALESCE(CAST(json_extract(payload_json, '$.review.status') AS INTEGER), 0) = $review_status");
+        if (query.AuthorizationStatus is not null)
+            filters.Add("COALESCE(CAST(json_extract(payload_json, '$.authorization.status') AS INTEGER), 0) = $authorization_status");
+        if (query.QualityAccepted is not null)
+            filters.Add("CAST(json_extract(payload_json, '$.quality.accepted') AS INTEGER) = $quality_accepted");
+        if (query.EnrollmentSelected is not null)
+            filters.Add("COALESCE(CAST(json_extract(payload_json, '$.enrollment.selected') AS INTEGER), 0) = $enrollment_selected");
+
+        var where = filters.Count == 0 ? string.Empty : $" WHERE {string.Join(" AND ", filters)}";
+        var orderExpression = query.SortBy switch
+        {
+            SegmentSortField.SourceId => "source_id COLLATE NOCASE",
+            SegmentSortField.StartSeconds => "CAST(json_extract(payload_json, '$.startSeconds') AS REAL)",
+            SegmentSortField.Quality => "CAST(json_extract(payload_json, '$.quality.accepted') AS INTEGER)",
+            SegmentSortField.Review => "COALESCE(CAST(json_extract(payload_json, '$.review.status') AS INTEGER), 0)",
+            SegmentSortField.Authorization => "COALESCE(CAST(json_extract(payload_json, '$.authorization.status') AS INTEGER), 0)",
+            _ => throw new ArgumentOutOfRangeException(nameof(query), query.SortBy, "Unsupported segment sort field."),
+        };
+        var direction = query.Descending ? "DESC" : "ASC";
+
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var countCommand = connection.CreateCommand();
+        countCommand.CommandText = $"SELECT COUNT(*) FROM segments{where};";
+        AddQueryParameters(countCommand, query);
+        var totalCount = Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false));
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT payload_json
+            FROM segments{where}
+            ORDER BY {orderExpression} {direction}, source_id ASC, segment_id ASC
+            LIMIT $limit OFFSET $offset;
+            """;
+        AddQueryParameters(command, query);
+        command.Parameters.AddWithValue("$limit", query.Limit);
+        command.Parameters.AddWithValue("$offset", query.Offset);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var segments = new List<VoiceSegment>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            segments.Add(SqliteCatalogStore.Deserialize<VoiceSegment>(reader.GetString(0)));
+
+        return new SegmentPage
+        {
+            Items = segments,
+            TotalCount = totalCount,
+            Offset = query.Offset,
+            Limit = query.Limit,
+        };
+    }
+
     public async Task UpsertAsync(
         VoiceSegment segment,
         CancellationToken cancellationToken = default)
@@ -77,5 +144,21 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         command.Parameters.AddWithValue("$segment_id", segment.Id);
         command.Parameters.AddWithValue("$payload_json", SqliteCatalogStore.Serialize(segment));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void AddQueryParameters(Microsoft.Data.Sqlite.SqliteCommand command, SegmentQuery query)
+    {
+        if (!string.IsNullOrWhiteSpace(query.SourceId))
+            command.Parameters.AddWithValue("$source_id", query.SourceId);
+        if (!string.IsNullOrWhiteSpace(query.Search))
+            command.Parameters.AddWithValue("$search", $"%{query.Search.Trim().ToLowerInvariant()}%");
+        if (query.ReviewStatus is { } reviewStatus)
+            command.Parameters.AddWithValue("$review_status", (int)reviewStatus);
+        if (query.AuthorizationStatus is { } authorizationStatus)
+            command.Parameters.AddWithValue("$authorization_status", (int)authorizationStatus);
+        if (query.QualityAccepted is { } qualityAccepted)
+            command.Parameters.AddWithValue("$quality_accepted", qualityAccepted ? 1 : 0);
+        if (query.EnrollmentSelected is { } enrollmentSelected)
+            command.Parameters.AddWithValue("$enrollment_selected", enrollmentSelected ? 1 : 0);
     }
 }

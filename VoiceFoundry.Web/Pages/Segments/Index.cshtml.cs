@@ -1,0 +1,70 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using VoiceFoundry.Application.Management;
+using VoiceFoundry.Core.Models;
+
+namespace VoiceFoundry.Web.Pages.Segments;
+
+public sealed class IndexModel : PageModel
+{
+    private readonly ISegmentManagementService _segments;
+
+    public IndexModel(ISegmentManagementService segments) => _segments = segments;
+
+    [BindProperty(SupportsGet = true)] public string? SourceId { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Search { get; set; }
+    [BindProperty(SupportsGet = true)] public ReviewStatus? Review { get; set; }
+    [BindProperty(SupportsGet = true)] public AuthorizationStatus? Authorization { get; set; }
+    [BindProperty(SupportsGet = true)] public bool? QualityAccepted { get; set; }
+    [BindProperty(SupportsGet = true)] public bool? EnrollmentSelected { get; set; }
+    [BindProperty(SupportsGet = true)] public SegmentSortField SortBy { get; set; } = SegmentSortField.SourceId;
+    [BindProperty(SupportsGet = true)] public bool Descending { get; set; }
+    [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
+
+    public SegmentPage Segments { get; private set; } = new();
+    public int TotalPages => Math.Max(1, (int)Math.Ceiling(Segments.TotalCount / (double)Segments.Limit));
+
+    public IDictionary<string, string> RouteValuesForPage(int pageNumber)
+    {
+        var values = new Dictionary<string, string>
+        {
+            [nameof(PageNumber)] = pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [nameof(SortBy)] = SortBy.ToString(),
+            [nameof(Descending)] = Descending.ToString(),
+        };
+        if (!string.IsNullOrWhiteSpace(SourceId)) values[nameof(SourceId)] = SourceId;
+        if (!string.IsNullOrWhiteSpace(Search)) values[nameof(Search)] = Search;
+        if (Review is not null) values[nameof(Review)] = Review.ToString()!;
+        if (Authorization is not null) values[nameof(Authorization)] = Authorization.ToString()!;
+        if (QualityAccepted is not null) values[nameof(QualityAccepted)] = QualityAccepted.Value.ToString();
+        if (EnrollmentSelected is not null) values[nameof(EnrollmentSelected)] = EnrollmentSelected.Value.ToString();
+        return values;
+    }
+
+    public async Task OnGetAsync(CancellationToken cancellationToken)
+    {
+        PageNumber = Math.Max(1, PageNumber);
+        const int pageSize = 50;
+        Segments = await _segments.QueryAsync(CreateQuery(pageSize), cancellationToken);
+
+        if (PageNumber > TotalPages)
+        {
+            PageNumber = TotalPages;
+            Segments = await _segments.QueryAsync(CreateQuery(pageSize), cancellationToken);
+        }
+    }
+
+    private SegmentQuery CreateQuery(int pageSize) => new()
+    {
+            SourceId = SourceId,
+            Search = Search,
+            ReviewStatus = Review,
+            AuthorizationStatus = Authorization,
+            QualityAccepted = QualityAccepted,
+            EnrollmentSelected = EnrollmentSelected,
+            SortBy = SortBy,
+            Descending = Descending,
+            Offset = (PageNumber - 1) * pageSize,
+            Limit = pageSize,
+    };
+}

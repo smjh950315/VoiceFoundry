@@ -26,11 +26,11 @@
     </article>
     <article class="panel">
         <p class="eyebrow">Pipeline control</p>
-        <h2>Run the development pipeline</h2>
-        <p class="body-copy">This profile extracts normalized audio, detects speech with energy VAD, and assigns one development speaker label. A durable job record tracks progress and allows cancellation.</p>
+        <h2>Run the configured pipeline</h2>
+        <p class="body-copy">A durable job record tracks configured processing through its automatic maximum, with exact-input reruns and cancellation.</p>
         <form method="post" asp-page-handler="RunPipeline">
             <button type="submit" class="button">Queue pipeline</button>
         </form>
-        <span class="status-label planned">Later stages require explicit model and review configuration</span>
+        <a asp-page="/Segments/Index" asp-route-SourceId="@Model.Source?.Id" class="button secondary">Manage segments</a>
     </article>
 </section>

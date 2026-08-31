@@ -125,6 +125,14 @@ public sealed record AuthorizationDecision
     public DateTimeOffset? DecidedAt { get; init; }
 }
 
+public sealed record EnrollmentDecision
+{
+    public bool Selected { get; init; }
+    public string? SelectedBy { get; init; }
+    public string? Notes { get; init; }
+    public DateTimeOffset? SelectedAt { get; init; }
+}
+
 public sealed record VoiceSegment
 {
     public required string Id { get; init; }
@@ -141,6 +149,7 @@ public sealed record VoiceSegment
     public QualityAssessment? Quality { get; init; }
     public ReviewDecision Review { get; init; } = new();
     public AuthorizationDecision Authorization { get; init; } = new();
+    public EnrollmentDecision Enrollment { get; init; } = new();
 }
 
 public sealed record ExportedDataset

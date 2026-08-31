@@ -16,6 +16,11 @@ public interface ISegmentCatalog
         string sourceId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Queries segments with storage-side filtering, allowlisted sorting, and paging.</summary>
+    Task<SegmentPage> QueryAsync(
+        SegmentQuery query,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Creates or updates a segment.</summary>
     Task UpsertAsync(
         VoiceSegment segment,
