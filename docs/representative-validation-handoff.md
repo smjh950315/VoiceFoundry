@@ -9,7 +9,9 @@ The planned repository implementation through M14 is complete, but deterministic
 - Time-aligned reference speech intervals, speaker labels, target-speaker labels, and transcripts for M7.
 - A calibration set and a locked test set with no shared source or speaker leakage.
 - Explicit Community-1 segmentation and embedding ONNX paths when `community1_onnx` is selected.
-- An explicit ECAPA ONNX model path, target-speaker name, and enrollment paths.
+- An explicit compatible ECAPA ONNX model path, target-speaker name, and
+  enrollment paths. Use the verified sources and tensor contract in the
+  [local model guide](../models/README.md).
 - A Whisper model directory containing `onnx/encoder_model.onnx`, `onnx/decoder_model.onnx`, `vocab.json`, and `generation_config.json`.
 - An explicit separation model or packaged executable only when separation is enabled.
 

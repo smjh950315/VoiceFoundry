@@ -154,7 +154,17 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-smoke 
 
 The smoke command uses a synthetic tone, so a successful exit proves model loading, tensor invocation, result serialization, and catalog persistence—not diarization quality. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
 
-M5 adds `speechbrain_onnx` speaker identification with the [losfen ECAPA ONNX model](https://huggingface.co/losfen/spkrec-ecapa-voxceleb-onnx). The adapter consumes the model's ordered `feats` and `wav_lens` float inputs, computes 16 kHz 80-bin mean-normalized Fbanks, averages normalized enrollment embeddings, and compares each diarized turn by cosine similarity. The threshold is explicit and the model path is required:
+M5 adds `speechbrain_onnx` speaker identification for compatible SpeechBrain
+ECAPA ONNX exports. The documented source is the
+[losfen ECAPA ONNX model](https://huggingface.co/losfen/spkrec-ecapa-voxceleb-onnx),
+and
+[vedk00/ecapa-voxceleb-speaker-embedding-onnx](https://huggingface.co/vedk00/ecapa-voxceleb-speaker-embedding-onnx)
+is an M5-smoke-verified alternative. The adapter binds inputs by order rather
+than name: a Float32 `[batch,frames,80]` feature tensor followed by a Float32
+`[batch]` relative-length tensor, with a 192-value Float32 embedding output. It
+computes 16 kHz 80-bin mean-normalized Fbanks, averages normalized enrollment
+embeddings, and compares each diarized turn by cosine similarity. The threshold
+is explicit and the model path is required:
 
 ```powershell
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-audio <source-media> <output-directory> <database-path> <model-path> <enrollment-audio-wav> <speaker-turns-json> <target-speaker>
@@ -166,7 +176,17 @@ For a deterministic model and persistence probe:
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-smoke <database-path> <workspace-directory> <model-path>
 ```
 
-The selected model repository provides `preprocess_config.json` with 16 kHz audio, 400-sample windows, 160-sample hops, 80 mel bins, and sentence-level mean normalization. The M5 smoke uses the same synthetic tone for enrollment and target audio; it validates the two-input ONNX call and match persistence, not speaker-recognition quality. Representative enrollment/target speech and threshold calibration remain required.
+The losfen repository provides `preprocess_config.json` with 16 kHz audio,
+400-sample windows, 160-sample hops, 80 mel bins, and sentence-level mean
+normalization. The vedk00 package declares the same preprocessing family; only
+its `model/ecapa-speaker-v1.onnx` file is needed because VoiceFoundry computes
+the filter-bank features itself. That file, SHA-256
+`F46380BBAEDDB929FB3A10AB63A4B1877A50E3D1E5FDD55A1B618D5651D3F64E`,
+passed the M5 embedding, match, and persistence smoke. The smoke uses the same
+synthetic tone for enrollment and target audio, so it validates integration,
+not speaker-recognition quality. Representative enrollment/target speech and
+threshold calibration remain required. See [the local model guide](models/README.md)
+for download locations and the complete compatibility contract.
 
 M6 adds `whisper_onnx` transcription with the local `whisper-large-v3-turbo` bundle. The adapter uses the bundle's 128-bin, 16 kHz preprocessing metadata, the non-merged `encoder_model.onnx` and `decoder_model.onnx` graphs, the supplied vocabulary/generation JSON, and explicit greedy decoding. A model directory is required; no model is discovered implicitly:
 
@@ -257,7 +277,8 @@ Run one milestone without rebuilding, for example:
 ```
 
 If the local M5 artifact is not the required two-input ECAPA export, provide a
-compatible model explicitly:
+compatible model explicitly. Verified sources and hashes are listed in
+[the local model guide](models/README.md):
 
 ```powershell
 .\scripts\Test-VoiceFoundry.ps1 -Milestone M5 -NoBuild -M5ModelPath <two-input-ecapa-model.onnx>
