@@ -433,3 +433,16 @@ Thumbs.db
 FFmpegWrapper.Native/*.lib
 FFmpegWrapper.Native/*.pdb
 samples/*
+
+# Local model store. Keep only the documented directory skeleton in Git;
+# downloaded weights, tokenizer bundles, manifests, and local validation data
+# remain machine-local.
+models/**
+!models/**/
+!models/**/.gitkeep
+!models/README.md
+
+# Private model-selection configuration may contain machine-specific paths and
+# enrollment-audio locations.
+voicefoundry.models.local.json
+*.models.local.json
