@@ -119,7 +119,16 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static float[] Load16KMono(string path)
     {
         var samples = WaveAudioReader.ReadMono(path, out var sampleRate);
-        return WaveAudioReader.ResampleLinear(samples, sampleRate, SampleRate);
+        var resampled = WaveAudioReader.ResampleLinear(samples, sampleRate, SampleRate);
+        var sourceDuration = samples.LongLength / (double)sampleRate;
+        var resampledDuration = resampled.LongLength / (double)SampleRate;
+        if (Math.Abs(sourceDuration - resampledDuration) > 1.0 / SampleRate)
+        {
+            throw new InvalidDataException(
+                $"The 16 kHz diarization waveform duration ({resampledDuration:F3}s) does not match the source duration ({sourceDuration:F3}s).");
+        }
+
+        return resampled;
     }
 
     private static IReadOnlyList<LocalTrack> DetectTracks(

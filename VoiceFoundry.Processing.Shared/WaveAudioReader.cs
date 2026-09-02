@@ -70,10 +70,16 @@ public static class WaveAudioReader
         ArgumentNullException.ThrowIfNull(samples);
         if (sourceRate <= 0 || targetRate <= 0)
             throw new ArgumentOutOfRangeException(nameof(sourceRate));
+        if (samples.Length == 0)
+            return Array.Empty<float>();
         if (sourceRate == targetRate)
             return samples;
 
-        var outputLength = Math.Max(1, (int)Math.Round(samples.Length * targetRate / (double)sourceRate));
+        var requestedLength = Math.Round(samples.LongLength * (double)targetRate / sourceRate);
+        if (requestedLength > int.MaxValue)
+            throw new InvalidDataException("The resampled audio exceeds the supported in-memory sample count.");
+
+        var outputLength = Math.Max(1, checked((int)requestedLength));
         var output = new float[outputLength];
         var scale = sourceRate / (double)targetRate;
         for (var index = 0; index < output.Length; index++)

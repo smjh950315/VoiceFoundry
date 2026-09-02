@@ -13,6 +13,7 @@
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Hosting\VoiceFoundry.Hosting.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Quality.Rules\VoiceFoundry.Processing.Quality.Rules.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Export.Wav\VoiceFoundry.Processing.Export.Wav.csproj" />
   </ItemGroup>

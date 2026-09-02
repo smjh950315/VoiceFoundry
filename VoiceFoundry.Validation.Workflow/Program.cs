@@ -10,6 +10,7 @@ using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Export.Wav;
 using VoiceFoundry.Processing.Quality.Rules;
+using VoiceFoundry.Processing.Shared.Audio;
 
 namespace VoiceFoundry.Validation.Workflow;
 
@@ -19,6 +20,7 @@ internal static class Program
     {
         try
         {
+            VerifySharedAudioResampling();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             var assets = CreateAssets(root);
@@ -33,6 +35,20 @@ internal static class Program
             Console.Error.WriteLine($"M14 workflow validation failed: {exception}");
             return 1;
         }
+    }
+
+    private static void VerifySharedAudioResampling()
+    {
+        const int sourceRate = 44_100;
+        const int targetRate = 16_000;
+        const int seconds = 10;
+        var source = new float[sourceRate * seconds];
+        for (var index = 0; index < source.Length; index++)
+            source[index] = index / (float)source.Length;
+
+        var resampled = WaveAudioReader.ResampleLinear(source, sourceRate, targetRate);
+        Assert(resampled.Length == targetRate * seconds, "Long-audio resampling produced an incorrect sample count.");
+        Assert(Math.Abs(resampled[^1] - source[^1]) < 0.001, "Long-audio resampling did not preserve the end of the waveform.");
     }
 
     private static async Task VerifySuccessfulPipelineAndRerunsAsync(string root, FixtureAssets assets)
