@@ -92,12 +92,14 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             }
 
             completed = true;
+            var extractedDuration = TimeSpan.FromSeconds(
+                dataBytes / (double)blockAlign / audioFormat.SampleRate);
             var artifact = new AudioArtifact
             {
                 Path = outputPath,
                 SampleRate = audioFormat.SampleRate,
                 Channels = audioFormat.Channels,
-                Duration = TimeSpan.FromMilliseconds(checked((long)durationMillis)),
+                Duration = extractedDuration,
             };
 
             return WorkerResult<AudioArtifact>.Completed(artifact);
@@ -147,7 +149,7 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             var remaining = durationMillis - offsetMillis;
             // when the remaining duration is in 1X~2X perfetch, split in two segments
             if (perFetchMillis * 1 < remaining && remaining < perFetchMillis * 2)
-                perFetchMillis = (remaining % 2 == 0 ? (remaining / 2) : ((remaining + 1) / 2)) / 2;
+                perFetchMillis = (remaining % 2 == 0 ? (remaining / 2) : ((remaining + 1) / 2));
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -163,11 +165,6 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
                     requestedDuration),
                 "decode audio segment");
 
-            if (fetchedDurationMillis == 0)
-            {
-                break;
-            }
-
             if (segment is null || segment.Data.Length == 0)
             {
                 throw new InvalidDataException(
@@ -182,6 +179,15 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
 
             output.Write(segment.Data, 0, segment.Data.Length);
             dataBytes = checked(dataBytes + (ulong)segment.Data.Length);
+
+            // A decoder may return a valid short final segment because codec delay and
+            // time-base rounding make the stream slightly shorter than container duration.
+            // Persist those samples, then stop instead of issuing a tiny EOF request.
+            if (fetchedDurationMillis < requestedDuration)
+            {
+                break;
+            }
+
             offsetMillis = checked(offsetMillis + fetchedDurationMillis);
         }
 
