@@ -44,6 +44,9 @@ try {
     $interval = [pscustomobject]@{ id = 'speech-001'; start_seconds = 1.0; end_seconds = 3.0 }
     $turn = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; speaker = 'target'; overlap = $false }
     $transcript = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; text = 'hello' }
+    $persistedInterval = [pscustomobject]@{ id = 'speech-001'; startSeconds = 1.0; endSeconds = 3.0; speechProbability = 1.0 }
+    $persistedTurn = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; speaker = 'target'; overlap = $false }
+    $persistedTranscript = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; text = 'hello' }
 
     Write-M7Json (Join-Path $fixtureRoot 'labels\case-001.json') ([pscustomobject]@{
         schema_version = 1
@@ -67,15 +70,15 @@ try {
         persistence = [pscustomobject]@{ require_source_audio = $true; require_extracted_audio = $true; require_database = $true }
     })
 
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($interval)
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @($turn)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($persistedInterval)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @($persistedTurn)
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
-        segment_id = 'turn-001'
-        target_speaker = 'target'
-        is_match = $true
+        segmentId = 'turn-001'
+        targetSpeaker = 'target'
+        isMatch = $true
         confidence = 1.0
     })
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($transcript)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($persistedTranscript)
 
     $manifest = [pscustomobject]@{
         schema_version = 1
@@ -109,9 +112,9 @@ try {
     }
 
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
-        segment_id = 'turn-001'
-        target_speaker = 'target'
-        is_match = $false
+        segmentId = 'turn-001'
+        targetSpeaker = 'target'
+        isMatch = $false
         confidence = 0.1
     })
     $failReport = Join-Path $fixtureRoot 'reports\fail.json'

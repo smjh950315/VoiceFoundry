@@ -125,6 +125,7 @@ internal static class Program
             ["VoiceFoundry:Pipeline:MaximumAutomaticStage"] = "Quality",
             ["VoiceFoundry:Processing:VadBackend"] = "energy",
             ["VoiceFoundry:Processing:DiarizationBackend"] = "single_speaker",
+            ["VoiceFoundry:Processing:Diarization:EmbeddingDistanceThreshold"] = "0.42",
             ["VoiceFoundry:Processing:SpeakerIdentification:ModelPath"] = assets.ModelPath,
             ["VoiceFoundry:Processing:SpeakerIdentification:EnrollmentAudioPaths:0"] = assets.AudioPath,
             ["VoiceFoundry:Processing:SpeakerIdentification:TargetSpeaker"] = "target",
@@ -235,6 +236,7 @@ internal static class Program
         public PipelineStage Stage => PipelineStage.Diarize;
         public async Task<WorkerResult<IReadOnlyList<SpeakerTurn>>> RunAsync(DiarizationArguments arguments, CancellationToken cancellationToken = default)
         {
+            Assert(Math.Abs(arguments.EmbeddingDistanceThreshold - 0.42) < 0.000001, "Diarization embedding-distance threshold was not propagated.");
             IReadOnlyList<SpeakerTurn> output = new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
             return WorkerResult<IReadOnlyList<SpeakerTurn>>.Completed(output);

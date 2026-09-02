@@ -89,6 +89,14 @@ public static class VoiceFoundryHostingExtensions
         var enableSeparation = ParseBool(configuration["VoiceFoundry:Processing:EnableSeparation"], false);
         var diarizationBackend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
         var defaultSpeakerCount = string.Equals(diarizationBackend, "single_speaker", StringComparison.OrdinalIgnoreCase) ? 1 : (int?)null;
+        var diarizationEmbeddingDistanceThreshold = ParseDouble(
+            configuration["VoiceFoundry:Processing:Diarization:EmbeddingDistanceThreshold"],
+            0.7046,
+            "Diarization embedding-distance threshold",
+            0,
+            2);
+        if (diarizationEmbeddingDistanceThreshold is <= 0 or >= 2)
+            throw new InvalidOperationException("Diarization embedding-distance threshold must be greater than 0 and less than 2.");
         services.AddSingleton(new VoiceFoundryPipelineOptions(pipelineOutputPath)
         {
             MaximumAutomaticStage = maximumAutomaticStage,
@@ -106,6 +114,7 @@ public static class VoiceFoundryHostingExtensions
             DiarizationBackend = diarizationBackend,
             DiarizationSegmentationModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:SegmentationModelPath"]),
             DiarizationEmbeddingModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Diarization:EmbeddingModelPath"]),
+            DiarizationEmbeddingDistanceThreshold = diarizationEmbeddingDistanceThreshold,
             ExpectedSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:ExpectedSpeakerCount"]) ?? defaultSpeakerCount,
             MinimumSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:MinimumSpeakerCount"]) ?? defaultSpeakerCount,
             MaximumSpeakerCount = ParseNullablePositiveInt(configuration["VoiceFoundry:Processing:Diarization:MaximumSpeakerCount"]) ?? defaultSpeakerCount,

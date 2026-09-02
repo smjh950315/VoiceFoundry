@@ -20,6 +20,7 @@ public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
     public string DiarizationBackend { get; init; } = "single_speaker";
     public string? DiarizationSegmentationModelPath { get; init; }
     public string? DiarizationEmbeddingModelPath { get; init; }
+    public double DiarizationEmbeddingDistanceThreshold { get; init; } = 0.7046;
     public int? ExpectedSpeakerCount { get; init; } = 1;
     public int? MinimumSpeakerCount { get; init; } = 1;
     public int? MaximumSpeakerCount { get; init; } = 1;

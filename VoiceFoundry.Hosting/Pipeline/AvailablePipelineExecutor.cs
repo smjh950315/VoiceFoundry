@@ -399,6 +399,7 @@ public sealed class AvailablePipelineExecutor
             RunId = runId, Source = source, InputAudio = audio, SpeechIntervals = intervals, OutputPath = outputPath,
             Backend = _options.DiarizationBackend, Model = model,
             SegmentationModelPath = _options.DiarizationSegmentationModelPath, EmbeddingModelPath = _options.DiarizationEmbeddingModelPath,
+            EmbeddingDistanceThreshold = _options.DiarizationEmbeddingDistanceThreshold,
             ExpectedSpeakerCount = _options.ExpectedSpeakerCount, MinimumSpeakerCount = _options.MinimumSpeakerCount, MaximumSpeakerCount = _options.MaximumSpeakerCount,
         }, cancellationToken).ConfigureAwait(false);
         var finished = DateTimeOffset.UtcNow;
@@ -409,7 +410,7 @@ public sealed class AvailablePipelineExecutor
             new
             {
                 _options.DiarizationBackend, _options.DiarizationSegmentationModelPath,
-                _options.DiarizationEmbeddingModelPath, _options.ExpectedSpeakerCount,
+                _options.DiarizationEmbeddingModelPath, _options.DiarizationEmbeddingDistanceThreshold, _options.ExpectedSpeakerCount,
                 _options.MinimumSpeakerCount, _options.MaximumSpeakerCount,
             }, cancellationToken).ConfigureAwait(false);
         var record = new SpeakerDiarizationRecord

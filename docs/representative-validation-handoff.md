@@ -21,7 +21,7 @@ Keep raw audio, enrollment recordings, labels, and model files outside source co
 
 Create a private JSON configuration using the production paths and set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to `Quality`. Configure the selected backends under `VoiceFoundry:Processing`, including these keys where applicable:
 
-- `DiarizationBackend`, `Diarization:SegmentationModelPath`, and `Diarization:EmbeddingModelPath`
+- `DiarizationBackend`, `Diarization:SegmentationModelPath`, `Diarization:EmbeddingModelPath`, and `Diarization:EmbeddingDistanceThreshold`
 - `SpeakerIdentification:ModelPath`, `SpeakerIdentification:EnrollmentAudioPaths`, `SpeakerIdentification:TargetSpeaker`, and `SpeakerIdentification:Threshold`
 - `Transcription:ModelPath`, `Transcription:Language`, and `Transcription:MaxTokens`
 - `Alignment:Backend` and the `Quality` rule settings

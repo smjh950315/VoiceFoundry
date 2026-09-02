@@ -14,6 +14,7 @@ public sealed class M7ValidationEvaluator
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true,
     };
+    private static readonly JsonSerializerOptions PersistedArtifactJsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task<M7EvaluationReport> EvaluateAsync(
         string manifestPath,
@@ -463,7 +464,11 @@ public sealed class M7ValidationEvaluator
         }
         try
         {
-            var values = await ReadRequiredJsonAsync<T[]>(path, cancellationToken).ConfigureAwait(false);
+            await using var stream = File.OpenRead(path);
+            var values = await JsonSerializer.DeserializeAsync<T[]>(
+                stream,
+                PersistedArtifactJsonOptions,
+                cancellationToken).ConfigureAwait(false);
             if (values is null)
                 errors.Add($"The {name} result did not contain a JSON array: {path}");
             return values;
