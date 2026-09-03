@@ -97,14 +97,19 @@ These are domain records, not database entities. A storage implementation may ma
 Every interface has its own `.cs` file under `VoiceFoundry.Core/Abstractions`.
 
 - Worker contracts isolate each processing stage.
-- `IVoiceFoundryPipeline` is the orchestration entry point.
 - `ISourceCatalog`, `ISegmentCatalog`, `IDatasetCatalog`, `IAudioExtractionCatalog`, `IAudioSeparationCatalog`, `ISpeechIntervalCatalog`, `ISpeakerTurnCatalog`, `ISpeakerMatchCatalog`, and `ITranscriptCatalog` are Core-owned data-management ports because the pipeline and application flow need them independently of storage technology.
+
+Core deliberately does not own a pipeline coordinator. The sole executable
+orchestrator is Hosting's `AvailablePipelineExecutor`; this keeps durable
+catalog writes, exact upstream run IDs, stage reruns, configuration, and
+provider scopes in one composition layer instead of maintaining a second
+dependency-free execution path.
 
 ## Pipeline data flow
 
 ```mermaid
 flowchart TD
-    Request[PipelineRunRequest] --> Extract[IAudioExtractor]
+    Request[SourceMedia + Hosting profile] --> Extract[IAudioExtractor]
     Extract --> Separation{Separation enabled?}
     Separation -->|yes| Separate[IVocalSeparator]
     Separation -->|no| VAD[IVadWorker]
@@ -115,16 +120,16 @@ flowchart TD
     Transcribe --> Align[IWordAlignmentWorker]
     Align --> Merge[Coordinator merges transcript and speaker data]
     Merge --> Quality[IQualityWorker]
-    Quality --> Review{Review enabled?}
-    Review -->|yes| ReviewWorker[IReviewWorker]
-    Review -->|no| Export{Export enabled?}
-    ReviewWorker --> Export
-    Export -->|yes| ExportWorker[IExportWorker]
-    Export -->|no| Result[PipelineRunResult]
-    ExportWorker --> Result
+    Quality --> Result[Persisted PipelineRunResult]
+    Result --> Management[Application review and authorization]
+    Management --> ExportWorker[IExportWorker]
 ```
 
-`VoiceFoundryPipeline` supplies the outputs of one stage to the next stage's typed arguments. It stops with a failed or blocked result when a required stage cannot produce a successful output. Disabled optional stages are recorded as skipped rather than silently omitted.
+`AvailablePipelineExecutor` supplies each persisted output to the next stage's
+typed arguments, records its exact `InputRunId`, and stops at the configured
+automatic maximum. Review, authorization, enrollment selection, and export are
+separate Application workflows over persisted segments; they are not hidden
+optional branches inside the processing coordinator.
 
 ## Data-management flow
 
@@ -148,25 +153,23 @@ The stage interfaces allow adapters to wrap external processes or managed librar
 
 ## Composition example
 
-The application host will compose the pipeline approximately as follows:
+Both executable hosts register provider implementations, then use the shared
+Hosting composition and canonical executor:
 
 ```csharp
-var pipeline = new VoiceFoundryPipeline(
-    extractor,
-    separator,
-    vad,
-    diarization,
-    speakerIdentification,
-    transcription,
-    alignment,
-    quality,
-    review,
-    export);
+services.AddVoiceFoundryManagement(configuration);
 
-var result = await pipeline.RunAsync(request, cancellationToken);
+var executor = serviceProvider.GetRequiredService<AvailablePipelineExecutor>();
+var result = await executor.ExecuteAsync(
+    source,
+    runId,
+    reportStageAsync,
+    cancellationToken);
 ```
 
-Catalog implementations are composed beside the pipeline and are available to source-management, review, and dataset-management workflows. They are not hard-coded into Core.
+`AddVoiceFoundryManagement` composes the catalog-backed executor and management
+services. Concrete processing providers remain host-selected implementations of
+the Core worker contracts.
 
 The current host exposes `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]` for the canonical durable executor shared with Web. Existing stage-specific commands remain available: `--extract-audio`, `--vad-audio`, `--separate-audio`, `--diarize-onnx-audio`, `--identify-onnx-audio`, `--transcribe-onnx-audio`, `--align-words`, and `--quality-rules`. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. The smoke commands and `scripts/Test-M8Alignment.ps1` / `scripts/Test-M9QualityRules.ps1` continue to provide isolated deterministic provider and persistence probes. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 

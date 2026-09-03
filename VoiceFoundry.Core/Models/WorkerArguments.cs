@@ -125,24 +125,3 @@ public sealed record ExportArguments : WorkerArguments
     public string AudioFormat { get; init; } = "wav";
     public string? RequestedBy { get; init; }
 }
-
-public sealed record PipelineRunRequest
-{
-    public required SourceMedia Source { get; init; }
-    public string? RunId { get; init; }
-    public bool EnableSeparation { get; init; } = true;
-    public bool RunReview { get; init; } = true;
-    public bool RunExport { get; init; }
-    public required ExtractAudioArguments Extract { get; init; }
-    public SeparateAudioArguments? Separate { get; init; }
-    public required VadArguments Vad { get; init; }
-    public required DiarizationArguments Diarization { get; init; }
-    public required SpeakerIdentificationArguments SpeakerIdentification { get; init; }
-    public required TranscriptionArguments Transcription { get; init; }
-    public required WordAlignmentArguments Alignment { get; init; }
-    public required QualityArguments Quality { get; init; }
-    public ReviewArguments? Review { get; init; }
-    public ExportArguments? Export { get; init; }
-
-    public string EffectiveRunId => string.IsNullOrWhiteSpace(RunId) ? Guid.NewGuid().ToString("N") : RunId;
-}

@@ -1,12 +1,12 @@
 # VoiceFoundry
 
-VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model, pipeline contracts, and dependency-free coordinator for turning source media into reviewed and exportable voice segments.
+VoiceFoundry is the .NET merge version of SoundExtractPipeline. It defines the shared voice-processing data model and provider-neutral stage contracts, with one Hosting-owned durable executor for turning source media into reviewed and exportable voice segments.
 
 The M1-M9 processing and validation slices plus the M11-M14 management slices are implemented: durable processing through rules-based quality, human review and authorization, enrollment selection, idempotent WAV dataset export, configuration-aware readiness, and deterministic workflow regression validation are runnable through shared application services. M8's proportional backend is a timestamp fallback and M9 evaluates supplied segment metadata; representative-audio accuracy, acoustic alignment, and waveform-derived quality remain validation/provider work.
 
 ## Current pipeline
 
-The coordinator supports this flow:
+The system supports this flow:
 
 ```text
 source media
@@ -18,22 +18,29 @@ source media
     -> transcription and alignment
     -> segment merge
     -> quality evaluation
-    -> optional manual review
-    -> optional dataset export
+    -> persisted segment management
+    -> manual review and authorization
+    -> selected dataset export
 ```
 
-Each stage is represented by a typed worker contract in `VoiceFoundry.Core`. A stage returns a structured result, and the coordinator records status, diagnostics, and timestamps for every executed or skipped stage.
+Each processing stage is represented by a typed worker contract in
+`VoiceFoundry.Core`. Hosting's `AvailablePipelineExecutor` is the sole
+coordinator: it records status, diagnostics, timestamps, exact upstream run IDs,
+and persisted artifacts. Review, authorization, enrollment, and export remain
+explicit Application workflows over those persisted results.
 
 ## Project layout
 
 ```text
 VoiceFoundry.Core/
   Models/          Shared pipeline and dataset records
-  Abstractions/    Worker, catalog, and pipeline interfaces
-  Pipeline/        Dependency-free sequential coordinator
+  Abstractions/    Worker, catalog, and provider-readiness interfaces
 
 VoiceFoundry.Data/
   Sqlite/          SQLite-backed source, segment, dataset, and M1-M9 stage catalogs
+
+VoiceFoundry.Hosting/
+  Pipeline/        Canonical durable executor, job manager, and readiness service
 
 FFMpegAdaptor.Native/
   NativeAudioDecoder.cs  Managed boundary around CyhFFmpeg.NET

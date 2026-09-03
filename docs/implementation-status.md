@@ -24,7 +24,7 @@ This document is the implementation indicator for the .NET SoundExtractPipeline 
 | M9 rules-based quality provider and catalog | Implemented; acoustic measurements and representative-data calibration pending | `RulesQualityWorker`, `IQualityAssessmentCatalog`, `SqliteQualityAssessmentCatalog`, persisted flags, and deterministic fixture |
 | M14 workflow regression validation | Implemented | `VoiceFoundry.Validation.Workflow` and `scripts/Test-M14Workflow.ps1` cover M1-M9 orchestration, exact reruns, review/authorization/enrollment, export retry, failure, and cancellation |
 | Typed worker contracts | Implemented | `VoiceFoundry.Core/Abstractions` |
-| Sequential pipeline coordinator | Implemented through quality | `VoiceFoundry.Core/Pipeline/VoiceFoundryPipeline.cs` includes extraction, optional separation, VAD, diarization, identification, transcription, alignment, and quality |
+| Canonical durable pipeline executor | Implemented through quality | `VoiceFoundry.Hosting/Pipeline/AvailablePipelineExecutor.cs` is the only coordinator used by App and Web; Core contains stage contracts and domain records but no competing orchestration implementation |
 | Source catalog boundary | Implemented | `ISourceCatalog` and `SqliteSourceCatalog` |
 | Segment catalog boundary | Implemented | `ISegmentCatalog` and `SqliteSegmentCatalog` |
 | Dataset catalog boundary | Implemented | `IDatasetCatalog` and `SqliteDatasetCatalog` |
