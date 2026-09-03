@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "VoiceFoundry.Web": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:61659;http://localhost:61660"
+    }
+  }
+}
