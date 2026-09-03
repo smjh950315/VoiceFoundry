@@ -37,6 +37,9 @@ public static class Program
         RegisterVadWorker(builder.Services, builder.Configuration);
         RegisterDiarizationWorker(builder.Services, builder.Configuration);
         builder.Services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
+        builder.Services.AddSingleton<IPipelineStageReadinessProbe>(services =>
+            new EcapaOnnxReadinessProbe(
+                services.GetRequiredService<VoiceFoundryPipelineOptions>().SpeakerIdentificationModelPath));
         builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         builder.Services.AddScoped<IQualityWorker, RulesQualityWorker>();

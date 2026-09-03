@@ -9,7 +9,7 @@ description = "Packaged Silero VAD worker for VoiceFoundry"
 requires-python = ">=3.10"
 dependencies = [
   "silero-vad==5.1",
-  "torch>=2.0",
+  "torch==2.13.0",
   "pyinstaller==6.22.2",
 ]
 

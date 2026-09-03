@@ -5,6 +5,7 @@ namespace VoiceFoundry.Data.Sqlite;
 
 internal sealed class SqliteCatalogStore
 {
+    private const int CurrentSchemaVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _connectionString;
 
@@ -28,7 +29,23 @@ internal sealed class SqliteCatalogStore
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
+        await using var versionCommand = connection.CreateCommand();
+        versionCommand.CommandText = "PRAGMA user_version;";
+        var storedVersion = Convert.ToInt32(
+            await versionCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            System.Globalization.CultureInfo.InvariantCulture);
+        if (storedVersion > CurrentSchemaVersion)
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw new InvalidDataException(
+                $"The VoiceFoundry database schema is version {storedVersion}, but this application supports up to version {CurrentSchemaVersion}.");
+        }
+        if (storedVersion == CurrentSchemaVersion)
+            return connection;
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
             CREATE TABLE IF NOT EXISTS sources (
                 source_id TEXT NOT NULL PRIMARY KEY,
@@ -121,6 +138,12 @@ internal sealed class SqliteCatalogStore
                 ON pipeline_jobs(status, queued_at);
             """;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        await using var updateVersion = connection.CreateCommand();
+        updateVersion.Transaction = (SqliteTransaction)transaction;
+        updateVersion.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+        await updateVersion.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return connection;
     }
 

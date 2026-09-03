@@ -126,6 +126,7 @@ try {
     }
 
     Write-Host 'M7 validation fixture passed: matching artifacts pass and corrupted speaker identification fails.'
+    $global:LASTEXITCODE = 0
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) {

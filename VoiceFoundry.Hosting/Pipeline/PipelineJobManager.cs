@@ -184,9 +184,25 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var queued = await _jobCatalog.ListQueuedAsync(stoppingToken).ConfigureAwait(false);
-        foreach (var job in queued)
+        var recoverable = await _jobCatalog.ListRecoverableAsync(stoppingToken).ConfigureAwait(false);
+        foreach (var job in recoverable)
+        {
+            if (job.Status == PipelineJobStatus.Running)
+            {
+                var interrupted = job with
+                {
+                    Status = PipelineJobStatus.Failed,
+                    FinishedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                    CurrentStage = null,
+                    Message = "Pipeline execution was interrupted by a previous process shutdown. Queue a new job to retry safely.",
+                };
+                await _jobCatalog.UpsertAsync(interrupted, stoppingToken).ConfigureAwait(false);
+                continue;
+            }
+
             await _queue.Writer.WriteAsync(job.JobId, stoppingToken).ConfigureAwait(false);
+        }
 
         await foreach (var jobId in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             await RunJobAsync(jobId, stoppingToken).ConfigureAwait(false);

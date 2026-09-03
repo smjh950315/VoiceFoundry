@@ -127,6 +127,7 @@ try {
     }
 
     Write-Host 'M9 quality fixture passed: rule flags and acceptance are persisted, and invalid intervals are rejected.' -ForegroundColor Green
+    $global:LASTEXITCODE = 0
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) {

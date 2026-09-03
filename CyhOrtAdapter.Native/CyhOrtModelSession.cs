@@ -37,7 +37,9 @@ public sealed class CyhOrtModelSession : IDisposable
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("The ONNX model was not found.", fullPath);
 
-        _environment = new CyhOrtEnvironment(applicationId ?? "VoiceFoundry");
+        _environment = new CyhOrtEnvironment(
+            applicationId ?? "VoiceFoundry",
+            CyhOrtLoggingLevel.Fatal);
         try
         {
             _environment.LoadModel(fullPath);

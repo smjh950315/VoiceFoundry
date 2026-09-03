@@ -2,7 +2,7 @@
 
 ## Purpose
 
-VoiceFoundry is the .NET merge boundary for SoundExtractPipeline. Core owns the stable domain language and orchestration contracts. Infrastructure projects provide implementations for storage and external processing tools. An application host will compose those implementations and expose a CLI, service, or GUI later.
+VoiceFoundry is the .NET merge boundary for SoundExtractPipeline. Core owns the stable domain language and orchestration contracts. Infrastructure projects provide implementations for storage and external processing tools. `VoiceFoundry.App` and `VoiceFoundry.Web` compose those implementations through the shared Hosting layer for CLI and management-Web workflows.
 
 The architecture is intentionally dependency-light. A worker may be implemented in C#, C++, or Python behind the typed Core contract; Core does not need to know which provider performs a stage.
 

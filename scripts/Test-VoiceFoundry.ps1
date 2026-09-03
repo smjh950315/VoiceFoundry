@@ -5,7 +5,15 @@ param(
 
     [string]$ValidationRoot = '',
 
+    [string]$M2bModelPath = '',
+
+    [string]$M4SegmentationModelPath = '',
+
+    [string]$M4EmbeddingModelPath = '',
+
     [string]$M5ModelPath = '',
+
+    [string]$M6ModelDirectory = '',
 
     [string]$M7ManifestPath = '',
 
@@ -29,6 +37,25 @@ $appProjectPath = Join-Path $repoRoot 'VoiceFoundry.App\VoiceFoundry.App.csproj'
 New-Item -ItemType Directory -Force -Path $ValidationRoot | Out-Null
 $env:DOTNET_CLI_HOME = $dotnetHome
 
+function Resolve-RepositoryPath {
+    param(
+        [string]$ConfiguredPath,
+        [Parameter(Mandatory)]
+        [string]$DefaultRelativePath
+    )
+
+    $path = if ([string]::IsNullOrWhiteSpace($ConfiguredPath)) {
+        Join-Path $repoRoot $DefaultRelativePath
+    }
+    elseif ([IO.Path]::IsPathRooted($ConfiguredPath)) {
+        $ConfiguredPath
+    }
+    else {
+        Join-Path $repoRoot $ConfiguredPath
+    }
+    return [IO.Path]::GetFullPath($path)
+}
+
 function Invoke-Dotnet {
     param(
         [Parameter(Mandatory)]
@@ -50,7 +77,8 @@ function Invoke-Dotnet {
     }
     foreach ($line in $output) {
         $lineText = [string]$line
-        if ($lineText -match 'onnxruntime|Schema error:|System.Management.Automation.RemoteException') {
+        if ([string]::IsNullOrWhiteSpace($lineText) -or
+            $lineText -match 'onnxruntime|Schema error:|System.Management.Automation.RemoteException') {
             continue
         }
         Write-Host $lineText
@@ -169,7 +197,7 @@ function Test-M2b {
     $directory = Get-MilestoneDirectory 'M2b'
     $database = Join-Path $directory 'separation.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    $model = Join-Path $repoRoot 'samples\demucs\htdemucs.onnx'
+    $model = Resolve-RepositoryPath $M2bModelPath 'models\separation\htdemucs\htdemucs.onnx'
     Require-Model -Path $model -Description 'M2b HT-Demucs'
     Invoke-AppSmoke -Description 'M2b separation smoke' -CommandArguments @(
         '--separate-smoke', $database, $workspace, $model
@@ -193,8 +221,8 @@ function Test-M4 {
     $directory = Get-MilestoneDirectory 'M4'
     $database = Join-Path $directory 'community1.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    $segmentationModel = Join-Path $repoRoot 'samples\speaker-diarization-community-1-onnx\segmentation-community-1.onnx'
-    $embeddingModel = Join-Path $repoRoot 'samples\speaker-diarization-community-1-onnx\embedding_model.onnx'
+    $segmentationModel = Resolve-RepositoryPath $M4SegmentationModelPath 'models\diarization\community-1\segmentation-community-1.onnx'
+    $embeddingModel = Resolve-RepositoryPath $M4EmbeddingModelPath 'models\diarization\community-1\embedding_model.onnx'
     Require-Model -Path $segmentationModel -Description 'M4 Community-1 segmentation'
     Require-Model -Path $embeddingModel -Description 'M4 Community-1 embedding'
     Invoke-AppSmoke -Description 'M4 Community-1 ONNX diarization smoke' -CommandArguments @(
@@ -208,12 +236,7 @@ function Test-M5 {
     $directory = Get-MilestoneDirectory 'M5'
     $database = Join-Path $directory 'identification.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    $model = if ([string]::IsNullOrWhiteSpace($M5ModelPath)) {
-        Join-Path $repoRoot 'samples\spkrec-ecapa-voxceleb-onnx\voxceleb.onnx'
-    }
-    else {
-        [IO.Path]::GetFullPath($M5ModelPath)
-    }
+    $model = Resolve-RepositoryPath $M5ModelPath 'models\speaker-identification\ecapa\ecapa-speaker-v1.onnx'
     Require-Model -Path $model -Description 'M5 ECAPA two-input'
     Invoke-AppSmoke -Description 'M5 ECAPA ONNX identification smoke' -CommandArguments @(
         '--identify-onnx-smoke', $database, $workspace, $model
@@ -226,7 +249,7 @@ function Test-M6 {
     $directory = Get-MilestoneDirectory 'M6'
     $database = Join-Path $directory 'transcription.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    $modelDirectory = Join-Path $repoRoot 'samples\whisper-large-v3-turbo'
+    $modelDirectory = Resolve-RepositoryPath $M6ModelDirectory 'models\transcription\whisper-large-v3-turbo'
     Require-Model -Path (Join-Path $modelDirectory 'onnx\encoder_model.onnx') -Description 'M6 Whisper encoder'
     Require-Model -Path (Join-Path $modelDirectory 'onnx\decoder_model.onnx') -Description 'M6 Whisper decoder'
     Require-Model -Path (Join-Path $modelDirectory 'vocab.json') -Description 'M6 Whisper vocabulary'

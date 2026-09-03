@@ -42,13 +42,14 @@ public sealed class SqlitePipelineJobCatalog : IPipelineJobCatalog
         return jobs;
     }
 
-    public async Task<IReadOnlyList<PipelineJobRecord>> ListQueuedAsync(
+    public async Task<IReadOnlyList<PipelineJobRecord>> ListRecoverableAsync(
         CancellationToken cancellationToken = default)
     {
         await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT payload_json FROM pipeline_jobs WHERE status = $status ORDER BY queued_at, job_id;";
-        command.Parameters.AddWithValue("$status", PipelineJobStatus.Queued.ToString());
+        command.CommandText = "SELECT payload_json FROM pipeline_jobs WHERE status IN ($queued, $running) ORDER BY queued_at, job_id;";
+        command.Parameters.AddWithValue("$queued", PipelineJobStatus.Queued.ToString());
+        command.Parameters.AddWithValue("$running", PipelineJobStatus.Running.ToString());
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         var jobs = new List<PipelineJobRecord>();

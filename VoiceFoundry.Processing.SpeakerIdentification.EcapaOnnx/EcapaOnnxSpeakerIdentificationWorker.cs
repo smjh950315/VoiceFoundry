@@ -94,7 +94,7 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
             throw new ArgumentOutOfRangeException(nameof(arguments.Threshold));
     }
 
-    private static int ValidateModel(CyhOrtModelSession session)
+    internal static int ValidateModel(CyhOrtModelSession session)
     {
         if (session.Inputs.Count != 2)
             throw new InvalidDataException($"The ECAPA ONNX model must have two inputs; found {session.Inputs.Count}.");

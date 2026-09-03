@@ -1,0 +1,46 @@
+name: VoiceFoundry validation
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        shell: pwsh
+        run: dotnet restore VoiceFoundry.sln --force --no-cache -m:1
+
+      - name: Build
+        shell: pwsh
+        run: dotnet build VoiceFoundry.sln --configuration Debug --nologo -m:1 --no-restore
+
+      - name: Run model-free milestones
+        shell: pwsh
+        run: |
+          foreach ($milestone in @('M0', 'M1', 'M2', 'M3')) {
+            & .\scripts\Test-VoiceFoundry.ps1 -Milestone $milestone -NoBuild
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Run semantic validation fixtures
+        shell: pwsh
+        run: |
+          & .\scripts\Test-M7Validation.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\scripts\Test-M8Alignment.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\scripts\Test-M9QualityRules.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\scripts\Test-M14Workflow.ps1 -NoBuild
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

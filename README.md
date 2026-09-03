@@ -130,7 +130,7 @@ For a deterministic local model probe:
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-smoke <database-path> <workspace-directory> <model-path>
 ```
 
-The sample model is `samples/demucs/htdemucs.onnx`. Its large binary should be managed through the project's model-artifact policy (for example Git LFS or external model storage), rather than ordinary source history.
+The default local model path is `models/separation/htdemucs/htdemucs.onnx`. Its large binary remains outside ordinary source history; see the [local model guide](models/README.md).
 
 M3 provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
 
@@ -253,7 +253,7 @@ dotnet restore VoiceFoundry.sln --force --no-cache -m:1
 dotnet build VoiceFoundry.sln --nologo -m:1 --no-restore
 ```
 
-The solution targets .NET 8 and builds the Core, Data, `FFMpegAdaptor.Native`, Workers, and App projects. The companion C++ wrapper sources remain under `FFmpegWrapper.Native`; the managed solution consumes their packaged `CyhFFmpeg.NET` API through the adapter project.
+The solution targets .NET 8 and uses the SDK selection in `global.json` so local and CI builds resolve the same SDK feature band. It builds the Core, Data, `FFMpegAdaptor.Native`, Workers, App, Web, and validation projects. The companion C++ wrapper sources remain under `FFmpegWrapper.Native`; the managed solution consumes their packaged `CyhFFmpeg.NET` API through the adapter project.
 
 To verify the SQLite data-management path:
 
@@ -276,21 +276,24 @@ Run one milestone without rebuilding, for example:
 .\scripts\Test-VoiceFoundry.ps1 -Milestone M4 -NoBuild
 ```
 
-If the local M5 artifact is not the required two-input ECAPA export, provide a
-compatible model explicitly. Verified sources and hashes are listed in
-[the local model guide](models/README.md):
+The runner defaults to the documented paths under `models/`. Any model path can
+be overridden explicitly with `-M2bModelPath`, `-M4SegmentationModelPath`,
+`-M4EmbeddingModelPath`, `-M5ModelPath`, or `-M6ModelDirectory`. Verified ECAPA
+sources and hashes are listed in [the local model guide](models/README.md):
 
 ```powershell
 .\scripts\Test-VoiceFoundry.ps1 -Milestone M5 -NoBuild -M5ModelPath <two-input-ecapa-model.onnx>
 ```
 
 The scripts write databases, JSON results, and generated audio below
-`.dotnet\milestones`. M4, M5, and M6 require the model files already
-present under `samples`; these smoke tests prove loading, inference, output,
+`.dotnet\milestones`. M2b and M4-M6 require the model files already
+present under `models`; these smoke tests prove loading, inference, output,
 and persistence, not representative speech quality. M7 is intentionally
 separate because its audio, labels, and completed run artifacts are supplied
 by the user; invoke it explicitly with `-Milestone M7 -M7ManifestPath <manifest>`.
 M8 and M9 are included in `All` and run their deterministic alignment and quality fixtures.
+The model-free M0-M3 checks, M7-M9 semantic fixtures, M14 durable-workflow
+regression, and full solution build also run in `.github/workflows/validation.yml`.
 
 ## Documentation
 

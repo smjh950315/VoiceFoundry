@@ -11,8 +11,8 @@ public interface IPipelineJobCatalog
     /// <summary>Lists jobs in newest-first order.</summary>
     Task<IReadOnlyList<PipelineJobRecord>> ListAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Lists jobs that should be recovered by the background executor.</summary>
-    Task<IReadOnlyList<PipelineJobRecord>> ListQueuedAsync(CancellationToken cancellationToken = default);
+    /// <summary>Lists queued or running jobs whose lifecycle must be recovered by the background executor.</summary>
+    Task<IReadOnlyList<PipelineJobRecord>> ListRecoverableAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Creates or updates one job snapshot.</summary>
     Task UpsertAsync(PipelineJobRecord job, CancellationToken cancellationToken = default);

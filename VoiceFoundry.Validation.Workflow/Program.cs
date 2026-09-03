@@ -2,9 +2,11 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Data.Sqlite;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
+using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Processing.Alignment.Proportional;
@@ -23,10 +25,12 @@ internal static class Program
             VerifySharedAudioResampling();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
+            await VerifyDatabaseSchemaVersionAsync(root);
             var assets = CreateAssets(root);
             await VerifySuccessfulPipelineAndRerunsAsync(root, assets);
             await VerifyFailureAsync(root, assets);
             await VerifyCancellationAsync(root, assets);
+            await VerifyInterruptedJobRecoveryAsync(root, assets);
             Console.WriteLine($"M14 workflow validation passed: {root}");
             return 0;
         }
@@ -49,6 +53,44 @@ internal static class Program
         var resampled = WaveAudioReader.ResampleLinear(source, sourceRate, targetRate);
         Assert(resampled.Length == targetRate * seconds, "Long-audio resampling produced an incorrect sample count.");
         Assert(Math.Abs(resampled[^1] - source[^1]) < 0.001, "Long-audio resampling did not preserve the end of the waveform.");
+    }
+
+    private static async Task VerifyDatabaseSchemaVersionAsync(string root)
+    {
+        var currentPath = Path.Combine(root, "schema-current.sqlite");
+        var currentCatalog = new SqliteSourceCatalog(currentPath);
+        await currentCatalog.UpsertAsync(new SourceMedia
+        {
+            Id = "schema-source",
+            Path = Path.Combine(root, "schema-source.wav"),
+            FileName = "schema-source.wav",
+        });
+        await using (var connection = new SqliteConnection($"Data Source={currentPath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version;";
+            Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 1, "A newly initialized catalog did not persist schema version 1.");
+        }
+
+        var futurePath = Path.Combine(root, "schema-future.sqlite");
+        await using (var connection = new SqliteConnection($"Data Source={futurePath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version = 2;";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var futureCatalog = new SqliteSourceCatalog(futurePath);
+        await ExpectAsync<InvalidDataException>(
+            () => futureCatalog.UpsertAsync(new SourceMedia
+            {
+                Id = "future-source",
+                Path = Path.Combine(root, "future-source.wav"),
+                FileName = "future-source.wav",
+            }),
+            "A database from a newer schema version was not rejected.");
     }
 
     private static async Task VerifySuccessfulPipelineAndRerunsAsync(string root, FixtureAssets assets)
@@ -114,6 +156,52 @@ internal static class Program
             () => services.GetRequiredService<AvailablePipelineExecutor>().ExecuteAsync(source, "cancel-run", _ => Task.CompletedTask, cancellation.Token),
             "Pipeline cancellation was not propagated.");
         Assert(await services.GetRequiredService<ISpeechIntervalCatalog>().GetAsync("cancel-run") is null, "Cancelled VAD output was persisted.");
+    }
+
+    private static async Task VerifyInterruptedJobRecoveryAsync(string root, FixtureAssets assets)
+    {
+        await using var services = BuildServices(
+            Path.Combine(root, "recovery.sqlite"),
+            Path.Combine(root, "recovery-output"),
+            assets);
+        var catalog = services.GetRequiredService<IPipelineJobCatalog>();
+        var interruptedJob = new PipelineJobRecord
+        {
+            JobId = "interrupted-job",
+            SourceId = "source-from-previous-process",
+            Profile = AvailablePipelineExecutor.Profile,
+            Status = PipelineJobStatus.Running,
+            QueuedAt = DateTimeOffset.UtcNow.AddMinutes(-2),
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            UpdatedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            CurrentStage = PipelineStage.Transcribe,
+            Message = "Running Transcribe.",
+        };
+        await catalog.UpsertAsync(interruptedJob);
+
+        var manager = services.GetRequiredService<PipelineJobManager>();
+        await manager.StartAsync(CancellationToken.None);
+        PipelineJobRecord? recovered = null;
+        try
+        {
+            for (var attempt = 0; attempt < 100; attempt++)
+            {
+                recovered = await catalog.GetAsync(interruptedJob.JobId);
+                if (recovered?.Status == PipelineJobStatus.Failed)
+                    break;
+                await Task.Delay(20);
+            }
+        }
+        finally
+        {
+            await manager.StopAsync(CancellationToken.None);
+        }
+
+        var recoveredJob = recovered ?? throw new InvalidOperationException("The orphaned running job disappeared during recovery.");
+        Assert(recoveredJob.Status == PipelineJobStatus.Failed, "An orphaned running job was not marked failed after restart.");
+        Assert(recoveredJob.FinishedAt is not null && recoveredJob.CurrentStage is null, "Recovered job lifecycle fields are incomplete.");
+        Assert(recoveredJob.Message?.Contains("interrupted", StringComparison.OrdinalIgnoreCase) == true, "Recovered job does not explain the interruption.");
+        Assert(await manager.DeleteAsync(interruptedJob.JobId), "A recovered job could not be removed after reaching a terminal state.");
     }
 
     private static ServiceProvider BuildServices(string databasePath, string outputRoot, FixtureAssets assets, bool failQuality = false, bool blockVad = false)

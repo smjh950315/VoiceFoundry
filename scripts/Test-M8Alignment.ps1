@@ -112,6 +112,7 @@ try {
     }
 
     Write-Host 'M8 alignment fixture passed: proportional word timing is persisted and invalid intervals are rejected.' -ForegroundColor Green
+    $global:LASTEXITCODE = 0
 }
 finally {
     if (Test-Path -LiteralPath $fixtureRoot) {
