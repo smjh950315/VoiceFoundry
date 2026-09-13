@@ -84,8 +84,10 @@ hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; its
 `Microsoft.Data.Sqlite.Core 8.0.8` dependency is restored from the configured
 external NuGet source. `.dotnet/nuget-packages` is only an ignored project-local
 cache when `NUGET_PACKAGES` is set;
-`CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET`
-is declared only by `CyhOrtAdapter.Native`. The `CyhOrt.NET` source checkout is
+`CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET` 2.0.0
+is declared only by `CyhOrtAdapter.Native`. The adapter owns an environment and
+a separate model session, using the package's matching ABI 2 native runtime.
+The `CyhOrt.NET` source checkout is
 used for API inspection only and is not referenced by this solution.
 
 The M1 extraction command is:

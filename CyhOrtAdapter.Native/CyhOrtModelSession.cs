@@ -25,6 +25,7 @@ public sealed record NativeFloatTensor(
 public sealed class CyhOrtModelSession : IDisposable
 {
     private readonly CyhOrtEnvironment _environment;
+    private readonly CyhOrtSession _session;
     private readonly IReadOnlyList<NativeModelValueInfo> _inputs;
     private readonly IReadOnlyList<NativeModelValueInfo> _outputs;
     private bool _disposed;
@@ -42,18 +43,19 @@ public sealed class CyhOrtModelSession : IDisposable
             CyhOrtLoggingLevel.Fatal);
         try
         {
-            _environment.LoadModel(fullPath);
-            _inputs = ReadValueInfo(_environment.GetInputInfo());
-            _outputs = ReadValueInfo(_environment.GetOutputInfo());
+            _session = _environment.CreateSession(fullPath);
+            _inputs = ReadValueInfo(_session.GetInputInfo());
+            _outputs = ReadValueInfo(_session.GetOutputInfo());
+
+            if (_inputs.Count == 0 || _outputs.Count == 0)
+                throw new InvalidDataException("The ONNX model has no tensor inputs or outputs.");
         }
         catch
         {
+            _session?.Dispose();
             _environment.Dispose();
             throw;
         }
-
-        if (_inputs.Count == 0 || _outputs.Count == 0)
-            throw new InvalidDataException("The ONNX model has no tensor inputs or outputs.");
     }
 
     public IReadOnlyList<NativeModelValueInfo> Inputs => _inputs;
@@ -86,7 +88,7 @@ public sealed class CyhOrtModelSession : IDisposable
         if (tensorInputs.Count != _inputs.Count)
             throw new NotSupportedException($"The ONNX model requires {_inputs.Count} inputs, but {tensorInputs.Count} were supplied.");
 
-        using var inputs = _environment.CreateTensorArray();
+        using var inputs = _session.CreateTensorArray();
         var memories = new List<IDisposable>(tensorInputs.Count);
         var tensors = new List<IDisposable>(tensorInputs.Count);
         try
@@ -116,9 +118,9 @@ public sealed class CyhOrtModelSession : IDisposable
                         nameof(tensorInputs));
                 }
 
-                var memory = _environment.AllocateMemory(checked((ulong)tensorInput.Data.Length));
+                var memory = _session.AllocateMemory(checked((ulong)tensorInput.Data.Length));
                 memory.Write(tensorInput.Data);
-                var tensor = _environment.CreateTensor(
+                var tensor = _session.CreateTensor(
                     memory,
                     tensorInput.Shape.ToArray(),
                     tensorInput.ElementType switch
@@ -133,7 +135,7 @@ public sealed class CyhOrtModelSession : IDisposable
                 inputs.Add(tensor);
             }
 
-            using var outputs = _environment.Run(inputs);
+            using var outputs = _session.Run(inputs);
             using var output = outputs.GetTensor(0);
 
             if (output.ElementType != CyhOrtTensorElementType.Float)
@@ -161,6 +163,7 @@ public sealed class CyhOrtModelSession : IDisposable
             return;
 
         _disposed = true;
+        _session.Dispose();
         _environment.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -180,29 +183,11 @@ public sealed class CyhOrtModelSession : IDisposable
             value.TypeName))
         .ToArray();
 
-    private static long[] MapShape(object shape)
-    {
-        // CyhOrt.NET 1.0.0 packages exist with both a fixed long[] shape and
-        // a newer symbolic-shape record array. Keep this adapter source-level
-        // compatible with either package contract without leaking either type.
-        if (shape is IEnumerable<long> fixedShape)
-            return fixedShape.Select(dimension => dimension > 0 ? dimension : -1).ToArray();
-
-        if (shape is not System.Collections.IEnumerable symbolicShape)
-            return Array.Empty<long>();
-
-        return symbolicShape.Cast<object>()
-            .Select(dimension =>
-            {
-                var type = dimension.GetType().GetProperty("Type")?.GetValue(dimension)?.ToString();
-                var length = dimension.GetType().GetProperty("Length")?.GetValue(dimension);
-                return string.Equals(type, "Integer", StringComparison.Ordinal) &&
-                       length is long integerLength && integerLength > 0
-                    ? integerLength
-                    : -1;
-            })
-            .ToArray();
-    }
+    private static long[] MapShape(IReadOnlyList<CyhOrtShapeValue> shape) => shape
+        .Select(dimension => dimension.Type == CyhOrtShapeValueType.Integer && dimension.Length > 0
+            ? dimension.Length
+            : -1)
+        .ToArray();
 
     private void ThrowIfDisposed()
     {
