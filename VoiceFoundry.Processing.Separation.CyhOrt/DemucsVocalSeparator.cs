@@ -136,9 +136,12 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
                 nameof(arguments.Target));
     }
 
-    private static void ValidateModel(CyhOrtModelSession session)
+    internal static void ValidateModel(CyhOrtModelSession session)
     {
-        var input = session.Inputs.Single();
+        if (session.Inputs.Count != 1)
+            throw new InvalidDataException($"The HT-Demucs ONNX model must have exactly one input; found {session.Inputs.Count}.");
+
+        var input = session.Inputs[0];
         if (!string.Equals(input.Name, "mix", StringComparison.Ordinal) ||
             input.ElementType != NativeTensorElementType.Float32 ||
             !input.Shape.SequenceEqual(new long[] { 1, ModelChannels, ModelSamples }))

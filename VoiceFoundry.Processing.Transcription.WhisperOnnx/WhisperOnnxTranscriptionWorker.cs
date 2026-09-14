@@ -130,7 +130,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
         }
     }
 
-    private static void ValidateEncoder(CyhOrtModelSession session)
+    internal static void ValidateEncoder(CyhOrtModelSession session)
     {
         if (session.Inputs.Count != 1 || session.Inputs[0].Name != "input_features" ||
             session.Inputs[0].ElementType != NativeTensorElementType.Float32 ||
@@ -142,7 +142,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             throw new InvalidDataException("The Whisper encoder has no rank-3 float32 hidden-state output.");
     }
 
-    private static int ValidateDecoder(CyhOrtModelSession session)
+    internal static int ValidateDecoder(CyhOrtModelSession session)
     {
         var inputIds = session.Inputs.FirstOrDefault(value => value.Name == "input_ids");
         var hiddenStates = session.Inputs.FirstOrDefault(value => value.Name == "encoder_hidden_states");

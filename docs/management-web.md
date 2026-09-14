@@ -20,7 +20,7 @@ $env:VoiceFoundry__AdminPassword = "change-this-before-use"
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ```
 
-`/health/live` and `/health/ready` remain anonymous for process and readiness probes. Liveness only proves that the process responds. Readiness verifies the database, output paths, registered providers, and every model/executable/enrollment file required through `VoiceFoundry:Pipeline:MaximumAutomaticStage`; it returns HTTP 503 with a stage report when that configured profile is incomplete. The same report is visible on `/Readiness`. All catalog pages are protected in production.
+`/health/live` and `/health/ready` remain anonymous for process and readiness probes. Liveness only proves that the process responds. Readiness verifies the database, output paths, registered providers, and every model/executable/enrollment file required through `VoiceFoundry:Pipeline:MaximumAutomaticStage`. ONNX-backed stages additionally create each configured model-role session and validate its graph contract through the selected CPU/OpenVINO profile; model filenames, roles, and provider/device diagnostics are reported without exposing absolute deployment paths. It returns HTTP 503 with a stage report when that configured profile is incomplete or incompatible. The same report is visible on `/Readiness`. All catalog pages are protected in production.
 
 ## Current scope
 

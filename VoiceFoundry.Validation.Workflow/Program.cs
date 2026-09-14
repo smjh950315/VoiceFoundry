@@ -29,6 +29,7 @@ internal static class Program
             Directory.CreateDirectory(root);
             await VerifyDatabaseSchemaVersionAsync(root);
             var assets = CreateAssets(root);
+            await VerifyReadinessProbeGatingAsync(root, assets);
             await VerifySuccessfulPipelineAndRerunsAsync(root, assets);
             await VerifyFailureAsync(root, assets);
             await VerifyCancellationAsync(root, assets);
@@ -185,6 +186,43 @@ internal static class Program
         await ExpectAsync<InvalidOperationException>(() => export.ExportSelectedAsync("blocked", exportRoot, "m14"), "Ineligible export was not blocked.");
     }
 
+    private static async Task VerifyReadinessProbeGatingAsync(string root, FixtureAssets assets)
+    {
+        var readyProbes = new IPipelineStageReadinessProbe[]
+        {
+            new FixtureReadinessProbe(PipelineStage.SpeakerIdentification, true, "ECAPA fixture ready."),
+            new FixtureReadinessProbe(PipelineStage.Transcribe, true, "Whisper fixture ready."),
+        };
+        await using (var services = BuildServices(
+            Path.Combine(root, "readiness-ready.sqlite"),
+            Path.Combine(root, "readiness-ready-output"),
+            assets,
+            readinessProbes: readyProbes))
+        {
+            var report = await services.GetRequiredService<IPipelineReadinessService>().GetAsync();
+            Assert(report.Ready, "Ready provider probes did not satisfy the configured full pipeline profile.");
+        }
+
+        var failingProbes = new IPipelineStageReadinessProbe[]
+        {
+            new FixtureReadinessProbe(PipelineStage.SpeakerIdentification, true, "ECAPA fixture ready."),
+            new FixtureReadinessProbe(PipelineStage.Transcribe, false, "Whisper decoder contract failed."),
+        };
+        await using (var services = BuildServices(
+            Path.Combine(root, "readiness-failed.sqlite"),
+            Path.Combine(root, "readiness-failed-output"),
+            assets,
+            readinessProbes: failingProbes))
+        {
+            var report = await services.GetRequiredService<IPipelineReadinessService>().GetAsync();
+            var transcription = report.Stages.Single(stage => stage.Stage == PipelineStage.Transcribe);
+            Assert(!report.Ready && !transcription.Ready, "A failed required ONNX provider probe did not fail readiness.");
+            Assert(
+                transcription.Message.Contains("Whisper decoder contract failed", StringComparison.Ordinal),
+                "Readiness did not preserve the failing provider probe diagnostic.");
+        }
+    }
+
     private static async Task VerifyFailureAsync(string root, FixtureAssets assets)
     {
         await using var services = BuildServices(Path.Combine(root, "failure.sqlite"), Path.Combine(root, "failure-output"), assets, failQuality: true);
@@ -252,7 +290,13 @@ internal static class Program
         Assert(await manager.DeleteAsync(interruptedJob.JobId), "A recovered job could not be removed after reaching a terminal state.");
     }
 
-    private static ServiceProvider BuildServices(string databasePath, string outputRoot, FixtureAssets assets, bool failQuality = false, bool blockVad = false)
+    private static ServiceProvider BuildServices(
+        string databasePath,
+        string outputRoot,
+        FixtureAssets assets,
+        bool failQuality = false,
+        bool blockVad = false,
+        IReadOnlyList<IPipelineStageReadinessProbe>? readinessProbes = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -280,6 +324,8 @@ internal static class Program
         if (failQuality) collection.AddScoped<IQualityWorker, FailingQualityWorker>();
         else collection.AddScoped<IQualityWorker, RulesQualityWorker>();
         collection.AddScoped<IExportWorker, WavDatasetExportWorker>();
+        foreach (var probe in readinessProbes ?? Array.Empty<IPipelineStageReadinessProbe>())
+            collection.AddSingleton<IPipelineStageReadinessProbe>(probe);
         collection.AddVoiceFoundryManagement(configuration);
         return collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -409,5 +455,20 @@ internal static class Program
         public PipelineStage Stage => PipelineStage.Quality;
         public Task<WorkerResult<IReadOnlyList<VoiceSegment>>> RunAsync(QualityArguments arguments, CancellationToken cancellationToken = default) =>
             Task.FromResult(WorkerResult<IReadOnlyList<VoiceSegment>>.Failed("Intentional M14 quality failure.", "M14Failure"));
+    }
+
+    private sealed class FixtureReadinessProbe(
+        PipelineStage stage,
+        bool ready,
+        string message) : IPipelineStageReadinessProbe
+    {
+        public PipelineStage Stage { get; } = stage;
+
+        public ValueTask<PipelineStageReadinessProbeResult> CheckAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(new PipelineStageReadinessProbeResult(ready, message));
+        }
     }
 }

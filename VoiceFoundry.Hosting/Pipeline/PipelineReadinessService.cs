@@ -31,18 +31,36 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         var databaseReady = await CheckDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var pipelineOutputReady = Directory.Exists(_pipeline.OutputRoot);
         var datasetOutputReady = Directory.Exists(_export.OutputRoot) || Directory.Exists(Path.GetDirectoryName(_export.OutputRoot));
+        var separationFilesReady = CheckSeparationFiles();
+        var separationUsesOnnx = _pipeline.EnableSeparation &&
+            string.Equals(_pipeline.SeparationBackend, "cyh_ort", StringComparison.OrdinalIgnoreCase);
+        var separationProviderReadiness = separationUsesOnnx && separationFilesReady
+            ? await CheckProviderAsync(PipelineStage.Separate, cancellationToken).ConfigureAwait(false)
+            : null;
+        var diarizationFilesReady = CheckDiarizationFiles();
+        var diarizationUsesOnnx = string.Equals(
+            _pipeline.DiarizationBackend,
+            "community1_onnx",
+            StringComparison.OrdinalIgnoreCase);
+        var diarizationProviderReadiness = diarizationUsesOnnx && diarizationFilesReady
+            ? await CheckProviderAsync(PipelineStage.Diarize, cancellationToken).ConfigureAwait(false)
+            : null;
         var speakerFilesReady = CheckSpeakerFiles();
         var speakerProviderReadiness = speakerFilesReady
             ? await CheckProviderAsync(PipelineStage.SpeakerIdentification, cancellationToken).ConfigureAwait(false)
+            : null;
+        var whisperFilesReady = CheckWhisperFiles();
+        var transcriptionProviderReadiness = whisperFilesReady
+            ? await CheckProviderAsync(PipelineStage.Transcribe, cancellationToken).ConfigureAwait(false)
             : null;
         await using var scope = _scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var stages = new[]
         {
             Check(PipelineStage.Extract, true, services.GetService<IAudioExtractor>() is not null, "FFmpeg extraction provider registered."),
-            CheckSeparation(services),
+            CheckSeparation(services, separationFilesReady, separationProviderReadiness),
             Check(PipelineStage.Vad, true, _pipeline.IsStageConfigured(PipelineStage.Vad) && services.GetService<IVadWorker>() is not null && CheckVadFiles(), VadMessage()),
-            Check(PipelineStage.Diarize, true, _pipeline.IsStageConfigured(PipelineStage.Diarize) && services.GetService<IDiarizationWorker>() is not null && CheckDiarizationFiles(), DiarizationMessage()),
+            CheckDiarization(services, diarizationFilesReady, diarizationProviderReadiness),
             Check(
                 PipelineStage.SpeakerIdentification,
                 true,
@@ -53,7 +71,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
                 speakerFilesReady
                     ? speakerProviderReadiness?.Message ?? "No speaker-identification provider readiness probe is registered."
                     : "ECAPA model, enrollment audio, target speaker, and provider are required."),
-            Check(PipelineStage.Transcribe, true, _pipeline.IsStageConfigured(PipelineStage.Transcribe) && services.GetService<ITranscriptionWorker>() is not null && CheckWhisperFiles(), "Whisper model directory and provider are required."),
+            CheckTranscription(services, whisperFilesReady, transcriptionProviderReadiness),
             Check(PipelineStage.Align, true, _pipeline.IsStageConfigured(PipelineStage.Align) && services.GetService<IWordAlignmentWorker>() is not null, "Proportional alignment provider registered."),
             Check(PipelineStage.Quality, true, _pipeline.IsStageConfigured(PipelineStage.Quality) && services.GetService<IQualityWorker>() is not null, "Rules quality provider registered."),
             new PipelineStageReadiness { Stage = PipelineStage.Review, Ready = services.GetService<VoiceFoundry.Application.Management.ISegmentManagementService>() is not null, Message = "Manual review and authorization workflow." },
@@ -81,17 +99,33 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         Message = ready ? message : $"Not ready: {message}",
     };
 
-    private PipelineStageReadiness CheckSeparation(IServiceProvider services)
+    private PipelineStageReadiness CheckSeparation(
+        IServiceProvider services,
+        bool filesReady,
+        PipelineStageReadinessProbeResult? providerReadiness)
     {
         if (!_pipeline.EnableSeparation)
             return new PipelineStageReadiness { Stage = PipelineStage.Separate, Ready = true, Message = "Optional source separation is disabled." };
-        var filesReady = string.Equals(_pipeline.SeparationBackend, "python", StringComparison.OrdinalIgnoreCase)
-            ? File.Exists(_pipeline.SeparationExecutablePath)
-            : File.Exists(_pipeline.SeparationModelPath);
+
+        var usesOnnx = string.Equals(_pipeline.SeparationBackend, "cyh_ort", StringComparison.OrdinalIgnoreCase);
+        var providerReady = !usesOnnx || providerReadiness?.Ready == true;
+        var message = !filesReady
+            ? "Configured separation model/executable and provider are required."
+            : usesOnnx
+                ? providerReadiness?.Message ?? "No HT-Demucs ONNX readiness probe is registered."
+                : "Configured Python separation executable and provider are ready.";
         return Check(PipelineStage.Separate, true,
-            _pipeline.IsStageConfigured(PipelineStage.Separate) && services.GetService<IVocalSeparator>() is not null && filesReady,
-            "Configured separation model/executable and provider are required.");
+            _pipeline.IsStageConfigured(PipelineStage.Separate) &&
+                services.GetService<IVocalSeparator>() is not null &&
+                filesReady &&
+                providerReady,
+            message);
     }
+
+    private bool CheckSeparationFiles() => !_pipeline.EnableSeparation ||
+        (string.Equals(_pipeline.SeparationBackend, "python", StringComparison.OrdinalIgnoreCase)
+            ? File.Exists(_pipeline.SeparationExecutablePath)
+            : File.Exists(_pipeline.SeparationModelPath));
 
     private bool CheckVadFiles() => !string.Equals(_pipeline.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase) || File.Exists(_pipeline.VadExecutablePath);
 
@@ -105,6 +139,28 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
     private string DiarizationMessage() => string.Equals(_pipeline.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase)
         ? "Community-1 segmentation/embedding models and provider are required."
         : "Single-speaker development provider registered.";
+
+    private PipelineStageReadiness CheckDiarization(
+        IServiceProvider services,
+        bool filesReady,
+        PipelineStageReadinessProbeResult? providerReadiness)
+    {
+        var usesOnnx = string.Equals(_pipeline.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase);
+        var providerReady = !usesOnnx || providerReadiness?.Ready == true;
+        var message = !filesReady
+            ? DiarizationMessage()
+            : usesOnnx
+                ? providerReadiness?.Message ?? "No Community-1 ONNX readiness probe is registered."
+                : DiarizationMessage();
+        return Check(
+            PipelineStage.Diarize,
+            true,
+            _pipeline.IsStageConfigured(PipelineStage.Diarize) &&
+                services.GetService<IDiarizationWorker>() is not null &&
+                filesReady &&
+                providerReady,
+            message);
+    }
 
     private bool CheckSpeakerFiles() => File.Exists(_pipeline.SpeakerIdentificationModelPath) && _pipeline.EnrollmentAudioPaths.All(File.Exists);
 
@@ -139,6 +195,24 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
             File.Exists(Path.Combine(root, "onnx", "decoder_model.onnx")) &&
             File.Exists(Path.Combine(root, "vocab.json")) &&
             File.Exists(Path.Combine(root, "generation_config.json"));
+    }
+
+    private PipelineStageReadiness CheckTranscription(
+        IServiceProvider services,
+        bool filesReady,
+        PipelineStageReadinessProbeResult? providerReadiness)
+    {
+        var message = !filesReady
+            ? "Whisper model directory and provider are required."
+            : providerReadiness?.Message ?? "No Whisper ONNX readiness probe is registered.";
+        return Check(
+            PipelineStage.Transcribe,
+            true,
+            _pipeline.IsStageConfigured(PipelineStage.Transcribe) &&
+                services.GetService<ITranscriptionWorker>() is not null &&
+                filesReady &&
+                providerReadiness?.Ready == true,
+            message);
     }
 
     private async Task<bool> CheckDatabaseAsync(CancellationToken cancellationToken)

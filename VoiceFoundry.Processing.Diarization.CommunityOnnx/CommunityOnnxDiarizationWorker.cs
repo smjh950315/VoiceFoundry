@@ -111,9 +111,12 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             throw new ArgumentOutOfRangeException(nameof(arguments.EmbeddingDistanceThreshold));
     }
 
-    private static void ValidateSegmentationModel(CyhOrtModelSession session)
+    internal static void ValidateSegmentationModel(CyhOrtModelSession session)
     {
-        var input = session.Inputs.Single();
+        if (session.Inputs.Count != 1)
+            throw new InvalidDataException($"The Community-1 segmentation model must have exactly one input; found {session.Inputs.Count}.");
+
+        var input = session.Inputs[0];
         if (input.ElementType != NativeTensorElementType.Float32 || input.Shape.Count != 3)
             throw new InvalidDataException("The Community-1 segmentation input must be a float32 rank-three tensor.");
 
@@ -122,9 +125,12 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             throw new InvalidDataException("The Community-1 segmentation output must be a float32 [batch,frames,7] tensor.");
     }
 
-    private static void ValidateEmbeddingModel(CyhOrtModelSession session)
+    internal static void ValidateEmbeddingModel(CyhOrtModelSession session)
     {
-        var input = session.Inputs.Single();
+        if (session.Inputs.Count != 1)
+            throw new InvalidDataException($"The Community-1 embedding model must have exactly one input; found {session.Inputs.Count}.");
+
+        var input = session.Inputs[0];
         if (input.ElementType != NativeTensorElementType.Float32 || input.Shape.Count != 3 || input.Shape[^1] != 80)
             throw new InvalidDataException("The Community-1 embedding input must be a float32 [batch,frames,80] tensor.");
 

@@ -37,14 +37,11 @@ public static class Program
         RegisterVadWorker(builder.Services, builder.Configuration);
         RegisterDiarizationWorker(builder.Services, builder.Configuration);
         builder.Services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
-        builder.Services.AddSingleton<IPipelineStageReadinessProbe>(services =>
-            new EcapaOnnxReadinessProbe(
-                services.GetRequiredService<VoiceFoundryPipelineOptions>().SpeakerIdentificationModelPath,
-                services.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>()));
         builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         builder.Services.AddScoped<IQualityWorker, RulesQualityWorker>();
         builder.Services.AddScoped<IExportWorker, WavDatasetExportWorker>();
+        RegisterOnnxReadinessProbes(builder.Services);
         #endregion
 
         builder.Services.AddVoiceFoundryManagement(builder.Configuration);
@@ -144,6 +141,39 @@ public static class Program
                 new Claim(ClaimTypes.Role, "Administrator"),
             },
             CookieAuthenticationDefaults.AuthenticationScheme));
+
+    private static void RegisterOnnxReadinessProbes(IServiceCollection services)
+    {
+        services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
+        {
+            var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
+            return new DemucsOnnxReadinessProbe(
+                options.SeparationModelPath,
+                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+        });
+        services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
+        {
+            var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
+            return new CommunityOnnxReadinessProbe(
+                options.DiarizationSegmentationModelPath,
+                options.DiarizationEmbeddingModelPath,
+                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+        });
+        services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
+        {
+            var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
+            return new EcapaOnnxReadinessProbe(
+                options.SpeakerIdentificationModelPath,
+                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+        });
+        services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
+        {
+            var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
+            return new WhisperOnnxReadinessProbe(
+                options.TranscriptionModelPath,
+                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+        });
+    }
 
     private static void RegisterVadWorker(IServiceCollection services, IConfiguration configuration)
     {
