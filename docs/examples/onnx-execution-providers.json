@@ -1,0 +1,32 @@
+{
+  "VoiceFoundry": {
+    "Onnx": {
+      "Default": {
+        "Provider": "cpu"
+      },
+      "Profiles": {
+        "Separation": {
+          "Provider": "openvino",
+          "Device": "GPU"
+        },
+        "DiarizationSegmentation": {
+          "Provider": "openvino",
+          "Device": "GPU"
+        },
+        "DiarizationEmbedding": {
+          "Provider": "cpu"
+        },
+        "SpeakerIdentification": {
+          "Provider": "cpu"
+        },
+        "TranscriptionEncoder": {
+          "Provider": "openvino",
+          "Device": "GPU"
+        },
+        "TranscriptionDecoder": {
+          "Provider": "cpu"
+        }
+      }
+    }
+  }
+}

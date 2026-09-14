@@ -1,3 +1,4 @@
+using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Models;
 
 namespace VoiceFoundry.Hosting;
@@ -5,6 +6,7 @@ namespace VoiceFoundry.Hosting;
 /// <summary>Resolved settings for the Web-managed runnable pipeline profile.</summary>
 public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
 {
+    public OnnxSessionPolicy OnnxSessionPolicy { get; init; } = OnnxSessionPolicy.CpuOnly;
     public PipelineStage MaximumAutomaticStage { get; init; } = PipelineStage.Diarize;
     public bool EnableSeparation { get; init; }
     public string SeparationBackend { get; init; } = "cyh_ort";

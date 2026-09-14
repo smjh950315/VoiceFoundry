@@ -1,3 +1,4 @@
+using CyhOrtAdapter.Native;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.Application.Management;
@@ -74,6 +75,11 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton(new VoiceFoundryDatabaseOptions(databasePath));
         services.AddSingleton(new VoiceFoundryDatasetExportOptions(datasetOutputPath));
         services.AddSingleton<IPipelineReadinessService, PipelineReadinessService>();
+        var onnxSessionPolicy = OnnxSessionPolicy.Parse(
+            key => configuration[key],
+            OnnxSessionProfiles.All);
+        services.AddSingleton(onnxSessionPolicy);
+        services.AddSingleton<IOnnxSessionFactory>(new ConfiguredOnnxSessionFactory(onnxSessionPolicy));
         var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
         var vadSampleRate = ParsePositiveInt(
             configuration["VoiceFoundry:Processing:VadSampleRate"],
@@ -99,6 +105,7 @@ public static class VoiceFoundryHostingExtensions
             throw new InvalidOperationException("Diarization embedding-distance threshold must be greater than 0 and less than 2.");
         services.AddSingleton(new VoiceFoundryPipelineOptions(pipelineOutputPath)
         {
+            OnnxSessionPolicy = onnxSessionPolicy,
             MaximumAutomaticStage = maximumAutomaticStage,
             EnableSeparation = enableSeparation,
             SeparationBackend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort",

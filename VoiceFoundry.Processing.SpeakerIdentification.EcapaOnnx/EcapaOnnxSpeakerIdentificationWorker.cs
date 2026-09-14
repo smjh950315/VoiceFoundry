@@ -14,6 +14,17 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
     private const int EmbeddingSize = 192;
     private const int MinimumClipSamples = SampleRate;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IOnnxSessionFactory _sessionFactory;
+
+    public EcapaOnnxSpeakerIdentificationWorker()
+        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+    {
+    }
+
+    public EcapaOnnxSpeakerIdentificationWorker(IOnnxSessionFactory sessionFactory)
+    {
+        _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+    }
 
     public string Name => "speaker-identification.ecapa-onnx";
 
@@ -28,7 +39,10 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
         try
         {
             ValidateArguments(arguments);
-            using var session = new CyhOrtModelSession(arguments.ModelPath!);
+            using var session = _sessionFactory.Create(
+                arguments.ModelPath!,
+                OnnxSessionProfiles.SpeakerIdentification,
+                "VoiceFoundry.SpeakerIdentification");
             var outputSize = ValidateModel(session);
             var audioCache = new Dictionary<string, float[]>(StringComparer.OrdinalIgnoreCase);
             var enrollmentEmbeddings = new List<float[]>(arguments.EnrollmentAudio.Count);

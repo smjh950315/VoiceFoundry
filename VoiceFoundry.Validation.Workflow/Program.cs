@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CyhOrtAdapter.Native;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
@@ -22,6 +23,7 @@ internal static class Program
     {
         try
         {
+            VerifyOnnxSessionPolicy();
             VerifySharedAudioResampling();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
@@ -39,6 +41,43 @@ internal static class Program
             Console.Error.WriteLine($"M14 workflow validation failed: {exception}");
             return 1;
         }
+    }
+
+    private static void VerifyOnnxSessionPolicy()
+    {
+        var cpuPolicy = OnnxSessionPolicy.Parse(_ => null, OnnxSessionProfiles.All);
+        Assert(
+            cpuPolicy.Resolve(OnnxSessionProfiles.Separation).Provider == OnnxExecutionProviderKind.Cpu,
+            "The default ONNX execution provider is not CPU.");
+
+        var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["VoiceFoundry:Onnx:Default:Provider"] = "openvino",
+            ["VoiceFoundry:Onnx:Default:Device"] = "gpu",
+            ["VoiceFoundry:Onnx:Profiles:SpeakerIdentification:Provider"] = "cpu",
+        };
+        var mixedPolicy = OnnxSessionPolicy.Parse(
+            key => settings.GetValueOrDefault(key),
+            OnnxSessionProfiles.All);
+        var separation = mixedPolicy.Resolve(OnnxSessionProfiles.Separation);
+        var speakerIdentification = mixedPolicy.Resolve(OnnxSessionProfiles.SpeakerIdentification);
+        Assert(
+            separation.Provider == OnnxExecutionProviderKind.OpenVino && separation.Device == "GPU",
+            "The default OpenVINO GPU profile was not normalized or inherited.");
+        Assert(
+            speakerIdentification.Provider == OnnxExecutionProviderKind.Cpu && speakerIdentification.Device is null,
+            "The per-role CPU override was not resolved.");
+
+        try
+        {
+            _ = OnnxExecutionProviderOptions.Parse("cpu", "GPU", "invalid-test");
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("An invalid CPU device setting was accepted.");
     }
 
     private static void VerifySharedAudioResampling()
@@ -111,8 +150,17 @@ internal static class Program
         Assert(qualityRerun.Segments.Single().Quality?.Accepted == true, "Quality rerun failed.");
         var alignmentRecord = await services.GetRequiredService<IWordAlignmentCatalog>().GetAsync("alignment-rerun");
         var qualityRecord = await services.GetRequiredService<IQualityAssessmentCatalog>().GetAsync("quality-rerun");
+        var speakerRecord = await services.GetRequiredService<ISpeakerMatchCatalog>().GetAsync("full-run");
+        var transcriptRecord = await services.GetRequiredService<ITranscriptCatalog>().GetAsync("full-run");
         Assert(alignmentRecord?.InputRunId == "full-run", "Alignment rerun lost its exact transcription input.");
         Assert(qualityRecord?.InputRunId == "alignment-rerun", "Quality rerun lost its exact alignment input.");
+        Assert(
+            speakerRecord?.Provenance?.ExecutionProviders is [{ Provider: "cpu", Role: OnnxSessionProfiles.SpeakerIdentification }],
+            "Speaker-identification provenance did not persist its resolved ONNX execution provider.");
+        Assert(
+            transcriptRecord?.Provenance?.ExecutionProviders.Count == 2 &&
+            transcriptRecord.Provenance.ExecutionProviders.All(provider => provider.Provider == "cpu"),
+            "Transcription provenance did not persist both resolved ONNX execution providers.");
 
         var management = services.GetRequiredService<ISegmentManagementService>();
         var segment = qualityRerun.Segments.Single();

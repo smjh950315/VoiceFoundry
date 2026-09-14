@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using CyhOrt;
+using CyhOrt.Extension;
 
 namespace CyhOrtAdapter.Native;
 
@@ -31,19 +32,37 @@ public sealed class CyhOrtModelSession : IDisposable
     private bool _disposed;
 
     public CyhOrtModelSession(string modelPath, string? applicationId = null)
+        : this(modelPath, OnnxExecutionProviderOptions.Cpu, applicationId)
+    {
+    }
+
+    public CyhOrtModelSession(
+        string modelPath,
+        OnnxExecutionProviderOptions executionProvider,
+        string? applicationId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
+        ArgumentNullException.ThrowIfNull(executionProvider);
 
         var fullPath = Path.GetFullPath(modelPath);
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("The ONNX model was not found.", fullPath);
+
+        ExecutionProvider = executionProvider.NormalizeAndValidate("ONNX session");
 
         _environment = new CyhOrtEnvironment(
             applicationId ?? "VoiceFoundry",
             CyhOrtLoggingLevel.Fatal);
         try
         {
-            _session = _environment.CreateSession(fullPath);
+            _session = ExecutionProvider.Provider switch
+            {
+                OnnxExecutionProviderKind.Cpu => _environment.CreateSession(fullPath),
+                OnnxExecutionProviderKind.OpenVino =>
+                    _environment.CreateSession_OpenVINO(fullPath, ExecutionProvider.Device!),
+                _ => throw new NotSupportedException(
+                    $"ONNX execution provider '{ExecutionProvider.Provider}' is unsupported."),
+            };
             _inputs = ReadValueInfo(_session.GetInputInfo());
             _outputs = ReadValueInfo(_session.GetOutputInfo());
 
@@ -61,6 +80,9 @@ public sealed class CyhOrtModelSession : IDisposable
     public IReadOnlyList<NativeModelValueInfo> Inputs => _inputs;
 
     public IReadOnlyList<NativeModelValueInfo> Outputs => _outputs;
+
+    /// <summary>The explicit provider selection used to create this session.</summary>
+    public OnnxExecutionProviderOptions ExecutionProvider { get; }
 
     public NativeFloatTensor RunFloat32(
         ReadOnlySpan<float> input,

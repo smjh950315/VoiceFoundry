@@ -39,7 +39,8 @@ public static class Program
         builder.Services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
         builder.Services.AddSingleton<IPipelineStageReadinessProbe>(services =>
             new EcapaOnnxReadinessProbe(
-                services.GetRequiredService<VoiceFoundryPipelineOptions>().SpeakerIdentificationModelPath));
+                services.GetRequiredService<VoiceFoundryPipelineOptions>().SpeakerIdentificationModelPath,
+                services.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>()));
         builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         builder.Services.AddScoped<IQualityWorker, RulesQualityWorker>();

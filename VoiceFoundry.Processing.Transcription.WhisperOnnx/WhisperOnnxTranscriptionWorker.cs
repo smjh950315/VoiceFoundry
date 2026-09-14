@@ -12,6 +12,17 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     private const int EncoderFrames = 3000;
     private const int EncoderHiddenSize = 1280;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IOnnxSessionFactory _sessionFactory;
+
+    public WhisperOnnxTranscriptionWorker()
+        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+    {
+    }
+
+    public WhisperOnnxTranscriptionWorker(IOnnxSessionFactory sessionFactory)
+    {
+        _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+    }
 
     public string Name => "transcription.whisper-onnx";
 
@@ -28,8 +39,14 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             ValidateArguments(arguments);
             var layout = WhisperModelLayout.Resolve(arguments.ModelPath!);
             var tokenizer = WhisperTokenizer.Load(layout);
-            using var encoder = new CyhOrtModelSession(layout.EncoderPath, "VoiceFoundry-WhisperEncoder");
-            using var decoder = new CyhOrtModelSession(layout.DecoderPath, "VoiceFoundry-WhisperDecoder");
+            using var encoder = _sessionFactory.Create(
+                layout.EncoderPath,
+                OnnxSessionProfiles.TranscriptionEncoder,
+                "VoiceFoundry.WhisperEncoder");
+            using var decoder = _sessionFactory.Create(
+                layout.DecoderPath,
+                OnnxSessionProfiles.TranscriptionDecoder,
+                "VoiceFoundry.WhisperDecoder");
             ValidateEncoder(encoder);
             var vocabularySize = ValidateDecoder(decoder);
             var turns = arguments.SpeakerTurns.Count == 0

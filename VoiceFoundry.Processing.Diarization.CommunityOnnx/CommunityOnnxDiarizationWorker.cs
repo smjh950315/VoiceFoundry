@@ -34,6 +34,17 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         new[] { 1, 2 },
     };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IOnnxSessionFactory _sessionFactory;
+
+    public CommunityOnnxDiarizationWorker()
+        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+    {
+    }
+
+    public CommunityOnnxDiarizationWorker(IOnnxSessionFactory sessionFactory)
+    {
+        _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+    }
 
     public string Name => "diarization.community1-onnx";
 
@@ -49,8 +60,14 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         {
             ValidateArguments(arguments);
             var samples = Load16KMono(arguments.InputAudio.Path);
-            using var segmentation = new CyhOrtModelSession(arguments.SegmentationModelPath!);
-            using var embedding = new CyhOrtModelSession(arguments.EmbeddingModelPath!);
+            using var segmentation = _sessionFactory.Create(
+                arguments.SegmentationModelPath!,
+                OnnxSessionProfiles.DiarizationSegmentation,
+                "VoiceFoundry.DiarizationSegmentation");
+            using var embedding = _sessionFactory.Create(
+                arguments.EmbeddingModelPath!,
+                OnnxSessionProfiles.DiarizationEmbedding,
+                "VoiceFoundry.DiarizationEmbedding");
             ValidateSegmentationModel(segmentation);
             ValidateEmbeddingModel(embedding);
 

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="CyhOrt.NET" Version="2.0.0" />
+    <PackageReference Include="CyhOrt.NET.OVEP" Version="1.0.0" />
   </ItemGroup>
 
 </Project>

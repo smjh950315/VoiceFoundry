@@ -1,3 +1,4 @@
+using CyhOrtAdapter.Native;
 using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -345,9 +346,13 @@ public sealed class AvailablePipelineExecutor
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.Separate, result, started, finished);
         EnsureCompleted(result, PipelineStage.Separate);
+        var executionProviders = string.Equals(_options.SeparationBackend, "cyh_ort", StringComparison.OrdinalIgnoreCase)
+            ? GetOnnxExecutionProviders(OnnxSessionProfiles.Separation)
+            : Array.Empty<StageExecutionProvider>();
         var provenance = await CreateProvenanceAsync(
             _options.SeparationBackend, "htdemucs", audio.Path, result.Output!.Path,
-            new { _options.SeparationBackend, _options.SeparationModelPath, _options.SeparationTarget }, cancellationToken).ConfigureAwait(false);
+            new { _options.SeparationBackend, _options.SeparationModelPath, _options.SeparationTarget, ExecutionProviders = executionProviders },
+            cancellationToken, executionProviders).ConfigureAwait(false);
         var artifact = result.Output with { ContentHash = provenance.OutputContentHash };
         var record = new AudioSeparationRecord
         {
@@ -394,6 +399,9 @@ public sealed class AvailablePipelineExecutor
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "diarization.json");
         var community = string.Equals(_options.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase);
         var model = community ? "speaker-diarization-community-1-onnx" : "development.single_speaker";
+        var executionProviders = community
+            ? GetOnnxExecutionProviders(OnnxSessionProfiles.DiarizationSegmentation, OnnxSessionProfiles.DiarizationEmbedding)
+            : Array.Empty<StageExecutionProvider>();
         var result = await services.GetRequiredService<IDiarizationWorker>().RunAsync(new DiarizationArguments
         {
             RunId = runId, Source = source, InputAudio = audio, SpeechIntervals = intervals, OutputPath = outputPath,
@@ -411,8 +419,8 @@ public sealed class AvailablePipelineExecutor
             {
                 _options.DiarizationBackend, _options.DiarizationSegmentationModelPath,
                 _options.DiarizationEmbeddingModelPath, _options.DiarizationEmbeddingDistanceThreshold, _options.ExpectedSpeakerCount,
-                _options.MinimumSpeakerCount, _options.MaximumSpeakerCount,
-            }, cancellationToken).ConfigureAwait(false);
+                _options.MinimumSpeakerCount, _options.MaximumSpeakerCount, ExecutionProviders = executionProviders,
+            }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerDiarizationRecord
         {
             RunId = runId, SourceId = source.Id, InputRunId = inputRunId, Backend = _options.DiarizationBackend,
@@ -440,13 +448,14 @@ public sealed class AvailablePipelineExecutor
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.SpeakerIdentification, result, started, finished);
         EnsureCompleted(result, PipelineStage.SpeakerIdentification);
+        var executionProviders = GetOnnxExecutionProviders(OnnxSessionProfiles.SpeakerIdentification);
         var provenance = await CreateProvenanceAsync(
             "speechbrain_onnx", "spkrec-ecapa-voxceleb-onnx", audio.Path, outputPath,
             new
             {
                 _options.SpeakerIdentificationModelPath, _options.EnrollmentAudioPaths,
-                _options.TargetSpeaker, _options.SpeakerIdentificationThreshold,
-            }, cancellationToken).ConfigureAwait(false);
+                _options.TargetSpeaker, _options.SpeakerIdentificationThreshold, ExecutionProviders = executionProviders,
+            }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerIdentificationRecord
         {
             RunId = runId, SourceId = source.Id, InputRunId = inputRunId, Backend = "speechbrain_onnx",
@@ -474,9 +483,13 @@ public sealed class AvailablePipelineExecutor
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.Transcribe, result, started, finished);
         EnsureCompleted(result, PipelineStage.Transcribe);
+        var executionProviders = GetOnnxExecutionProviders(
+            OnnxSessionProfiles.TranscriptionEncoder,
+            OnnxSessionProfiles.TranscriptionDecoder);
         var provenance = await CreateProvenanceAsync(
             "whisper_onnx", "whisper-large-v3-turbo", audio.Path, outputPath,
-            new { _options.TranscriptionModelPath, _options.TranscriptionLanguage, _options.TranscriptionMaxTokens }, cancellationToken).ConfigureAwait(false);
+            new { _options.TranscriptionModelPath, _options.TranscriptionLanguage, _options.TranscriptionMaxTokens, ExecutionProviders = executionProviders },
+            cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new TranscriptionRecord
         {
             RunId = runId, SourceId = source.Id, InputRunId = inputRunId, Backend = "whisper_onnx", Model = "whisper-large-v3-turbo",
@@ -689,13 +702,27 @@ public sealed class AvailablePipelineExecutor
         throw new InvalidOperationException($"Pipeline stage '{stage}' did not complete: {result.Message ?? result.Status.ToString()}.");
     }
 
+    private IReadOnlyList<StageExecutionProvider> GetOnnxExecutionProviders(params string[] profiles) => profiles
+        .Select(profile =>
+        {
+            var options = _options.OnnxSessionPolicy.Resolve(profile);
+            return new StageExecutionProvider
+            {
+                Role = profile,
+                Provider = options.ProviderName,
+                Device = options.Device,
+            };
+        })
+        .ToArray();
+
     private static async Task<StageProvenance> CreateProvenanceAsync(
         string backend,
         string? model,
         string? inputPath,
         string? outputPath,
         object configuration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<StageExecutionProvider>? executionProviders = null)
     {
         return new StageProvenance
         {
@@ -704,6 +731,7 @@ public sealed class AvailablePipelineExecutor
             ConfigurationHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(configuration))).ToLowerInvariant(),
             InputContentHash = await HashFileAsync(inputPath, cancellationToken).ConfigureAwait(false),
             OutputContentHash = await HashFileAsync(outputPath, cancellationToken).ConfigureAwait(false),
+            ExecutionProviders = executionProviders ?? Array.Empty<StageExecutionProvider>(),
         };
     }
 

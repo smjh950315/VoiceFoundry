@@ -16,6 +16,17 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
     private const int OverlapSamples = ModelSamples / 4;
     private const int StrideSamples = ModelSamples - OverlapSamples;
     private static readonly string[] StemNames = { "drums", "bass", "other", "vocals" };
+    private readonly IOnnxSessionFactory _sessionFactory;
+
+    public DemucsVocalSeparator()
+        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+    {
+    }
+
+    public DemucsVocalSeparator(IOnnxSessionFactory sessionFactory)
+    {
+        _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+    }
 
     public string Name => "separation.demucs.cyh-ort";
 
@@ -32,7 +43,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
             CancellationToken.None);
     }
 
-    private static WorkerResult<AudioArtifact> RunCore(
+    private WorkerResult<AudioArtifact> RunCore(
         SeparateAudioArguments arguments,
         CancellationToken cancellationToken)
     {
@@ -55,7 +66,10 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
             outputPath = BuildOutputPath(arguments);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-            using var session = new CyhOrtModelSession(arguments.ModelPath, "VoiceFoundry.Demucs");
+            using var session = _sessionFactory.Create(
+                arguments.ModelPath,
+                OnnxSessionProfiles.Separation,
+                "VoiceFoundry.Demucs");
             ValidateModel(session);
             var separated = Separate(session, mix, mix.Length / ModelChannels, arguments.Target, cancellationToken);
             WritePcm16Wave(outputPath, separated, mix.Length / ModelChannels);
@@ -99,7 +113,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
             !string.Equals(arguments.Device, "cpu", StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException(
-                $"CyhOrt.NET currently exposes the default CPU execution path; device '{arguments.Device}' is unsupported.");
+                $"CyhOrt execution providers are selected by host configuration; argument device '{arguments.Device}' is unsupported.");
         }
         if (arguments.SegmentSeconds is not null &&
             Math.Abs(arguments.SegmentSeconds.Value - (ModelSamples / (double)ModelSampleRate)) > 0.0001)

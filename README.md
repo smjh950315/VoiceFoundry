@@ -90,6 +90,8 @@ a separate model session, using the package's matching ABI 2 native runtime.
 The `CyhOrt.NET` source checkout is
 used for API inspection only and is not referenced by this solution.
 
+ONNX execution-provider selection is explicit deployment configuration. CPU is the default; `VoiceFoundry:Onnx:Profiles` can override separation, both diarization model roles, speaker identification, and the Whisper encoder/decoder independently with `openvino` plus an explicit `CPU` or `GPU` device. The host does not probe hardware or silently fall back. See [`docs/examples/onnx-execution-providers.json`](docs/examples/onnx-execution-providers.json) for the configuration shape. Persisted ONNX stage provenance includes the resolved role/provider/device selections.
+
 The M1 extraction command is:
 
 ```powershell

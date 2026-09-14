@@ -154,10 +154,18 @@ internal static class Program
                     cancellationToken);
             }
 
-            if (args.Length == 2 && string.Equals(args[0], "--inspect-onnx", StringComparison.OrdinalIgnoreCase))
+            if (args.Length is >= 2 and <= 4 && string.Equals(args[0], "--inspect-onnx", StringComparison.OrdinalIgnoreCase))
             {
-                using var session = new CyhOrtModelSession(args[1]);
+                var executionProvider = args.Length == 2
+                    ? OnnxExecutionProviderOptions.Cpu
+                    : OnnxExecutionProviderOptions.Parse(
+                        args[2],
+                        args.Length == 4 ? args[3] : null,
+                        "--inspect-onnx");
+                using var session = new CyhOrtModelSession(args[1], executionProvider);
                 Console.WriteLine($"Model: {Path.GetFullPath(args[1])}");
+                Console.WriteLine($"Execution provider: {session.ExecutionProvider.ProviderName}" +
+                    (session.ExecutionProvider.Device is null ? string.Empty : $"/{session.ExecutionProvider.Device}"));
                 Console.WriteLine("Inputs:");
                 foreach (var input in session.Inputs)
                     Console.WriteLine($"  {input.Name}: {input.ElementType} [{string.Join(',', input.Shape)}] {input.TypeName}");
@@ -398,7 +406,7 @@ internal static class Program
             Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
             Console.WriteLine("  --align-words <audioPath> <transcriptionJson> <outputPath>");
             Console.WriteLine("  --quality-rules <audioPath> <segmentsJson> <outputPath>");
-            Console.WriteLine("  --inspect-onnx <modelPath>");
+            Console.WriteLine("  --inspect-onnx <modelPath> [cpu|openvino] [CPU|GPU]");
             Console.WriteLine("  --data-smoke <databasePath>");
             Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
             Console.WriteLine("  --run-pipeline <sourcePath> <databasePath> <outputRoot> [configurationPath]");
