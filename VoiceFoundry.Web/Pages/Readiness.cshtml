@@ -67,6 +67,10 @@
         <h2>M7 diarization quality</h2>
         <p><span class="job-status @(report.DiarizationValidation.Passed == true ? "completed" : report.DiarizationValidation.Passed == false ? "failed" : "queued")">@report.DiarizationValidation.State.Replace('_', ' ')</span></p>
         <p class="body-copy">@report.DiarizationValidation.Message</p>
+        @if (!string.IsNullOrWhiteSpace(report.DiarizationValidation.ReportPath))
+        {
+            <p><a asp-page="/Validation/Index" class="button secondary">Listen and inspect results</a></p>
+        }
         <dl>
             <dt>DER</dt><dd>@(report.DiarizationValidation.DiarizationErrorRate?.ToString("0.####") ?? "—")</dd>
             <dt>Limit</dt><dd>@(report.DiarizationValidation.DiarizationErrorRateLimit?.ToString("0.####") ?? "—")</dd>

@@ -31,7 +31,7 @@
                         <td><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span><small>@job.Message</small></td>
                         <td class="mono">@job.SourceId</td>
                         <td>@job.Profile</td>
-                        <td>@(job.RequestedStage?.ToString() ?? "Full")</td>
+                        <td>@Model.GetRequestedStageLabel(job)</td>
                         <td>@(job.CurrentStage?.ToString() ?? "—")</td>
                         <td>@job.QueuedAt.ToLocalTime().ToString("g")</td>
                         <td>

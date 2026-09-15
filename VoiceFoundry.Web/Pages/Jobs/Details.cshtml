@@ -20,7 +20,11 @@
             <dt>Status</dt><dd><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span></dd>
             <dt>Source ID</dt><dd class="mono">@job.SourceId</dd>
             <dt>Profile</dt><dd>@job.Profile</dd>
-            <dt>Requested stage</dt><dd>@(job.RequestedStage?.ToString() ?? "Full available profile")</dd>
+            <dt>Requested stage</dt><dd>@(job.RequestedStage?.ToString() ?? "Automatic profile")</dd>
+            @if (job.RequestedStage is null && Model.CompletedThrough is { } completedThrough)
+            {
+                <dt>Completed through</dt><dd>@completedThrough</dd>
+            }
             <dt>Parent job</dt><dd class="mono">@(job.ParentJobId ?? "—")</dd>
             <dt>Input run</dt><dd class="mono">@(job.InputRunId ?? "—")</dd>
             <dt>Current stage</dt><dd>@(job.CurrentStage?.ToString() ?? "—")</dd>
@@ -29,6 +33,10 @@
             <dt>Finished</dt><dd>@(job.FinishedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
         </dl>
         <p class="body-copy">@job.Message</p>
+        @if (job.Status == PipelineJobStatus.Completed && job.RequestedStage is null && Model.CompletedThrough is { } completedStage && completedStage < PipelineStage.Quality)
+        {
+            <div class="validation">This automatic run is complete through @completedStage. Stages after @completedStage were not part of this run; configure their models and providers before continuing.</div>
+        }
         @if (TempData["JobMessage"] is string jobMessage)
         {
             <div class="validation">@jobMessage</div>

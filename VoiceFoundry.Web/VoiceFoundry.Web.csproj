@@ -23,6 +23,7 @@
     <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.Energy\VoiceFoundry.Processing.Vad.Energy.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Vad.SileroPython\VoiceFoundry.Processing.Vad.SileroPython.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.M7\VoiceFoundry.Validation.M7.csproj" />
   </ItemGroup>
 
 </Project>

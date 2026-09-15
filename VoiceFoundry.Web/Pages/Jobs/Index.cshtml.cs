@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Models;
+using VoiceFoundry.Hosting.Pipeline;
 
 namespace VoiceFoundry.Web.Pages.Jobs;
 
@@ -9,16 +10,27 @@ public sealed class IndexModel : PageModel
 {
     private readonly IManagementQueryService _queryService;
     private readonly IPipelineJobService _jobService;
+    private readonly AvailablePipelineExecutor _executor;
 
     public IndexModel(
         IManagementQueryService queryService,
-        IPipelineJobService jobService)
+        IPipelineJobService jobService,
+        AvailablePipelineExecutor executor)
     {
         _queryService = queryService;
         _jobService = jobService;
+        _executor = executor;
     }
 
     public IReadOnlyList<PipelineJobRecord> Jobs { get; private set; } = Array.Empty<PipelineJobRecord>();
+
+    public string GetRequestedStageLabel(PipelineJobRecord job)
+    {
+        if (job.RequestedStage is { } requestedStage)
+            return requestedStage.ToString();
+        var completedThrough = _executor.GetCompletedStageForContinuation(job);
+        return completedThrough is null ? "Automatic profile" : $"Automatic · completed through {completedThrough}";
+    }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {

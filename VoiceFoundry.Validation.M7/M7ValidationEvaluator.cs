@@ -148,14 +148,23 @@ public sealed class M7ValidationEvaluator
         var matches = await ReadArrayAsync<SpeakerMatch>(artifactPaths.SpeakerMatches, "speaker-match", errors, cancellationToken).ConfigureAwait(false);
         var transcription = await ReadArrayAsync<TranscriptSegment>(artifactPaths.Transcription, "transcription", errors, cancellationToken).ConfigureAwait(false);
 
+        M7DiarizationDiagnostics? diarizationDiagnostics = null;
+        IReadOnlyList<M7TranscriptionComparison> transcriptionComparisons = Array.Empty<M7TranscriptionComparison>();
         if (labels is not null && vad is not null)
             stages["vad"] = EvaluateVad(labels, vad, profile.Vad);
         if (labels is not null && diarization is not null)
-            stages["diarization"] = EvaluateDiarization(labels, diarization, profile);
+        {
+            var evaluation = EvaluateDiarization(labels, diarization, profile);
+            stages["diarization"] = evaluation.Stage;
+            diarizationDiagnostics = evaluation.Diagnostics;
+        }
         if (labels is not null && diarization is not null && matches is not null)
             stages["speaker_identification"] = EvaluateSpeakerIdentification(labels, diarization, matches, profile);
         if (labels is not null && transcription is not null)
+        {
             stages["transcription"] = EvaluateTranscription(labels, transcription, profile);
+            transcriptionComparisons = BuildTranscriptionComparisons(labels, transcription, diarization, profile);
+        }
 
         var passed = errors.Count == 0 && stages.Values.All(stage => stage.Passed);
         return new M7CaseEvaluation
@@ -166,6 +175,14 @@ public sealed class M7ValidationEvaluator
             RunDirectory = runDirectory,
             Errors = errors,
             Stages = stages,
+            Review = labels is null
+                ? null
+                : new M7CaseReview
+                {
+                    AudioPath = File.Exists(artifactPaths.ExtractedAudio) ? artifactPaths.ExtractedAudio : sourcePath,
+                    Diarization = diarizationDiagnostics,
+                    TranscriptionComparisons = transcriptionComparisons,
+                },
         };
     }
 
@@ -224,7 +241,7 @@ public sealed class M7ValidationEvaluator
             AtLeast("speech_precision", precision, rules.SpeechPrecisionMin));
     }
 
-    private static M7StageEvaluation EvaluateDiarization(
+    private static M7DiarizationEvaluation EvaluateDiarization(
         M7ReferenceLabels labels,
         IReadOnlyList<SpeakerTurn> predicted,
         M7ValidationProfile profile)
@@ -236,6 +253,7 @@ public sealed class M7ValidationEvaluator
         var missed = 0.0;
         var falseAlarm = 0.0;
         var confusion = 0.0;
+        var errorSegments = new List<M7DiarizationErrorSegment>();
         foreach (var slice in Timeline(reference.Select(item => new Interval(item.Start, item.End)), actual.Select(item => new Interval(item.Start, item.End))))
         {
             var referenceSpeakers = reference.Where(item => item.Contains(slice.Midpoint)).Select(item => item.Label).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -243,19 +261,26 @@ public sealed class M7ValidationEvaluator
             if (referenceSpeakers.Length == 0)
             {
                 if (actualSpeakers.Length > 0)
+                {
                     falseAlarm += slice.Duration;
+                    AddDiarizationError(errorSegments, "false_alarm", slice, referenceSpeakers, actualSpeakers, MapSpeakers(actualSpeakers, mapping));
+                }
                 continue;
             }
             if (actualSpeakers.Length == 0)
             {
                 missed += slice.Duration;
+                AddDiarizationError(errorSegments, "missed_speech", slice, referenceSpeakers, actualSpeakers, Array.Empty<string>());
                 continue;
             }
 
             var referenceSpeaker = referenceSpeakers[0];
             var mappedSpeaker = mapping.TryGetValue(actualSpeakers[0], out var mapped) ? mapped : null;
             if (!string.Equals(referenceSpeaker, mappedSpeaker, StringComparison.OrdinalIgnoreCase))
+            {
                 confusion += slice.Duration;
+                AddDiarizationError(errorSegments, "speaker_confusion", slice, referenceSpeakers, actualSpeakers, MapSpeakers(actualSpeakers, mapping));
+            }
         }
 
         var der = referenceDuration == 0 ? 1 : (missed + falseAlarm + confusion) / referenceDuration;
@@ -275,7 +300,23 @@ public sealed class M7ValidationEvaluator
                 Details = $"reference={referenceCount}, predicted={actualCount}",
             });
         }
-        return new M7StageEvaluation { Passed = metrics.All(metric => metric.Passed), Metrics = metrics };
+        var stage = new M7StageEvaluation { Passed = metrics.All(metric => metric.Passed), Metrics = metrics };
+        return new M7DiarizationEvaluation(
+            stage,
+            new M7DiarizationDiagnostics
+            {
+                ReferenceTimelineSeconds = referenceDuration,
+                MissedSpeakerSeconds = missed,
+                FalseAlarmSpeakerSeconds = falseAlarm,
+                ConfusionSpeakerSeconds = confusion,
+                MissedSpeakerRate = Divide(missed, referenceDuration),
+                FalseAlarmSpeakerRate = Divide(falseAlarm, referenceDuration),
+                ConfusionSpeakerRate = Divide(confusion, referenceDuration),
+                ReferenceSpeakerCount = referenceCount,
+                PredictedSpeakerCount = actualCount,
+                SpeakerMappings = CreateSpeakerMappings(reference, actual, mapping),
+                ErrorSegments = errorSegments,
+            });
     }
 
     private static M7StageEvaluation EvaluateSpeakerIdentification(
@@ -376,6 +417,162 @@ public sealed class M7ValidationEvaluator
             AtMost("character_error_rate", cer, profile.Transcription.CharacterErrorRateMax),
             AtMost("empty_transcript_rate", emptyRate, profile.Transcription.EmptyTranscriptRateMax));
     }
+
+    private static IReadOnlyList<M7TranscriptionComparison> BuildTranscriptionComparisons(
+        M7ReferenceLabels labels,
+        IReadOnlyList<TranscriptSegment> predicted,
+        IReadOnlyList<SpeakerTurn>? predictedTurns,
+        M7ValidationProfile profile)
+    {
+        var comparisons = new List<M7TranscriptionComparison>();
+        var usedPredictions = new HashSet<int>();
+        for (var referenceIndex = 0; referenceIndex < labels.TranscriptSegments.Count; referenceIndex++)
+        {
+            var reference = labels.TranscriptSegments[referenceIndex];
+            var candidate = predicted
+                .Select((segment, index) => (Segment: segment, Index: index, IoU: IoU(
+                    reference.StartSeconds, reference.EndSeconds, segment.StartSeconds, segment.EndSeconds)))
+                .OrderByDescending(item => item.IoU)
+                .FirstOrDefault();
+            var matched = candidate.Segment is not null && candidate.IoU >= profile.IntervalIouMatchThreshold;
+            if (matched)
+                usedPredictions.Add(candidate.Index);
+
+            var start = matched ? Math.Min(reference.StartSeconds, candidate.Segment!.StartSeconds) : reference.StartSeconds;
+            var end = matched ? Math.Max(reference.EndSeconds, candidate.Segment!.EndSeconds) : reference.EndSeconds;
+            comparisons.Add(new M7TranscriptionComparison
+            {
+                Id = $"reference-{referenceIndex + 1:D5}",
+                Status = matched ? "matched" : "missing_prediction",
+                StartSeconds = start,
+                EndSeconds = end,
+                PredictedStartSeconds = matched ? candidate.Segment!.StartSeconds : null,
+                PredictedEndSeconds = matched ? candidate.Segment!.EndSeconds : null,
+                ReferenceStartSeconds = reference.StartSeconds,
+                ReferenceEndSeconds = reference.EndSeconds,
+                PredictedText = matched ? candidate.Segment!.Text : null,
+                ReferenceText = reference.Text,
+                PredictedSpeaker = matched && predictedTurns is not null
+                    ? FindBestSpeaker(predictedTurns, candidate.Segment!.StartSeconds, candidate.Segment.EndSeconds)
+                    : null,
+                ReferenceSpeaker = FindBestSpeaker(labels.SpeakerTurns, reference.StartSeconds, reference.EndSeconds),
+                IntervalIou = matched ? candidate.IoU : null,
+            });
+        }
+
+        for (var predictedIndex = 0; predictedIndex < predicted.Count; predictedIndex++)
+        {
+            if (usedPredictions.Contains(predictedIndex))
+                continue;
+            var segment = predicted[predictedIndex];
+            comparisons.Add(new M7TranscriptionComparison
+            {
+                Id = $"prediction-{predictedIndex + 1:D5}",
+                Status = "unexpected_prediction",
+                StartSeconds = segment.StartSeconds,
+                EndSeconds = segment.EndSeconds,
+                PredictedStartSeconds = segment.StartSeconds,
+                PredictedEndSeconds = segment.EndSeconds,
+                PredictedText = segment.Text,
+                PredictedSpeaker = predictedTurns is null
+                    ? null
+                    : FindBestSpeaker(predictedTurns, segment.StartSeconds, segment.EndSeconds),
+            });
+        }
+
+        return comparisons.OrderBy(item => item.StartSeconds).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    private static string? FindBestSpeaker(
+        IReadOnlyList<SpeakerTurn> turns,
+        double startSeconds,
+        double endSeconds)
+    {
+        var best = turns
+            .Select(turn => (turn.Speaker, Overlap: Math.Max(
+                0,
+                Math.Min(endSeconds, turn.EndSeconds) - Math.Max(startSeconds, turn.StartSeconds))))
+            .OrderByDescending(item => item.Overlap)
+            .FirstOrDefault();
+        return best.Overlap > 0 ? best.Speaker : null;
+    }
+
+    private static IReadOnlyList<string> MapSpeakers(
+        IEnumerable<string> speakers,
+        IReadOnlyDictionary<string, string> mapping) =>
+        speakers
+            .Select(speaker => mapping.TryGetValue(speaker, out var mapped) ? mapped : null)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(speaker => speaker, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private static IReadOnlyList<M7SpeakerMapping> CreateSpeakerMappings(
+        IReadOnlyList<LabeledInterval> reference,
+        IReadOnlyList<LabeledInterval> actual,
+        IReadOnlyDictionary<string, string> mapping) =>
+        actual
+            .Select(item => item.Label)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(label => label, StringComparer.OrdinalIgnoreCase)
+            .Select(actualSpeaker =>
+            {
+                mapping.TryGetValue(actualSpeaker, out var referenceSpeaker);
+                var overlap = string.IsNullOrWhiteSpace(referenceSpeaker)
+                    ? 0
+                    : actual.Where(item => string.Equals(item.Label, actualSpeaker, StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(actualItem => reference.Where(referenceItem =>
+                            string.Equals(referenceItem.Label, referenceSpeaker, StringComparison.OrdinalIgnoreCase))
+                            .Select(referenceItem => Math.Max(
+                                0,
+                                Math.Min(actualItem.End, referenceItem.End) - Math.Max(actualItem.Start, referenceItem.Start))))
+                        .Sum();
+                return new M7SpeakerMapping
+                {
+                    PredictedSpeaker = actualSpeaker,
+                    ReferenceSpeaker = referenceSpeaker,
+                    OverlapSeconds = overlap,
+                };
+            })
+            .ToArray();
+
+    private static void AddDiarizationError(
+        IList<M7DiarizationErrorSegment> errors,
+        string errorType,
+        TimelineSlice slice,
+        IReadOnlyList<string> referenceSpeakers,
+        IReadOnlyList<string> predictedSpeakers,
+        IReadOnlyList<string> mappedPredictedSpeakers)
+    {
+        var orderedReference = referenceSpeakers.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var orderedPredicted = predictedSpeakers.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var orderedMapped = mappedPredictedSpeakers.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        var previous = errors.LastOrDefault();
+        if (previous is not null &&
+            previous.ErrorType == errorType &&
+            Math.Abs(previous.EndSeconds - slice.Start) < 0.000_001 &&
+            slice.End - previous.StartSeconds <= 30 &&
+            previous.ReferenceSpeakers.SequenceEqual(orderedReference, StringComparer.OrdinalIgnoreCase) &&
+            previous.PredictedSpeakers.SequenceEqual(orderedPredicted, StringComparer.OrdinalIgnoreCase) &&
+            previous.MappedPredictedSpeakers.SequenceEqual(orderedMapped, StringComparer.OrdinalIgnoreCase))
+        {
+            errors[^1] = previous with { EndSeconds = slice.End };
+            return;
+        }
+
+        errors.Add(new M7DiarizationErrorSegment
+        {
+            Id = $"diarization-{errors.Count + 1:D5}",
+            ErrorType = errorType,
+            StartSeconds = slice.Start,
+            EndSeconds = slice.End,
+            ReferenceSpeakers = orderedReference,
+            PredictedSpeakers = orderedPredicted,
+            MappedPredictedSpeakers = orderedMapped,
+        });
+    }
+
+    private static double Divide(double numerator, double denominator) => denominator <= 0 ? 0 : numerator / denominator;
 
     private static M7StageEvaluation Stage(params M7MetricResult[] metrics) => new()
     {
@@ -650,6 +847,10 @@ public sealed class M7ValidationEvaluator
         public double Duration => End - Start;
         public double Midpoint => (Start + End) / 2;
     }
+
+    private readonly record struct M7DiarizationEvaluation(
+        M7StageEvaluation Stage,
+        M7DiarizationDiagnostics Diagnostics);
 
     private readonly record struct M7ResolvedArtifacts(
         string ExtractedAudio,

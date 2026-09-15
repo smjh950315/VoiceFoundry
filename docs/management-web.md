@@ -30,16 +30,33 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Durable pipeline queue with progress, job details, cancellation, per-stage reruns, and terminal-job history removal
 - Separate segment catalog with server-side filtering, sorting, paging, exact-interval audio preview, review, authorization, and enrollment controls
 - Authorized idempotent WAV dataset export and exported-dataset catalog
+- Representative-validation review with exact-interval playback, M4 error decomposition, and recognized/reference transcript comparison
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The default Web profile deliberately stops automatic jobs after development single-speaker diarization, preserving the current no-model setup. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
+
+Load a complete local or deployment profile from one JSON file with `--voicefoundry-config`. Environment variables and explicit command-line configuration keys retain higher precedence than values in that file:
+
+```powershell
+dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
+  --voicefoundry-config .dotnet\representative-validation\voicefoundry.representative.local.json
+```
 
 Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Processing:VadBackend` (`energy` or `silero_python`), `VoiceFoundry:Processing:DiarizationBackend` (`single_speaker` or `community1_onnx`), and optionally enable separation with `VoiceFoundry:Processing:EnableSeparation`. Continuing through quality additionally requires a compatible ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration, and use the verified sources and ECAPA tensor contract in the [local model guide](../models/README.md). The readiness endpoint loads ECAPA metadata once per model file revision and rejects graphs whose input or embedding-output contract is incompatible.
 
 Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed; persisted stage metadata is retained. Queued and running jobs are protected.
 
 Quality-stage output is materialized in the segment catalog. Review and authorization remain independent decisions with reviewer identity, notes/reason, and timestamps. Enrollment selection is allowed only when authorization is `Authorized`, quality is accepted, review is `Approved`, and the target-speaker match is true. The UI reports the actual first unmet gate and automatically clears an existing enrollment selection if a later decision makes the segment ineligible. Preview requests return a newly framed WAV containing only the stored segment interval; the full source artifact is never served by the preview endpoint.
+
+The separate Validation page reads only the report configured through `VoiceFoundry:Validation:LatestM7ReportPath`. M7 report schema version 2 supplies the exact evaluated audio path, M4 missed-speech/false-alarm/speaker-confusion intervals, speaker mappings, and matched or unmatched M6 transcript comparisons. Each row displays its start/end time and plays a newly clipped WAV; transcription rows show recognized text beside validation text when reference labels exist. The preview handler resolves case and item IDs from the configured report instead of accepting an arbitrary filesystem path. Rerun `--m7-evaluate` when an older report does not contain review evidence.
+
+For a local review session, pass the report as an ordinary ASP.NET configuration override:
+
+```powershell
+dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
+  --VoiceFoundry:Validation:LatestM7ReportPath=<m7-report.json>
+```
 
 The Datasets page exports the current enrollment selections to `VoiceFoundry:Export:OutputPath`. A dataset name identifies one immutable request path: retrying identical inputs verifies and reuses the existing manifest and audio hashes, while different inputs at the same name are rejected instead of overwritten. Export uses a private staging directory and publishes it atomically only after every interval and manifest has been written. The manifest records source/segment IDs, source-relative intervals, text, target speaker, input/output hashes, configuration hash, run ID, requester, and creation time.
 

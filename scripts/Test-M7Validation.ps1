@@ -110,6 +110,31 @@ try {
     if (-not (Test-Path -LiteralPath $passReport)) {
         throw 'The passing M7 report was not written.'
     }
+    $passReportObject = Get-Content -Raw -LiteralPath $passReport | ConvertFrom-Json
+    if ($passReportObject.schema_version -ne 2) {
+        throw 'The M7 report was expected to use schema version 2.'
+    }
+    if ($passReportObject.cases[0].review.diarization.error_segments.Count -ne 0) {
+        throw 'The matching M7 fixture was not expected to contain diarization errors.'
+    }
+    $passComparison = $passReportObject.cases[0].review.transcription_comparisons[0]
+    if ($passComparison.status -ne 'matched' -or $passComparison.predicted_text -ne 'hello' -or $passComparison.reference_text -ne 'hello') {
+        throw 'The M7 report did not preserve the matched recognized/reference text pair.'
+    }
+
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @([pscustomobject]@{
+        id = 'turn-001'
+        startSeconds = 2.0
+        endSeconds = 4.0
+        speaker = 'target'
+        overlap = $false
+    })
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @([pscustomobject]@{
+        id = 'turn-001'
+        startSeconds = 2.0
+        endSeconds = 4.0
+        text = 'world'
+    })
 
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
         segmentId = 'turn-001'
@@ -124,8 +149,17 @@ try {
     if (-not (Test-Path -LiteralPath $failReport)) {
         throw 'The failing M7 report was not written.'
     }
+    $failReportObject = Get-Content -Raw -LiteralPath $failReport | ConvertFrom-Json
+    $errorTypes = @($failReportObject.cases[0].review.diarization.error_segments | ForEach-Object { $_.error_type })
+    if ('missed_speech' -notin $errorTypes -or 'false_alarm' -notin $errorTypes) {
+        throw 'The M7 diagnostics did not decompose the shifted turn into missed-speech and false-alarm intervals.'
+    }
+    $comparisonStatuses = @($failReportObject.cases[0].review.transcription_comparisons | ForEach-Object { $_.status })
+    if ('missing_prediction' -notin $comparisonStatuses -or 'unexpected_prediction' -notin $comparisonStatuses) {
+        throw 'The M7 review evidence did not preserve unmatched reference and recognized transcript intervals.'
+    }
 
-    Write-Host 'M7 validation fixture passed: matching artifacts pass and corrupted speaker identification fails.'
+    Write-Host 'M7 validation fixture passed: aggregate gates, error decomposition, and listenable transcript comparisons are persisted.'
     $global:LASTEXITCODE = 0
 }
 finally {

@@ -64,6 +64,22 @@ public sealed class AvailablePipelineExecutor
 
     public PipelineStage? GetNextStage(PipelineStage stage) => _options.GetNextStage(stage);
 
+    public PipelineStage? GetCompletedStageForContinuation(PipelineJobRecord job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (job.Status != PipelineJobStatus.Completed || job.Result is null)
+            return null;
+
+        var completedStages = job.Result.Stages
+            .Where(stage => stage.Stage <= PipelineStage.Quality)
+            .Where(stage => stage.Status == WorkerStatus.Completed)
+            .Select(stage => stage.Stage)
+            .ToArray();
+        if (job.RequestedStage is { } requestedStage)
+            return completedStages.Contains(requestedStage) ? requestedStage : null;
+        return completedStages.Length == 0 ? null : completedStages.Max();
+    }
+
     public bool IsStageConfigured(PipelineStage stage) => _options.IsStageConfigured(stage);
 
     public PipelineStage GetAutomaticCompletionStage() => _options.MaximumAutomaticStage;

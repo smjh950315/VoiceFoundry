@@ -1,0 +1,135 @@
+@page
+@model VoiceFoundry.Web.Pages.Validation.IndexModel
+@{
+    ViewData["Title"] = "Validation review";
+    var validationCase = Model.Case;
+    var diagnostics = validationCase?.Review?.Diarization;
+}
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Representative evidence</p>
+        <h1>Validation review</h1>
+        <p class="lede">Listen to exact error intervals and compare recognized output with reference labels.</p>
+    </div>
+    @if (validationCase is not null)
+    {
+        <span class="health-pill @(validationCase.Passed ? "" : "not-ready")"><span></span>@(validationCase.Passed ? "Passed" : "Needs calibration")</span>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.LoadError))
+{
+    <section class="panel"><div class="empty-state">@Model.LoadError</div></section>
+}
+
+@if (Model.Report is not null)
+{
+    <section class="panel validation-case-picker">
+        <div>
+            <p class="eyebrow">Configured report</p>
+            <strong>@Model.Report.ValidationSetId</strong>
+            <span class="subtle">Profile @Model.Report.ProfileId v@(Model.Report.ProfileVersion) · evaluated @Model.Report.EvaluatedAt.ToLocalTime().ToString("g")</span>
+        </div>
+        <form method="get">
+            <label>Case
+                <select name="CaseId" onchange="this.form.submit()">
+                    @foreach (var item in Model.Report.Cases)
+                    {
+                        <option value="@item.CaseId" selected="@(item.CaseId == validationCase?.CaseId)">@item.CaseId · @item.Split</option>
+                    }
+                </select>
+            </label>
+            <noscript><button type="submit" class="button secondary">Open</button></noscript>
+        </form>
+    </section>
+}
+
+@if (validationCase?.Review is not null)
+{
+    @if (diagnostics is not null)
+    {
+        <div class="metric-grid validation-metrics">
+            <article class="metric-card"><span class="metric-label">Missed speech</span><strong>@diagnostics.MissedSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.MissedSpeakerSeconds.ToString("0.0") seconds</span></article>
+            <article class="metric-card"><span class="metric-label">False alarm</span><strong>@diagnostics.FalseAlarmSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.FalseAlarmSpeakerSeconds.ToString("0.0") seconds</span></article>
+            <article class="metric-card"><span class="metric-label">Speaker confusion</span><strong>@diagnostics.ConfusionSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.ConfusionSpeakerSeconds.ToString("0.0") seconds</span></article>
+        </div>
+
+        <section class="panel validation-section">
+            <div class="panel-heading">
+                <div><p class="eyebrow">M4 error analysis</p><h2>Longest diarization errors</h2></div>
+                <span class="count-badge">@diagnostics.ErrorSegments.Count intervals</span>
+            </div>
+            @if (Model.ErrorSegments.Count == 0)
+            {
+                <div class="empty-state">No diarization error interval was reported.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="validation-table">
+                        <thead><tr><th>Listen</th><th>Start–end</th><th>Error</th><th>Reference speaker</th><th>Predicted speaker</th><th>Mapped as</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in Model.ErrorSegments)
+                        {
+                            <tr>
+                                <td><audio controls preload="none" src="@Url.Page("/Validation/Index", "Preview", new { caseId = validationCase.CaseId, itemId = item.Id, kind = "diarization" })"></audio></td>
+                                <td class="mono">@item.StartSeconds.ToString("0.000")–@item.EndSeconds.ToString("0.000")<small>@((item.EndSeconds - item.StartSeconds).ToString("0.000")) s</small></td>
+                                <td><span class="job-status failed">@item.ErrorType.Replace('_', ' ')</span></td>
+                                <td>@(item.ReferenceSpeakers.Count == 0 ? "—" : string.Join(", ", item.ReferenceSpeakers))</td>
+                                <td>@(item.PredictedSpeakers.Count == 0 ? "—" : string.Join(", ", item.PredictedSpeakers))</td>
+                                <td>@(item.MappedPredictedSpeakers.Count == 0 ? "—" : string.Join(", ", item.MappedPredictedSpeakers))</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pager">
+                    @if (Model.ErrorPage > 1) { <a asp-page="/Validation/Index" asp-route-CaseId="@validationCase.CaseId" asp-route-ErrorPage="@(Model.ErrorPage - 1)" asp-route-TranscriptPage="@Model.TranscriptPage" class="button secondary">← Previous errors</a> }
+                    <span>Error page @Model.ErrorPage of @Model.ErrorTotalPages</span>
+                    @if (Model.ErrorPage < Model.ErrorTotalPages) { <a asp-page="/Validation/Index" asp-route-CaseId="@validationCase.CaseId" asp-route-ErrorPage="@(Model.ErrorPage + 1)" asp-route-TranscriptPage="@Model.TranscriptPage" class="button secondary">Next errors →</a> }
+                </div>
+            }
+        </section>
+    }
+
+    <section class="panel validation-section">
+        <div class="panel-heading">
+            <div><p class="eyebrow">M6 comparison</p><h2>Recognized and validation text</h2></div>
+            <span class="count-badge">@validationCase.Review.TranscriptionComparisons.Count intervals</span>
+        </div>
+        @if (Model.TranscriptionComparisons.Count == 0)
+        {
+            <div class="empty-state">No transcription comparisons are available.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="validation-table transcript-comparison-table">
+                    <thead><tr><th>Listen</th><th>Start–end</th><th>Status</th><th>Recognized text</th><th>Validation text</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in Model.TranscriptionComparisons)
+                    {
+                        <tr>
+                            <td><audio controls preload="none" src="@Url.Page("/Validation/Index", "Preview", new { caseId = validationCase.CaseId, itemId = item.Id, kind = "transcription" })"></audio></td>
+                            <td class="mono">
+                                @item.StartSeconds.ToString("0.000")–@item.EndSeconds.ToString("0.000")
+                                @if (item.PredictedStartSeconds is not null) { <small>recognized @item.PredictedStartSeconds.Value.ToString("0.000")–@item.PredictedEndSeconds!.Value.ToString("0.000")</small> }
+                                @if (item.ReferenceStartSeconds is not null) { <small>reference @item.ReferenceStartSeconds.Value.ToString("0.000")–@item.ReferenceEndSeconds!.Value.ToString("0.000")</small> }
+                            </td>
+                            <td><span class="job-status @(item.Status == "matched" ? "completed" : "failed")">@item.Status.Replace('_', ' ')</span><small>@(item.IntervalIou is null ? "" : $"IoU {item.IntervalIou:0.000}")</small></td>
+                            <td class="transcript-cell"><strong>@(string.IsNullOrWhiteSpace(item.PredictedText) ? "—" : item.PredictedText)</strong><small>@(item.PredictedSpeaker ?? "")</small></td>
+                            <td class="transcript-cell">@(string.IsNullOrWhiteSpace(item.ReferenceText) ? "—" : item.ReferenceText)<small>@(item.ReferenceSpeaker ?? "")</small></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager">
+                @if (Model.TranscriptPage > 1) { <a asp-page="/Validation/Index" asp-route-CaseId="@validationCase.CaseId" asp-route-ErrorPage="@Model.ErrorPage" asp-route-TranscriptPage="@(Model.TranscriptPage - 1)" class="button secondary">← Previous text</a> }
+                <span>Text page @Model.TranscriptPage of @Model.TranscriptTotalPages</span>
+                @if (Model.TranscriptPage < Model.TranscriptTotalPages) { <a asp-page="/Validation/Index" asp-route-CaseId="@validationCase.CaseId" asp-route-ErrorPage="@Model.ErrorPage" asp-route-TranscriptPage="@(Model.TranscriptPage + 1)" class="button secondary">Next text →</a> }
+            </div>
+        }
+    </section>
+}

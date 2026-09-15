@@ -117,11 +117,72 @@ public sealed record M7CaseEvaluation
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
     public IReadOnlyDictionary<string, M7StageEvaluation> Stages { get; init; } =
         new Dictionary<string, M7StageEvaluation>(StringComparer.OrdinalIgnoreCase);
+    public M7CaseReview? Review { get; init; }
+}
+
+/// <summary>Review-ready evidence derived from the exact artifacts evaluated for one case.</summary>
+public sealed record M7CaseReview
+{
+    public required string AudioPath { get; init; }
+    public M7DiarizationDiagnostics? Diarization { get; init; }
+    public IReadOnlyList<M7TranscriptionComparison> TranscriptionComparisons { get; init; } =
+        Array.Empty<M7TranscriptionComparison>();
+}
+
+public sealed record M7DiarizationDiagnostics
+{
+    public double ReferenceTimelineSeconds { get; init; }
+    public double MissedSpeakerSeconds { get; init; }
+    public double FalseAlarmSpeakerSeconds { get; init; }
+    public double ConfusionSpeakerSeconds { get; init; }
+    public double MissedSpeakerRate { get; init; }
+    public double FalseAlarmSpeakerRate { get; init; }
+    public double ConfusionSpeakerRate { get; init; }
+    public int ReferenceSpeakerCount { get; init; }
+    public int PredictedSpeakerCount { get; init; }
+    public IReadOnlyList<M7SpeakerMapping> SpeakerMappings { get; init; } = Array.Empty<M7SpeakerMapping>();
+    public IReadOnlyList<M7DiarizationErrorSegment> ErrorSegments { get; init; } =
+        Array.Empty<M7DiarizationErrorSegment>();
+}
+
+public sealed record M7SpeakerMapping
+{
+    public required string PredictedSpeaker { get; init; }
+    public string? ReferenceSpeaker { get; init; }
+    public double OverlapSeconds { get; init; }
+}
+
+public sealed record M7DiarizationErrorSegment
+{
+    public required string Id { get; init; }
+    public required string ErrorType { get; init; }
+    public double StartSeconds { get; init; }
+    public double EndSeconds { get; init; }
+    public IReadOnlyList<string> ReferenceSpeakers { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> PredictedSpeakers { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> MappedPredictedSpeakers { get; init; } = Array.Empty<string>();
+}
+
+public sealed record M7TranscriptionComparison
+{
+    public required string Id { get; init; }
+    public required string Status { get; init; }
+    public double StartSeconds { get; init; }
+    public double EndSeconds { get; init; }
+    public double? PredictedStartSeconds { get; init; }
+    public double? PredictedEndSeconds { get; init; }
+    public double? ReferenceStartSeconds { get; init; }
+    public double? ReferenceEndSeconds { get; init; }
+    public string? PredictedText { get; init; }
+    public string? ReferenceText { get; init; }
+    public string? PredictedSpeaker { get; init; }
+    public string? ReferenceSpeaker { get; init; }
+    public double? IntervalIou { get; init; }
 }
 
 public sealed record M7EvaluationReport
 {
-    public int SchemaVersion { get; init; } = 1;
+    public int SchemaVersion { get; init; } = 2;
     public required string ValidationSetId { get; init; }
     public required string ProfileId { get; init; }
     public int ProfileVersion { get; init; }

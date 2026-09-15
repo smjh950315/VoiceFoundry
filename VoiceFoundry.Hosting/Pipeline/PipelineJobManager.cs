@@ -113,7 +113,8 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         if (current is null)
             return null;
 
-        var currentStage = GetSingleCompletedStage(current);
+        var currentStage = _executor.GetCompletedStageForContinuation(current)
+            ?? throw new InvalidOperationException("The current job does not identify a completed stage for next-stage execution.");
         var nextStage = _executor.GetNextStage(currentStage)
             ?? throw new InvalidOperationException("This job has no configured next stage in the management profile.");
         var source = await _sourceCatalog.GetAsync(current.SourceId, cancellationToken).ConfigureAwait(false)
@@ -339,21 +340,6 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         {
             _active.TryRemove(jobId, out _);
         }
-    }
-
-    private static PipelineStage GetSingleCompletedStage(PipelineJobRecord job)
-    {
-        if (job.Status != PipelineJobStatus.Completed || job.Result is null)
-            throw new InvalidOperationException("The current job must be completed before running its next stage.");
-
-        var stages = job.Result.Stages
-            .Where(stage => stage.Stage <= PipelineStage.Quality)
-            .Where(stage => stage.Status == WorkerStatus.Completed)
-            .ToArray();
-        var currentStage = job.RequestedStage ?? (stages.Length == 1 ? stages[0].Stage : null);
-        if (currentStage is null || stages.All(stage => stage.Stage != currentStage))
-            throw new InvalidOperationException("The current job does not identify one completed stage for next-stage execution.");
-        return currentStage.Value;
     }
 
     private async Task<PipelineJobDiarizationConfiguration> ResolveDiarizationConfigurationAsync(

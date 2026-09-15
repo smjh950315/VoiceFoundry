@@ -25,6 +25,7 @@ public sealed class DetailsModel : PageModel
     public PipelineJobRecord? Job { get; private set; }
     public IReadOnlySet<PipelineStage> AvailableStages { get; private set; } = new HashSet<PipelineStage>();
     public PipelineStage? NextStage { get; private set; }
+    public PipelineStage? CompletedThrough { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
@@ -33,6 +34,7 @@ public sealed class DetailsModel : PageModel
             return NotFound();
 
         await LoadAvailableStagesAsync(Job.SourceId, cancellationToken);
+        CompletedThrough = _executor.GetCompletedStageForContinuation(Job);
         NextStage = ResolveNextStage(Job);
         return Page();
     }
@@ -109,11 +111,7 @@ public sealed class DetailsModel : PageModel
         if (job.Status != PipelineJobStatus.Completed || job.Result is null)
             return null;
 
-        var completedStages = job.Result.Stages
-            .Where(stage => stage.Stage <= PipelineStage.Quality)
-            .Where(stage => stage.Status == WorkerStatus.Completed)
-            .ToArray();
-        var currentStage = job.RequestedStage ?? (completedStages.Length == 1 ? completedStages[0].Stage : null);
+        var currentStage = _executor.GetCompletedStageForContinuation(job);
         return currentStage is { } stage ? _executor.GetNextStage(stage) : null;
     }
 
