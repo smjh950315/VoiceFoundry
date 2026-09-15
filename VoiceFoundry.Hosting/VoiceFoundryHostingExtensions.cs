@@ -1,6 +1,7 @@
 using CyhOrtAdapter.Native;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
@@ -82,6 +83,7 @@ public static class VoiceFoundryHostingExtensions
             OnnxSessionProfiles.All);
         services.AddSingleton(onnxSessionPolicy);
         services.AddSingleton<IOnnxSessionFactory>(new ConfiguredOnnxSessionFactory(onnxSessionPolicy));
+        services.AddSingleton(DiarizationExecutionProfileCatalog.Create(configuration, onnxSessionPolicy));
         var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
         var vadSampleRate = ParsePositiveInt(
             configuration["VoiceFoundry:Processing:VadSampleRate"],
@@ -147,6 +149,7 @@ public static class VoiceFoundryHostingExtensions
             QualityRequireSpeakerMatch = ParseBool(configuration["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"], true),
         });
         services.AddSingleton<PipelineJobDiarizationConfigurationFactory>();
+        services.TryAddScoped<IJobDiarizationWorkerFactory, DeploymentDiarizationWorkerFactory>();
         services.AddSingleton<AvailablePipelineExecutor>();
         services.AddSingleton<PipelineJobManager>();
         services.AddSingleton<IPipelineJobService>(provider => provider.GetRequiredService<PipelineJobManager>());

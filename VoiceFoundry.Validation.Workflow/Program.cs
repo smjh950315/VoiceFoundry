@@ -56,6 +56,11 @@ internal static class Program
             ["VoiceFoundry:Onnx:Default:Provider"] = "openvino",
             ["VoiceFoundry:Onnx:Default:Device"] = "gpu",
             ["VoiceFoundry:Onnx:Profiles:SpeakerIdentification:Provider"] = "cpu",
+            ["VoiceFoundry:Processing:Diarization:ExecutionProfile"] = "mixed-gpu",
+            ["VoiceFoundry:Processing:Diarization:ExecutionProfiles:mixed-gpu:DisplayName"] = "Mixed GPU",
+            ["VoiceFoundry:Processing:Diarization:ExecutionProfiles:mixed-gpu:Provider"] = "openvino",
+            ["VoiceFoundry:Processing:Diarization:ExecutionProfiles:mixed-gpu:Device"] = "gpu",
+            ["VoiceFoundry:Processing:Diarization:ExecutionProfiles:mixed-gpu:Embedding:Provider"] = "cpu",
         };
         var mixedPolicy = OnnxSessionPolicy.Parse(
             key => settings.GetValueOrDefault(key),
@@ -76,7 +81,11 @@ internal static class Program
             DiarizationEmbeddingModelPath = Path.GetFullPath("embedding.onnx"),
             OnnxSessionPolicy = mixedPolicy,
         };
-        var snapshot = new PipelineJobDiarizationConfigurationFactory(profile).Create(new PipelineJobDiarizationOptions
+        var executionProfiles = DiarizationExecutionProfileCatalog.Create(
+            new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+            mixedPolicy);
+        var snapshotFactory = new PipelineJobDiarizationConfigurationFactory(profile, executionProfiles);
+        var snapshot = snapshotFactory.Create(new PipelineJobDiarizationOptions
         {
             EmbeddingDistanceThreshold = 0.5,
             ExpectedSpeakerCount = 11,
@@ -85,12 +94,37 @@ internal static class Program
         });
         Assert(
             snapshot.ConfigurationHash.Length == 64 &&
+            snapshot.ExecutionProfileId == "mixed-gpu" &&
             snapshot.ExecutionProviders is
             [
                 { Role: OnnxSessionProfiles.DiarizationSegmentation, Provider: "openvino", Device: "GPU" },
-                { Role: OnnxSessionProfiles.DiarizationEmbedding, Provider: "openvino", Device: "GPU" },
+                { Role: OnnxSessionProfiles.DiarizationEmbedding, Provider: "cpu", Device: null },
             ],
             "The M4 job snapshot did not capture the resolved execution-provider roles.");
+        var deploymentSnapshot = snapshotFactory.Create(new PipelineJobDiarizationOptions
+        {
+            ExecutionProfileId = DiarizationExecutionProfileCatalog.DeploymentProfileId,
+            EmbeddingDistanceThreshold = 0.5,
+            ExpectedSpeakerCount = 11,
+            MinimumSpeakerCount = 1,
+            MaximumSpeakerCount = 20,
+        });
+        Assert(
+            deploymentSnapshot.ExecutionProviders.All(provider => provider is { Provider: "openvino", Device: "GPU" }) &&
+            deploymentSnapshot.ConfigurationHash != snapshot.ConfigurationHash,
+            "Selecting another named M4 execution profile did not change the immutable snapshot.");
+        try
+        {
+            _ = snapshotFactory.Create(new PipelineJobDiarizationOptions
+            {
+                ExecutionProfileId = "not-allowlisted",
+                EmbeddingDistanceThreshold = 0.5,
+            });
+            throw new InvalidOperationException("An M4 execution profile outside the configured allowlist was accepted.");
+        }
+        catch (ArgumentException)
+        {
+        }
 
         try
         {

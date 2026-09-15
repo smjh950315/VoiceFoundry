@@ -171,8 +171,8 @@ var result = await executor.ExecuteAsync(
 `AddVoiceFoundryManagement` composes the catalog-backed executor and management
 services. Concrete processing providers remain host-selected implementations of
 the Core worker contracts. Management jobs capture the resolved M4 backend,
-model paths, embedding-distance threshold, speaker-count bounds, and execution
-provider roles with a configuration hash. The executor consumes that snapshot
+model paths, named execution profile, embedding-distance threshold, speaker-count
+bounds, and execution-provider roles with a configuration hash. The executor consumes that snapshot
 for M4, and child/rerun jobs inherit it, so later host-setting changes do not
 silently rewrite the diarization policy recorded for an existing job.
 
@@ -197,6 +197,6 @@ The Python projects expose a stable process contract: input files and options ar
 
 `VoiceFoundry:Onnx:Default` selects the deployment-wide ONNX execution provider. `VoiceFoundry:Onnx:Profiles` may override it independently for `Separation`, `DiarizationSegmentation`, `DiarizationEmbedding`, `SpeakerIdentification`, `TranscriptionEncoder`, and `TranscriptionDecoder`. The supported values are `cpu`, or `openvino` with an explicit `Device` of `CPU` or `GPU`. Missing settings resolve to CPU. Unknown combinations fail during host composition; there is no implicit provider or device fallback.
 
-All ONNX workers receive the same `IOnnxSessionFactory`. Readiness uses that factory to create and validate HT-Demucs, both Community-1 graphs, ECAPA, and both Whisper graphs with their resolved model-role profiles. Probe results are cached by model length, modification time, provider, and device. Persisted ONNX stage provenance includes every resolved model-role/provider/device selection, and those selections participate in the configuration hash. The current CyhOrt wrapper establishes which provider-specific session factory was invoked; it does not expose per-node graph placement, so provenance does not claim that every graph node ran on the requested device.
+Deployment-scoped ONNX workers receive the shared `IOnnxSessionFactory`. Readiness uses that factory to create and validate HT-Demucs, both Community-1 graphs, ECAPA, and both Whisper graphs with their resolved model-role profiles. Probe results are cached by model length, modification time, provider, and device. For Web-managed M4 jobs, `VoiceFoundry:Processing:Diarization:ExecutionProfiles` defines an allowlist of named profiles. Each may set one common provider/device and optionally override `Segmentation` or `Embedding`; the reserved `deployment` profile reflects the shared policy. `ExecutionProfile` selects the default. The job snapshot stores the chosen profile ID and both resolved role settings, and Web creates a dedicated Community-1 session factory from the snapshot. Persisted ONNX stage provenance includes every resolved model-role/provider/device selection, and those selections participate in the configuration hash. The current CyhOrt wrapper establishes which provider-specific session factory was invoked; it does not expose per-node graph placement, so provenance does not claim that every graph node ran on the requested device.
 
-[`docs/examples/onnx-execution-providers.json`](examples/onnx-execution-providers.json) shows an illustrative mixed CPU/OpenVINO GPU deployment. Provider choices in that example are configuration examples, not performance recommendations or model-compatibility claims.
+[`docs/examples/onnx-execution-providers.json`](examples/onnx-execution-providers.json) shows an illustrative mixed deployment plus selectable M4 CPU/OpenVINO profiles. Provider choices in that example are configuration examples, not performance recommendations, hardware-availability claims, or model-compatibility claims.

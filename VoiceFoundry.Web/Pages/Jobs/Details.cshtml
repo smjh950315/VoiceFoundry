@@ -111,6 +111,7 @@
         </div>
         <dl class="compact-details">
             <dt>Backend</dt><dd>@diarizationConfiguration.Backend</dd>
+            <dt>Execution profile</dt><dd>@(diarizationConfiguration.ExecutionProfileId ?? "Legacy deployment profile")</dd>
             <dt>Threshold</dt><dd>@diarizationConfiguration.EmbeddingDistanceThreshold.ToString("0.######")</dd>
             <dt>Speakers</dt><dd>expected @(diarizationConfiguration.ExpectedSpeakerCount?.ToString() ?? "any") · minimum @(diarizationConfiguration.MinimumSpeakerCount?.ToString() ?? "any") · maximum @(diarizationConfiguration.MaximumSpeakerCount?.ToString() ?? "any")</dd>
             <dt>Segmentation</dt><dd class="path-cell mono">@(diarizationConfiguration.SegmentationModelPath ?? "—")</dd>

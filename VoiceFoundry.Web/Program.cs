@@ -9,6 +9,7 @@ using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Pipeline;
+using VoiceFoundry.Web.Processing;
 using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
@@ -245,6 +246,7 @@ public static class Program
 
     private static void RegisterDiarizationWorker(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<IJobDiarizationWorkerFactory, WebJobDiarizationWorkerFactory>();
         var backend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
         switch (backend.Trim().ToLowerInvariant())
         {

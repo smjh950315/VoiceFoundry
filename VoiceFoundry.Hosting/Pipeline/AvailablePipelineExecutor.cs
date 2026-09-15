@@ -417,8 +417,6 @@ public sealed class AvailablePipelineExecutor
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "diarization.json");
         var backend = configuration?.Backend ?? _options.DiarizationBackend;
-        if (!string.Equals(backend, _options.DiarizationBackend, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The queued diarization backend does not match the provider registered by this host.");
         var segmentationModelPath = configuration?.SegmentationModelPath ?? _options.DiarizationSegmentationModelPath;
         var embeddingModelPath = configuration?.EmbeddingModelPath ?? _options.DiarizationEmbeddingModelPath;
         var embeddingDistanceThreshold = configuration?.EmbeddingDistanceThreshold ?? _options.DiarizationEmbeddingDistanceThreshold;
@@ -430,16 +428,11 @@ public sealed class AvailablePipelineExecutor
         var currentExecutionProviders = community
             ? GetOnnxExecutionProviders(OnnxSessionProfiles.DiarizationSegmentation, OnnxSessionProfiles.DiarizationEmbedding)
             : Array.Empty<StageExecutionProvider>();
-        if (community && configuration?.ExecutionProviders.Count > 0 &&
-            !ExecutionProvidersMatch(configuration.ExecutionProviders, currentExecutionProviders))
-        {
-            throw new InvalidOperationException(
-                "The queued M4 execution-provider snapshot does not match this host. Queue a new job after changing deployment provider settings.");
-        }
         var executionProviders = community && configuration?.ExecutionProviders.Count > 0
             ? configuration.ExecutionProviders
             : currentExecutionProviders;
-        var result = await services.GetRequiredService<IDiarizationWorker>().RunAsync(new DiarizationArguments
+        var worker = services.GetRequiredService<IJobDiarizationWorkerFactory>().Create(configuration);
+        var result = await worker.RunAsync(new DiarizationArguments
         {
             RunId = runId, Source = source, InputAudio = audio, SpeechIntervals = intervals, OutputPath = outputPath,
             Backend = backend, Model = model,
@@ -457,7 +450,8 @@ public sealed class AvailablePipelineExecutor
                 Backend = backend, SegmentationModelPath = segmentationModelPath,
                 EmbeddingModelPath = embeddingModelPath, EmbeddingDistanceThreshold = embeddingDistanceThreshold,
                 ExpectedSpeakerCount = expectedSpeakerCount, MinimumSpeakerCount = minimumSpeakerCount,
-                MaximumSpeakerCount = maximumSpeakerCount, ExecutionProviders = executionProviders,
+                MaximumSpeakerCount = maximumSpeakerCount, ExecutionProfileId = configuration?.ExecutionProfileId,
+                ExecutionProviders = executionProviders,
             }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerDiarizationRecord
         {
@@ -758,14 +752,6 @@ public sealed class AvailablePipelineExecutor
             };
         })
         .ToArray();
-
-    private static bool ExecutionProvidersMatch(
-        IReadOnlyList<StageExecutionProvider> queued,
-        IReadOnlyList<StageExecutionProvider> current) =>
-        queued.Count == current.Count && queued.All(expected => current.Any(actual =>
-            string.Equals(actual.Role, expected.Role, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(actual.Provider, expected.Provider, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(actual.Device, expected.Device, StringComparison.OrdinalIgnoreCase)));
 
     private static async Task<StageProvenance> CreateProvenanceAsync(
         string backend,

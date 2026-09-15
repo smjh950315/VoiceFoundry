@@ -24,6 +24,7 @@
         {
             <dl>
                 <dt>Backend</dt><dd>@configuration.Backend</dd>
+                <dt>Default execution profile</dt><dd>@(configuration.ExecutionProfileId ?? "Not applicable")</dd>
                 <dt>Threshold</dt><dd>@configuration.EmbeddingDistanceThreshold.ToString("0.######")</dd>
                 <dt>Speakers</dt><dd>expected @(configuration.ExpectedSpeakerCount?.ToString() ?? "any") · min @(configuration.MinimumSpeakerCount?.ToString() ?? "any") · max @(configuration.MaximumSpeakerCount?.ToString() ?? "any")</dd>
                 <dt>Config hash</dt><dd class="mono">@configuration.ConfigurationHash</dd>
@@ -42,6 +43,21 @@
                     }
                 </dd>
             </dl>
+        }
+        @if (report.DiarizationExecutionProfiles.Count > 0)
+        {
+            <h3>Selectable profiles</h3>
+            @foreach (var profile in report.DiarizationExecutionProfiles)
+            {
+                <div class="execution-profile">
+                    <strong>@profile.DisplayName (@profile.Id)@(profile.IsDefault ? " · default" : "")</strong>
+                    @foreach (var provider in profile.ExecutionProviders)
+                    {
+                        <span class="subtle">@provider.Role: @provider.Provider@(provider.Device is null ? "" : $"/{provider.Device}")</span>
+                    }
+                </div>
+            }
+            <p class="field-help">Configured profiles are allowlisted choices, not a hardware-availability claim. Session creation fails explicitly when a selected provider or device is unavailable.</p>
         }
     </article>
     <article class="panel detail-card">

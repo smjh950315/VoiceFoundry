@@ -12,6 +12,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
     private readonly VoiceFoundryPipelineOptions _pipeline;
     private readonly VoiceFoundryDatasetExportOptions _export;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
+    private readonly DiarizationExecutionProfileCatalog _executionProfiles;
     private readonly VoiceFoundryValidationOptions _validation;
     private readonly IReadOnlyList<IPipelineStageReadinessProbe> _providerProbes;
 
@@ -21,6 +22,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         VoiceFoundryPipelineOptions pipeline,
         VoiceFoundryDatasetExportOptions export,
         PipelineJobDiarizationConfigurationFactory configurationFactory,
+        DiarizationExecutionProfileCatalog executionProfiles,
         VoiceFoundryValidationOptions validation,
         IEnumerable<IPipelineStageReadinessProbe> providerProbes)
     {
@@ -29,6 +31,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         _pipeline = pipeline;
         _export = export;
         _configurationFactory = configurationFactory;
+        _executionProfiles = executionProfiles;
         _validation = validation;
         _providerProbes = providerProbes.ToArray();
     }
@@ -94,6 +97,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
             PipelineOutputReady = pipelineOutputReady,
             DatasetOutputReady = datasetOutputReady,
             DiarizationConfiguration = _configurationFactory.Create(),
+            DiarizationExecutionProfiles = _executionProfiles.Profiles,
             DiarizationValidation = validation,
             Stages = stages,
             CheckedAt = DateTimeOffset.UtcNow,

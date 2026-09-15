@@ -12,19 +12,26 @@ public sealed class DetailsModel : PageModel
     private readonly IManagementQueryService _queryService;
     private readonly IPipelineJobService _pipelineJobService;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
+    private readonly DiarizationExecutionProfileCatalog _executionProfiles;
 
     public DetailsModel(
         IManagementQueryService queryService,
         IPipelineJobService pipelineJobService,
-        PipelineJobDiarizationConfigurationFactory configurationFactory)
+        PipelineJobDiarizationConfigurationFactory configurationFactory,
+        DiarizationExecutionProfileCatalog executionProfiles)
     {
         _queryService = queryService;
         _pipelineJobService = pipelineJobService;
         _configurationFactory = configurationFactory;
+        _executionProfiles = executionProfiles;
     }
 
     public SourceMedia? Source { get; private set; }
     public PipelineJobDiarizationConfiguration? DiarizationConfiguration { get; private set; }
+    public IReadOnlyList<DiarizationExecutionProfile> ExecutionProfiles => _executionProfiles.Profiles;
+
+    [BindProperty, Required]
+    public string ExecutionProfileId { get; set; } = string.Empty;
 
     [BindProperty, Range(0.000001, 1.999999)]
     public double EmbeddingDistanceThreshold { get; set; }
@@ -62,6 +69,7 @@ public sealed class DetailsModel : PageModel
                     return Page();
                 job = await _pipelineJobService.QueueAsync(id, new PipelineJobDiarizationOptions
                 {
+                    ExecutionProfileId = ExecutionProfileId,
                     EmbeddingDistanceThreshold = EmbeddingDistanceThreshold,
                     ExpectedSpeakerCount = ExpectedSpeakerCount,
                     MinimumSpeakerCount = MinimumSpeakerCount,
@@ -91,6 +99,7 @@ public sealed class DetailsModel : PageModel
     private void ApplyDefaults(PipelineJobDiarizationConfiguration configuration)
     {
         EmbeddingDistanceThreshold = configuration.EmbeddingDistanceThreshold;
+        ExecutionProfileId = configuration.ExecutionProfileId ?? _executionProfiles.DefaultProfile.Id;
         ExpectedSpeakerCount = configuration.ExpectedSpeakerCount;
         MinimumSpeakerCount = configuration.MinimumSpeakerCount;
         MaximumSpeakerCount = configuration.MaximumSpeakerCount;

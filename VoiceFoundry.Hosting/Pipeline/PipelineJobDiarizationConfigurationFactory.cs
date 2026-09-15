@@ -9,9 +9,24 @@ namespace VoiceFoundry.Hosting.Pipeline;
 public sealed class PipelineJobDiarizationConfigurationFactory
 {
     private readonly VoiceFoundryPipelineOptions _options;
+    private readonly DiarizationExecutionProfileCatalog _executionProfiles;
 
-    public PipelineJobDiarizationConfigurationFactory(VoiceFoundryPipelineOptions options) =>
+    public PipelineJobDiarizationConfigurationFactory(
+        VoiceFoundryPipelineOptions options,
+        DiarizationExecutionProfileCatalog executionProfiles)
+    {
         _options = options;
+        _executionProfiles = executionProfiles;
+    }
+
+    public PipelineJobDiarizationConfigurationFactory(VoiceFoundryPipelineOptions options)
+        : this(
+            options,
+            DiarizationExecutionProfileCatalog.Create(
+                new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+                options.OnnxSessionPolicy))
+    {
+    }
 
     public PipelineJobDiarizationConfiguration Create(PipelineJobDiarizationOptions? requested = null)
     {
@@ -21,16 +36,16 @@ public sealed class PipelineJobDiarizationConfigurationFactory
         var maximum = requested is null ? _options.MaximumSpeakerCount : requested.MaximumSpeakerCount;
         Validate(threshold, expected, minimum, maximum);
 
+        var executionProfile = _executionProfiles.Resolve(requested?.ExecutionProfileId);
         var providers = string.Equals(_options.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase)
-            ? new[]
-            {
-                ResolveProvider(OnnxSessionProfiles.DiarizationSegmentation),
-                ResolveProvider(OnnxSessionProfiles.DiarizationEmbedding),
-            }
+            ? executionProfile.ExecutionProviders
             : Array.Empty<StageExecutionProvider>();
         var value = new PipelineJobDiarizationConfiguration
         {
             Backend = _options.DiarizationBackend,
+            ExecutionProfileId = string.Equals(_options.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase)
+                ? executionProfile.Id
+                : null,
             SegmentationModelPath = _options.DiarizationSegmentationModelPath,
             EmbeddingModelPath = _options.DiarizationEmbeddingModelPath,
             EmbeddingDistanceThreshold = threshold,
@@ -41,17 +56,6 @@ public sealed class PipelineJobDiarizationConfigurationFactory
             ConfigurationHash = string.Empty,
         };
         return value with { ConfigurationHash = Hash(value) };
-    }
-
-    private StageExecutionProvider ResolveProvider(string role)
-    {
-        var provider = _options.OnnxSessionPolicy.Resolve(role);
-        return new StageExecutionProvider
-        {
-            Role = role,
-            Provider = provider.ProviderName,
-            Device = provider.Device,
-        };
     }
 
     private static void Validate(double threshold, int? expected, int? minimum, int? maximum)

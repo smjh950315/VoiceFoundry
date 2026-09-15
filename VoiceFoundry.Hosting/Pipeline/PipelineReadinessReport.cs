@@ -21,6 +21,7 @@ public sealed record PipelineReadinessReport
     public bool PipelineOutputReady { get; init; }
     public bool DatasetOutputReady { get; init; }
     public PipelineJobDiarizationConfiguration? DiarizationConfiguration { get; init; }
+    public IReadOnlyList<DiarizationExecutionProfile> DiarizationExecutionProfiles { get; init; } = Array.Empty<DiarizationExecutionProfile>();
     public required M7DiarizationValidationStatus DiarizationValidation { get; init; }
     public IReadOnlyList<PipelineStageReadiness> Stages { get; init; } = Array.Empty<PipelineStageReadiness>();
     public DateTimeOffset CheckedAt { get; init; }

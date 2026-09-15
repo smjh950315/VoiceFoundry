@@ -27,6 +27,25 @@
           "Provider": "cpu"
         }
       }
+    },
+    "Processing": {
+      "Diarization": {
+        "ExecutionProfile": "deployment",
+        "ExecutionProfiles": {
+          "cpu": {
+            "DisplayName": "CPU baseline",
+            "Provider": "cpu"
+          },
+          "openvino-gpu": {
+            "DisplayName": "OpenVINO GPU",
+            "Provider": "openvino",
+            "Device": "GPU",
+            "Embedding": {
+              "Provider": "cpu"
+            }
+          }
+        }
+      }
     }
   }
 }

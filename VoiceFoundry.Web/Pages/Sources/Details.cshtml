@@ -31,6 +31,7 @@
         <div asp-validation-summary="All" class="validation"></div>
         <dl class="compact-details">
             <dt>Backend</dt><dd>@Model.DiarizationConfiguration?.Backend</dd>
+            <dt>Default execution profile</dt><dd>@(Model.DiarizationConfiguration?.ExecutionProfileId ?? "Not applicable")</dd>
             <dt>Config hash</dt><dd class="mono">@(Model.DiarizationConfiguration?.ConfigurationHash[..12] ?? "—")</dd>
             @if (Model.DiarizationConfiguration?.ExecutionProviders.Count > 0)
             {
@@ -46,6 +47,15 @@
         <form method="post" asp-page-handler="RunPipeline" class="configuration-form">
             @if (string.Equals(Model.DiarizationConfiguration?.Backend, "community1_onnx", StringComparison.OrdinalIgnoreCase))
             {
+                <label>Execution profile
+                    <select asp-for="ExecutionProfileId">
+                        @foreach (var profile in Model.ExecutionProfiles)
+                        {
+                            <option value="@profile.Id">@profile.DisplayName (@profile.Id)</option>
+                        }
+                    </select>
+                    <span asp-validation-for="ExecutionProfileId" class="validation"></span>
+                </label>
                 <label>Embedding distance threshold
                     <input asp-for="EmbeddingDistanceThreshold" type="number" min="0.000001" max="1.999999" step="0.001" />
                     <span asp-validation-for="EmbeddingDistanceThreshold" class="validation"></span>
@@ -55,7 +65,7 @@
                     <label>Minimum speakers<input asp-for="MinimumSpeakerCount" type="number" min="1" /></label>
                     <label>Maximum speakers<input asp-for="MaximumSpeakerCount" type="number" min="1" /></label>
                 </div>
-                <span class="field-help">Speaker-count fields may be left blank. Threshold changes apply only to this queued job.</span>
+                <span class="field-help">Profiles are an explicit allowlist and never fall back. Speaker-count fields may be left blank. All selections apply only to this queued job.</span>
             }
             <button type="submit" class="button">Queue pipeline</button>
         </form>
