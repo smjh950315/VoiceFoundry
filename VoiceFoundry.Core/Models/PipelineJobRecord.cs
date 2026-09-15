@@ -6,6 +6,8 @@ public sealed record PipelineJobRecord
     public required string JobId { get; init; }
     public required string SourceId { get; init; }
     public required string Profile { get; init; }
+    /// <summary>Immutable resolved M4 configuration used by this job. Older records may not contain it.</summary>
+    public PipelineJobDiarizationConfiguration? DiarizationConfiguration { get; init; }
     /// <summary>When set, only this available stage is executed.</summary>
     public PipelineStage? RequestedStage { get; init; }
     /// <summary>The prior management job from which this rerun was requested.</summary>

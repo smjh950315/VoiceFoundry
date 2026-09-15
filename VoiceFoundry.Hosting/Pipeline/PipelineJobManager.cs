@@ -13,22 +13,48 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
     private readonly ISourceCatalog _sourceCatalog;
     private readonly IPipelineJobCatalog _jobCatalog;
     private readonly AvailablePipelineExecutor _executor;
+    private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
 
     public PipelineJobManager(
         ISourceCatalog sourceCatalog,
         IPipelineJobCatalog jobCatalog,
-        AvailablePipelineExecutor executor)
+        AvailablePipelineExecutor executor,
+        PipelineJobDiarizationConfigurationFactory configurationFactory)
     {
         _sourceCatalog = sourceCatalog;
         _jobCatalog = jobCatalog;
         _executor = executor;
+        _configurationFactory = configurationFactory;
     }
 
     public async Task<PipelineJobRecord> QueueAsync(
         string sourceId,
         CancellationToken cancellationToken = default)
+    {
+        return await QueueAsyncCore(
+            sourceId,
+            _configurationFactory.Create(),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<PipelineJobRecord> QueueAsync(
+        string sourceId,
+        PipelineJobDiarizationOptions diarization,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(diarization);
+        return await QueueAsyncCore(
+            sourceId,
+            _configurationFactory.Create(diarization),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PipelineJobRecord> QueueAsyncCore(
+        string sourceId,
+        PipelineJobDiarizationConfiguration diarization,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         var source = await _sourceCatalog.GetAsync(sourceId, cancellationToken).ConfigureAwait(false)
@@ -40,6 +66,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             JobId = Guid.NewGuid().ToString("N"),
             SourceId = source.Id,
             Profile = AvailablePipelineExecutor.Profile,
+            DiarizationConfiguration = diarization,
             Status = PipelineJobStatus.Queued,
             QueuedAt = now,
             UpdatedAt = now,
@@ -61,12 +88,14 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             ?? throw new KeyNotFoundException($"Source '{sourceId}' was not found.");
 
         var inputRunId = await _executor.ResolveLatestInputRunIdAsync(source.Id, stage, cancellationToken).ConfigureAwait(false);
+        var diarization = await ResolveDiarizationConfigurationAsync(parentJobId, source.Id, cancellationToken).ConfigureAwait(false);
         return await QueueStageRecordAsync(
             source,
             stage,
             parentJobId,
             inputRunId,
             "latest compatible upstream result",
+            diarization,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -93,6 +122,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             current.JobId,
             inputRunId,
             $"current {currentStage} result ({inputRunId})",
+            current.DiarizationConfiguration ?? _configurationFactory.Create(),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -102,6 +132,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         string? parentJobId,
         string? inputRunId,
         string inputDescription,
+        PipelineJobDiarizationConfiguration diarization,
         CancellationToken cancellationToken)
     {
         if (!_executor.IsStageConfigured(stage))
@@ -116,6 +147,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             JobId = Guid.NewGuid().ToString("N"),
             SourceId = source.Id,
             Profile = AvailablePipelineExecutor.Profile,
+            DiarizationConfiguration = diarization,
             RequestedStage = stage,
             ParentJobId = parentJobId,
             InputRunId = inputRunId,
@@ -242,11 +274,13 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
                     requestedStage,
                     job.InputRunId,
                     stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    job.DiarizationConfiguration,
                     jobCancellation.Token).ConfigureAwait(false)
                 : await _executor.ExecuteAsync(
                     source,
                     job.JobId,
                     stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    job.DiarizationConfiguration,
                     jobCancellation.Token).ConfigureAwait(false);
 
             var completed = started with
@@ -298,6 +332,21 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         if (currentStage is null || stages.All(stage => stage.Stage != currentStage))
             throw new InvalidOperationException("The current job does not identify one completed stage for next-stage execution.");
         return currentStage.Value;
+    }
+
+    private async Task<PipelineJobDiarizationConfiguration> ResolveDiarizationConfigurationAsync(
+        string? parentJobId,
+        string sourceId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(parentJobId))
+            return _configurationFactory.Create();
+
+        var parent = await _jobCatalog.GetAsync(parentJobId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Parent job '{parentJobId}' was not found.");
+        if (!string.Equals(parent.SourceId, sourceId, StringComparison.Ordinal))
+            throw new InvalidOperationException("A stage rerun cannot use a parent job from another source.");
+        return parent.DiarizationConfiguration ?? _configurationFactory.Create();
     }
 
     private async Task UpdateProgressAsync(

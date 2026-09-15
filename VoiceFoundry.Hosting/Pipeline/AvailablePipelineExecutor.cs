@@ -68,10 +68,18 @@ public sealed class AvailablePipelineExecutor
 
     public PipelineStage GetAutomaticCompletionStage() => _options.MaximumAutomaticStage;
 
+    public Task<PipelineRunResult> ExecuteAsync(
+        SourceMedia source,
+        string runId,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(source, runId, reportStageAsync, null, cancellationToken);
+
     public async Task<PipelineRunResult> ExecuteAsync(
         SourceMedia source,
         string runId,
         Func<PipelineStage, Task> reportStageAsync,
+        PipelineJobDiarizationConfiguration? diarizationConfiguration,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -109,7 +117,7 @@ public sealed class AvailablePipelineExecutor
         if (ShouldStopAfter(PipelineStage.Vad))
             return CompleteRun(runId, source, stages);
 
-        var diarization = await RunDiarizationAsync(source, runId, vad.Record.RunId, audio, vad.Record.Intervals, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
+        var diarization = await RunDiarizationAsync(source, runId, vad.Record.RunId, audio, vad.Record.Intervals, services, reportStageAsync, diarizationConfiguration, cancellationToken).ConfigureAwait(false);
         stages.Add(diarization.Stage);
         if (ShouldStopAfter(PipelineStage.Diarize))
             return CompleteRun(runId, source, stages);
@@ -135,12 +143,22 @@ public sealed class AvailablePipelineExecutor
         return CompleteRun(runId, source, stages, quality.Record.Segments);
     }
 
+    public Task<PipelineRunResult> ExecuteStageAsync(
+        SourceMedia source,
+        string runId,
+        PipelineStage requestedStage,
+        string? inputRunId,
+        Func<PipelineStage, Task> reportStageAsync,
+        CancellationToken cancellationToken = default) =>
+        ExecuteStageAsync(source, runId, requestedStage, inputRunId, reportStageAsync, null, cancellationToken);
+
     public async Task<PipelineRunResult> ExecuteStageAsync(
         SourceMedia source,
         string runId,
         PipelineStage requestedStage,
         string? inputRunId,
         Func<PipelineStage, Task> reportStageAsync,
+        PipelineJobDiarizationConfiguration? diarizationConfiguration,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -174,7 +192,7 @@ public sealed class AvailablePipelineExecutor
             {
                 var vad = await RequireVadAsync(source.Id, inputRunId, cancellationToken).ConfigureAwait(false);
                 var audio = await RequireAudioInputAsync(source.Id, vad.InputRunId, cancellationToken).ConfigureAwait(false);
-                stages.Add((await RunDiarizationAsync(source, runId, vad.RunId, audio, vad.Intervals, services, reportStageAsync, cancellationToken).ConfigureAwait(false)).Stage);
+                stages.Add((await RunDiarizationAsync(source, runId, vad.RunId, audio, vad.Intervals, services, reportStageAsync, diarizationConfiguration, cancellationToken).ConfigureAwait(false)).Stage);
                 break;
             }
             case PipelineStage.SpeakerIdentification:
@@ -392,38 +410,58 @@ public sealed class AvailablePipelineExecutor
 
     private async Task<(SpeakerDiarizationRecord Record, PipelineStageResult Stage)> RunDiarizationAsync(
         SourceMedia source, string runId, string inputRunId, AudioArtifact audio, IReadOnlyList<SpeechInterval> intervals,
-        IServiceProvider services, Func<PipelineStage, Task> reportStageAsync, CancellationToken cancellationToken)
+        IServiceProvider services, Func<PipelineStage, Task> reportStageAsync,
+        PipelineJobDiarizationConfiguration? configuration, CancellationToken cancellationToken)
     {
         await reportStageAsync(PipelineStage.Diarize).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "diarization.json");
-        var community = string.Equals(_options.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase);
+        var backend = configuration?.Backend ?? _options.DiarizationBackend;
+        if (!string.Equals(backend, _options.DiarizationBackend, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The queued diarization backend does not match the provider registered by this host.");
+        var segmentationModelPath = configuration?.SegmentationModelPath ?? _options.DiarizationSegmentationModelPath;
+        var embeddingModelPath = configuration?.EmbeddingModelPath ?? _options.DiarizationEmbeddingModelPath;
+        var embeddingDistanceThreshold = configuration?.EmbeddingDistanceThreshold ?? _options.DiarizationEmbeddingDistanceThreshold;
+        var expectedSpeakerCount = configuration is null ? _options.ExpectedSpeakerCount : configuration.ExpectedSpeakerCount;
+        var minimumSpeakerCount = configuration is null ? _options.MinimumSpeakerCount : configuration.MinimumSpeakerCount;
+        var maximumSpeakerCount = configuration is null ? _options.MaximumSpeakerCount : configuration.MaximumSpeakerCount;
+        var community = string.Equals(backend, "community1_onnx", StringComparison.OrdinalIgnoreCase);
         var model = community ? "speaker-diarization-community-1-onnx" : "development.single_speaker";
-        var executionProviders = community
+        var currentExecutionProviders = community
             ? GetOnnxExecutionProviders(OnnxSessionProfiles.DiarizationSegmentation, OnnxSessionProfiles.DiarizationEmbedding)
             : Array.Empty<StageExecutionProvider>();
+        if (community && configuration?.ExecutionProviders.Count > 0 &&
+            !ExecutionProvidersMatch(configuration.ExecutionProviders, currentExecutionProviders))
+        {
+            throw new InvalidOperationException(
+                "The queued M4 execution-provider snapshot does not match this host. Queue a new job after changing deployment provider settings.");
+        }
+        var executionProviders = community && configuration?.ExecutionProviders.Count > 0
+            ? configuration.ExecutionProviders
+            : currentExecutionProviders;
         var result = await services.GetRequiredService<IDiarizationWorker>().RunAsync(new DiarizationArguments
         {
             RunId = runId, Source = source, InputAudio = audio, SpeechIntervals = intervals, OutputPath = outputPath,
-            Backend = _options.DiarizationBackend, Model = model,
-            SegmentationModelPath = _options.DiarizationSegmentationModelPath, EmbeddingModelPath = _options.DiarizationEmbeddingModelPath,
-            EmbeddingDistanceThreshold = _options.DiarizationEmbeddingDistanceThreshold,
-            ExpectedSpeakerCount = _options.ExpectedSpeakerCount, MinimumSpeakerCount = _options.MinimumSpeakerCount, MaximumSpeakerCount = _options.MaximumSpeakerCount,
+            Backend = backend, Model = model,
+            SegmentationModelPath = segmentationModelPath, EmbeddingModelPath = embeddingModelPath,
+            EmbeddingDistanceThreshold = embeddingDistanceThreshold,
+            ExpectedSpeakerCount = expectedSpeakerCount, MinimumSpeakerCount = minimumSpeakerCount, MaximumSpeakerCount = maximumSpeakerCount,
         }, cancellationToken).ConfigureAwait(false);
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.Diarize, result, started, finished);
         EnsureCompleted(result, PipelineStage.Diarize);
         var provenance = await CreateProvenanceAsync(
-            _options.DiarizationBackend, model, audio.Path, outputPath,
+            backend, model, audio.Path, outputPath,
             new
             {
-                _options.DiarizationBackend, _options.DiarizationSegmentationModelPath,
-                _options.DiarizationEmbeddingModelPath, _options.DiarizationEmbeddingDistanceThreshold, _options.ExpectedSpeakerCount,
-                _options.MinimumSpeakerCount, _options.MaximumSpeakerCount, ExecutionProviders = executionProviders,
+                Backend = backend, SegmentationModelPath = segmentationModelPath,
+                EmbeddingModelPath = embeddingModelPath, EmbeddingDistanceThreshold = embeddingDistanceThreshold,
+                ExpectedSpeakerCount = expectedSpeakerCount, MinimumSpeakerCount = minimumSpeakerCount,
+                MaximumSpeakerCount = maximumSpeakerCount, ExecutionProviders = executionProviders,
             }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerDiarizationRecord
         {
-            RunId = runId, SourceId = source.Id, InputRunId = inputRunId, Backend = _options.DiarizationBackend,
+            RunId = runId, SourceId = source.Id, InputRunId = inputRunId, Backend = backend,
             Model = model, InputAudioPath = audio.Path, OutputPath = outputPath, Turns = result.Output!,
             Provenance = provenance, CompletedAt = finished,
         };
@@ -720,6 +758,14 @@ public sealed class AvailablePipelineExecutor
             };
         })
         .ToArray();
+
+    private static bool ExecutionProvidersMatch(
+        IReadOnlyList<StageExecutionProvider> queued,
+        IReadOnlyList<StageExecutionProvider> current) =>
+        queued.Count == current.Count && queued.All(expected => current.Any(actual =>
+            string.Equals(actual.Role, expected.Role, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(actual.Provider, expected.Provider, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(actual.Device, expected.Device, StringComparison.OrdinalIgnoreCase)));
 
     private static async Task<StageProvenance> CreateProvenanceAsync(
         string backend,

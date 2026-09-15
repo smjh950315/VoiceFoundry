@@ -8,6 +8,12 @@ public interface IPipelineJobService
     /// <summary>Queues the runnable development pipeline for one source.</summary>
     Task<PipelineJobRecord> QueueAsync(string sourceId, CancellationToken cancellationToken = default);
 
+    /// <summary>Queues the pipeline with explicit M4 values captured for this job.</summary>
+    Task<PipelineJobRecord> QueueAsync(
+        string sourceId,
+        PipelineJobDiarizationOptions diarization,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Queues one available stage using the latest compatible upstream result.</summary>
     Task<PipelineJobRecord> QueueStageAsync(
         string sourceId,

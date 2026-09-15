@@ -69,6 +69,29 @@ internal static class Program
             speakerIdentification.Provider == OnnxExecutionProviderKind.Cpu && speakerIdentification.Device is null,
             "The per-role CPU override was not resolved.");
 
+        var profile = new VoiceFoundryPipelineOptions(Path.GetFullPath(Path.Combine(".dotnet", "m14-profile")))
+        {
+            DiarizationBackend = "community1_onnx",
+            DiarizationSegmentationModelPath = Path.GetFullPath("segmentation.onnx"),
+            DiarizationEmbeddingModelPath = Path.GetFullPath("embedding.onnx"),
+            OnnxSessionPolicy = mixedPolicy,
+        };
+        var snapshot = new PipelineJobDiarizationConfigurationFactory(profile).Create(new PipelineJobDiarizationOptions
+        {
+            EmbeddingDistanceThreshold = 0.5,
+            ExpectedSpeakerCount = 11,
+            MinimumSpeakerCount = 1,
+            MaximumSpeakerCount = 20,
+        });
+        Assert(
+            snapshot.ConfigurationHash.Length == 64 &&
+            snapshot.ExecutionProviders is
+            [
+                { Role: OnnxSessionProfiles.DiarizationSegmentation, Provider: "openvino", Device: "GPU" },
+                { Role: OnnxSessionProfiles.DiarizationEmbedding, Provider: "openvino", Device: "GPU" },
+            ],
+            "The M4 job snapshot did not capture the resolved execution-provider roles.");
+
         try
         {
             _ = OnnxExecutionProviderOptions.Parse("cpu", "GPU", "invalid-test");
@@ -138,12 +161,51 @@ internal static class Program
         await using var services = BuildServices(Path.Combine(root, "success.sqlite"), Path.Combine(root, "success-output"), assets);
         var source = new SourceMedia { Id = "source-success", Path = assets.AudioPath, FileName = "fixture.wav" };
         await services.GetRequiredService<ISourceCatalog>().UpsertAsync(source);
+        var jobService = services.GetRequiredService<IPipelineJobService>();
+        var queued = await jobService.QueueAsync(source.Id, new PipelineJobDiarizationOptions
+        {
+            EmbeddingDistanceThreshold = 0.55,
+            ExpectedSpeakerCount = null,
+            MinimumSpeakerCount = 1,
+            MaximumSpeakerCount = 12,
+        });
+        var persistedJob = await services.GetRequiredService<IPipelineJobCatalog>().GetAsync(queued.JobId);
+        Assert(
+            persistedJob?.DiarizationConfiguration is { EmbeddingDistanceThreshold: 0.55, MinimumSpeakerCount: 1, MaximumSpeakerCount: 12 } persistedConfiguration &&
+            persistedConfiguration.ConfigurationHash.Length == 64,
+            "The queued job did not persist its immutable M4 configuration snapshot.");
+        await jobService.CancelAsync(queued.JobId);
         var executor = services.GetRequiredService<AvailablePipelineExecutor>();
         var result = await executor.ExecuteAsync(source, "full-run", _ => Task.CompletedTask, CancellationToken.None);
         Assert(result.Status == WorkerStatus.Completed, "Full pipeline did not complete.");
         foreach (var stage in new[] { PipelineStage.Extract, PipelineStage.Vad, PipelineStage.Diarize, PipelineStage.SpeakerIdentification, PipelineStage.Transcribe, PipelineStage.Align, PipelineStage.Quality })
             Assert(result.Stages.Single(item => item.Stage == stage).Status == WorkerStatus.Completed, $"{stage} did not complete.");
         Assert(result.Segments.Count == 1 && result.Segments[0].Quality?.Accepted == true, "Quality output was not materialized.");
+
+        var defaultDiarization = await services.GetRequiredService<ISpeakerTurnCatalog>().GetAsync("full-run");
+        var overrideSource = source with { Id = "source-override" };
+        await services.GetRequiredService<ISourceCatalog>().UpsertAsync(overrideSource);
+        var diarizationConfiguration = services.GetRequiredService<PipelineJobDiarizationConfigurationFactory>().Create(
+            new PipelineJobDiarizationOptions
+            {
+                EmbeddingDistanceThreshold = 0.5,
+                ExpectedSpeakerCount = null,
+                MinimumSpeakerCount = 1,
+                MaximumSpeakerCount = 12,
+            });
+        var overrideResult = await executor.ExecuteAsync(
+            overrideSource,
+            "override-run",
+            _ => Task.CompletedTask,
+            diarizationConfiguration,
+            CancellationToken.None);
+        Assert(overrideResult.Status == WorkerStatus.Completed, "The job-level M4 configuration did not complete.");
+        var overrideDiarization = await services.GetRequiredService<ISpeakerTurnCatalog>().GetAsync("override-run");
+        Assert(
+            overrideDiarization?.Provenance is { } overrideProvenance &&
+            defaultDiarization?.Provenance is { } defaultProvenance &&
+            overrideProvenance.ConfigurationHash != defaultProvenance.ConfigurationHash,
+            "The job-level M4 override did not change persisted diarization provenance.");
 
         var alignmentRerun = await executor.ExecuteStageAsync(source, "alignment-rerun", PipelineStage.Align, "full-run", _ => Task.CompletedTask, CancellationToken.None);
         Assert(alignmentRerun.Stages.Single(stage => stage.Stage == PipelineStage.Align).Status == WorkerStatus.Completed, "Alignment rerun failed.");
@@ -188,6 +250,26 @@ internal static class Program
 
     private static async Task VerifyReadinessProbeGatingAsync(string root, FixtureAssets assets)
     {
+        var m7ReportPath = Path.Combine(root, "m7-report.json");
+        await File.WriteAllTextAsync(m7ReportPath, """
+            {
+              "validation_set_id": "m14-representative-fixture",
+              "evaluated_at": "2026-09-15T12:00:00+08:00",
+              "cases": [
+                {
+                  "stages": {
+                    "diarization": {
+                      "passed": false,
+                      "metrics": [
+                        { "name": "diarization_error_rate", "value": 0.51, "limit": 0.25, "passed": false },
+                        { "name": "speaker_count_matches", "value": null, "limit": null, "passed": true }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+            """);
         var readyProbes = new IPipelineStageReadinessProbe[]
         {
             new FixtureReadinessProbe(PipelineStage.SpeakerIdentification, true, "ECAPA fixture ready."),
@@ -197,10 +279,15 @@ internal static class Program
             Path.Combine(root, "readiness-ready.sqlite"),
             Path.Combine(root, "readiness-ready-output"),
             assets,
-            readinessProbes: readyProbes))
+            readinessProbes: readyProbes,
+            m7ReportPath: m7ReportPath))
         {
             var report = await services.GetRequiredService<IPipelineReadinessService>().GetAsync();
             Assert(report.Ready, "Ready provider probes did not satisfy the configured full pipeline profile.");
+            Assert(
+                report.DiarizationValidation is { State: "failed", Passed: false, SpeakerCountMatches: true } &&
+                Math.Abs(report.DiarizationValidation.DiarizationErrorRate!.Value - 0.51) < 0.000001,
+                "Readiness did not expose the configured representative M7 diarization result separately from runtime readiness.");
         }
 
         var failingProbes = new IPipelineStageReadinessProbe[]
@@ -296,7 +383,8 @@ internal static class Program
         FixtureAssets assets,
         bool failQuality = false,
         bool blockVad = false,
-        IReadOnlyList<IPipelineStageReadinessProbe>? readinessProbes = null)
+        IReadOnlyList<IPipelineStageReadinessProbe>? readinessProbes = null,
+        string? m7ReportPath = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -313,6 +401,7 @@ internal static class Program
             ["VoiceFoundry:Processing:Alignment:Backend"] = "proportional",
             ["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"] = "true",
             ["VoiceFoundry:Export:OutputPath"] = Path.Combine(outputRoot, "datasets"),
+            ["VoiceFoundry:Validation:LatestM7ReportPath"] = m7ReportPath,
         }).Build();
         var collection = new ServiceCollection();
         collection.AddScoped<IAudioExtractor, FixtureExtractor>();
@@ -418,7 +507,8 @@ internal static class Program
         public PipelineStage Stage => PipelineStage.Diarize;
         public async Task<WorkerResult<IReadOnlyList<SpeakerTurn>>> RunAsync(DiarizationArguments arguments, CancellationToken cancellationToken = default)
         {
-            Assert(Math.Abs(arguments.EmbeddingDistanceThreshold - 0.42) < 0.000001, "Diarization embedding-distance threshold was not propagated.");
+            var expectedThreshold = arguments.Source.Id == "source-override" ? 0.5 : 0.42;
+            Assert(Math.Abs(arguments.EmbeddingDistanceThreshold - expectedThreshold) < 0.000001, "Diarization embedding-distance threshold was not propagated.");
             IReadOnlyList<SpeakerTurn> output = new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
             return WorkerResult<IReadOnlyList<SpeakerTurn>>.Completed(output);

@@ -170,7 +170,11 @@ var result = await executor.ExecuteAsync(
 
 `AddVoiceFoundryManagement` composes the catalog-backed executor and management
 services. Concrete processing providers remain host-selected implementations of
-the Core worker contracts.
+the Core worker contracts. Management jobs capture the resolved M4 backend,
+model paths, embedding-distance threshold, speaker-count bounds, and execution
+provider roles with a configuration hash. The executor consumes that snapshot
+for M4, and child/rerun jobs inherit it, so later host-setting changes do not
+silently rewrite the diarization policy recorded for an existing job.
 
 The current host exposes `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]` for the canonical durable executor shared with Web. Existing stage-specific commands remain available: `--extract-audio`, `--vad-audio`, `--separate-audio`, `--diarize-onnx-audio`, `--identify-onnx-audio`, `--transcribe-onnx-audio`, `--align-words`, and `--quality-rules`. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. The smoke commands and `scripts/Test-M8Alignment.ps1` / `scripts/Test-M9QualityRules.ps1` continue to provide isolated deterministic provider and persistence probes. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
 

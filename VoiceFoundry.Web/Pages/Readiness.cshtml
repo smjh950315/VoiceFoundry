@@ -6,8 +6,8 @@
 }
 
 <div class="page-heading">
-    <div><p class="eyebrow">Deployment state</p><h1>Pipeline readiness</h1><p class="lede">Automatic processing is configured through @report.MaximumAutomaticStage.</p></div>
-    <span class="health-pill @(report.Ready ? "" : "not-ready")"><span></span>@(report.Ready ? "Ready" : "Action required")</span>
+    <div><p class="eyebrow">Deployment state</p><h1>Pipeline readiness</h1><p class="lede">Runtime availability is separate from representative quality validation. Automatic processing is configured through @report.MaximumAutomaticStage.</p></div>
+    <span class="health-pill @(report.Ready ? "" : "not-ready")"><span></span>@(report.Ready ? "Runtime ready" : "Runtime action required")</span>
 </div>
 
 <div class="metric-grid">
@@ -15,6 +15,49 @@
     <article class="metric-card"><span class="metric-label">Pipeline output</span><strong>@(report.PipelineOutputReady ? "✓" : "×")</strong></article>
     <article class="metric-card"><span class="metric-label">Dataset output</span><strong>@(report.DatasetOutputReady ? "✓" : "×")</strong></article>
 </div>
+
+<section class="detail-grid readiness-details">
+    <article class="panel detail-card">
+        <p class="eyebrow">Resolved runtime profile</p>
+        <h2>M4 diarization</h2>
+        @if (report.DiarizationConfiguration is { } configuration)
+        {
+            <dl>
+                <dt>Backend</dt><dd>@configuration.Backend</dd>
+                <dt>Threshold</dt><dd>@configuration.EmbeddingDistanceThreshold.ToString("0.######")</dd>
+                <dt>Speakers</dt><dd>expected @(configuration.ExpectedSpeakerCount?.ToString() ?? "any") · min @(configuration.MinimumSpeakerCount?.ToString() ?? "any") · max @(configuration.MaximumSpeakerCount?.ToString() ?? "any")</dd>
+                <dt>Config hash</dt><dd class="mono">@configuration.ConfigurationHash</dd>
+                <dt>Execution</dt>
+                <dd>
+                    @if (configuration.ExecutionProviders.Count == 0)
+                    {
+                        <span>Not applicable to this backend</span>
+                    }
+                    else
+                    {
+                        @foreach (var provider in configuration.ExecutionProviders)
+                        {
+                            <span class="subtle">@provider.Role: @provider.Provider@(provider.Device is null ? "" : $"/{provider.Device}")</span>
+                        }
+                    }
+                </dd>
+            </dl>
+        }
+    </article>
+    <article class="panel detail-card">
+        <p class="eyebrow">Representative validation</p>
+        <h2>M7 diarization quality</h2>
+        <p><span class="job-status @(report.DiarizationValidation.Passed == true ? "completed" : report.DiarizationValidation.Passed == false ? "failed" : "queued")">@report.DiarizationValidation.State.Replace('_', ' ')</span></p>
+        <p class="body-copy">@report.DiarizationValidation.Message</p>
+        <dl>
+            <dt>DER</dt><dd>@(report.DiarizationValidation.DiarizationErrorRate?.ToString("0.####") ?? "—")</dd>
+            <dt>Limit</dt><dd>@(report.DiarizationValidation.DiarizationErrorRateLimit?.ToString("0.####") ?? "—")</dd>
+            <dt>Speaker count</dt><dd>@(report.DiarizationValidation.SpeakerCountMatches is null ? "—" : report.DiarizationValidation.SpeakerCountMatches == true ? "Matched" : "Mismatch")</dd>
+            <dt>Evaluated</dt><dd>@(report.DiarizationValidation.EvaluatedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
+            <dt>Report</dt><dd class="path-cell mono">@(report.DiarizationValidation.ReportPath ?? "Not configured")</dd>
+        </dl>
+    </article>
+</section>
 
 <section class="panel">
     <div class="table-wrap">

@@ -74,6 +74,8 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton<ISourceUploadService, LocalSourceUploadService>();
         services.AddSingleton(new VoiceFoundryDatabaseOptions(databasePath));
         services.AddSingleton(new VoiceFoundryDatasetExportOptions(datasetOutputPath));
+        services.AddSingleton(new VoiceFoundryValidationOptions(
+            ResolveOptionalPath(configuration["VoiceFoundry:Validation:LatestM7ReportPath"])));
         services.AddSingleton<IPipelineReadinessService, PipelineReadinessService>();
         var onnxSessionPolicy = OnnxSessionPolicy.Parse(
             key => configuration[key],
@@ -144,6 +146,7 @@ public static class VoiceFoundryHostingExtensions
             QualityRejectOverlap = ParseBool(configuration["VoiceFoundry:Processing:Quality:RejectOverlap"], true),
             QualityRequireSpeakerMatch = ParseBool(configuration["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"], true),
         });
+        services.AddSingleton<PipelineJobDiarizationConfigurationFactory>();
         services.AddSingleton<AvailablePipelineExecutor>();
         services.AddSingleton<PipelineJobManager>();
         services.AddSingleton<IPipelineJobService>(provider => provider.GetRequiredService<PipelineJobManager>());

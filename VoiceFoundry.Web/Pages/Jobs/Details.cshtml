@@ -101,3 +101,35 @@
         </div>
     </article>
 </section>
+
+@if (job.DiarizationConfiguration is { } diarizationConfiguration)
+{
+    <section class="panel configuration-panel">
+        <div class="panel-heading">
+            <div><p class="eyebrow">Immutable job configuration</p><h2>M4 diarization snapshot</h2></div>
+            <span class="job-status completed">Captured at queue time</span>
+        </div>
+        <dl class="compact-details">
+            <dt>Backend</dt><dd>@diarizationConfiguration.Backend</dd>
+            <dt>Threshold</dt><dd>@diarizationConfiguration.EmbeddingDistanceThreshold.ToString("0.######")</dd>
+            <dt>Speakers</dt><dd>expected @(diarizationConfiguration.ExpectedSpeakerCount?.ToString() ?? "any") · minimum @(diarizationConfiguration.MinimumSpeakerCount?.ToString() ?? "any") · maximum @(diarizationConfiguration.MaximumSpeakerCount?.ToString() ?? "any")</dd>
+            <dt>Segmentation</dt><dd class="path-cell mono">@(diarizationConfiguration.SegmentationModelPath ?? "—")</dd>
+            <dt>Embedding</dt><dd class="path-cell mono">@(diarizationConfiguration.EmbeddingModelPath ?? "—")</dd>
+            <dt>Config hash</dt><dd class="mono">@diarizationConfiguration.ConfigurationHash</dd>
+            <dt>Execution</dt>
+            <dd>
+                @if (diarizationConfiguration.ExecutionProviders.Count == 0)
+                {
+                    <span>Not applicable to this backend</span>
+                }
+                else
+                {
+                    @foreach (var provider in diarizationConfiguration.ExecutionProviders)
+                    {
+                        <span class="subtle">@provider.Role: @provider.Provider@(provider.Device is null ? "" : $"/{provider.Device}")</span>
+                    }
+                }
+            </dd>
+        </dl>
+    </section>
+}
