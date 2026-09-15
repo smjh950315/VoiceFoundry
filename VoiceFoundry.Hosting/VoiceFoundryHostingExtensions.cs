@@ -132,7 +132,10 @@ public static class VoiceFoundryHostingExtensions
             SpeakerIdentificationThreshold = ParseDouble(configuration["VoiceFoundry:Processing:SpeakerIdentification:Threshold"], 0.25, "Speaker-identification threshold", -1, 1),
             TranscriptionModelPath = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Transcription:ModelPath"]),
             TranscriptionLanguage = configuration["VoiceFoundry:Processing:Transcription:Language"] ?? "en",
+            TranscriptionBatchSize = ParsePositiveInt(configuration["VoiceFoundry:Processing:Transcription:BatchSize"], 4, "Transcription batch size"),
             TranscriptionMaxTokens = ParsePositiveInt(configuration["VoiceFoundry:Processing:Transcription:MaxTokens"], 128, "Transcription maximum tokens"),
+            TranscriptionCheckpointDirectory = ResolveOptionalPath(configuration["VoiceFoundry:Processing:Transcription:CheckpointDirectory"])
+                ?? Path.Combine(pipelineOutputPath, ".checkpoints", "transcription"),
             AlignmentBackend = configuration["VoiceFoundry:Processing:Alignment:Backend"] ?? "proportional",
             QualityMinimumDurationSeconds = ParseDouble(configuration["VoiceFoundry:Processing:Quality:MinimumDurationSeconds"], 0.5, "Quality minimum duration", 0, double.MaxValue),
             QualityMaximumDurationSeconds = ParseDouble(configuration["VoiceFoundry:Processing:Quality:MaximumDurationSeconds"], 20, "Quality maximum duration", 0, double.MaxValue),

@@ -83,6 +83,8 @@ public sealed record TranscriptionArguments : WorkerArguments
     public bool AlignWords { get; init; } = true;
     public int BatchSize { get; init; } = 1;
     public int MaxTokens { get; init; } = 128;
+    /// <summary>Optional directory for content-addressed, resumable partial transcription state.</summary>
+    public string? CheckpointDirectory { get; init; }
 }
 
 public sealed record WordAlignmentArguments : WorkerArguments

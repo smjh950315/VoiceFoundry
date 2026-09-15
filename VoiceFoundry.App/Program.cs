@@ -202,13 +202,10 @@ internal static class Program
                     Path.Combine(workspaceDirectory, "transcription.json"),
                     new[]
                     {
-                new SpeakerTurn
-                {
-                    Id = "turn-0000",
-                    StartSeconds = 3,
-                    EndSeconds = 9,
-                    Speaker = "speaker-1",
-                },
+                        new SpeakerTurn { Id = "turn-0000", StartSeconds = 0, EndSeconds = 3, Speaker = "speaker-1" },
+                        new SpeakerTurn { Id = "turn-0001", StartSeconds = 3, EndSeconds = 6, Speaker = "speaker-1" },
+                        new SpeakerTurn { Id = "turn-0002", StartSeconds = 6, EndSeconds = 9, Speaker = "speaker-1" },
+                        new SpeakerTurn { Id = "turn-0003", StartSeconds = 9, EndSeconds = 12, Speaker = "speaker-1" },
                     },
                     "en",
                     32,
@@ -1135,7 +1132,9 @@ internal static class Program
             Device = "cpu",
             ComputeType = "float32",
             AlignWords = false,
+            BatchSize = 4,
             MaxTokens = maxTokens,
+            CheckpointDirectory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ".transcription-checkpoints"),
         }, cancellationToken);
         if (!result.IsSuccessful || result.Output is null)
         {

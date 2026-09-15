@@ -478,7 +478,9 @@ public sealed class AvailablePipelineExecutor
         {
             RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = turns, SpeakerMatches = matches,
             OutputPath = outputPath, Backend = "whisper_onnx", Model = "whisper-large-v3-turbo",
-            ModelPath = _options.TranscriptionModelPath, Language = _options.TranscriptionLanguage, MaxTokens = _options.TranscriptionMaxTokens, AlignWords = false,
+            ModelPath = _options.TranscriptionModelPath, Language = _options.TranscriptionLanguage,
+            BatchSize = _options.TranscriptionBatchSize, MaxTokens = _options.TranscriptionMaxTokens,
+            CheckpointDirectory = _options.TranscriptionCheckpointDirectory, AlignWords = false,
         }, cancellationToken).ConfigureAwait(false);
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.Transcribe, result, started, finished);
@@ -488,7 +490,11 @@ public sealed class AvailablePipelineExecutor
             OnnxSessionProfiles.TranscriptionDecoder);
         var provenance = await CreateProvenanceAsync(
             "whisper_onnx", "whisper-large-v3-turbo", audio.Path, outputPath,
-            new { _options.TranscriptionModelPath, _options.TranscriptionLanguage, _options.TranscriptionMaxTokens, ExecutionProviders = executionProviders },
+            new
+            {
+                _options.TranscriptionModelPath, _options.TranscriptionLanguage, _options.TranscriptionBatchSize,
+                _options.TranscriptionMaxTokens, ExecutionProviders = executionProviders,
+            },
             cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new TranscriptionRecord
         {

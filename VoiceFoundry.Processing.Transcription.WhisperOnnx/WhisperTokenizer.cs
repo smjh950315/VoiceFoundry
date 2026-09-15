@@ -10,7 +10,9 @@ internal sealed class WhisperTokenizer
     private readonly int _taskToken;
     private readonly int _startToken;
     private readonly int _eosToken;
+    private readonly int _noTimestampsToken;
     private readonly HashSet<int> _suppressedTokens;
+    private readonly HashSet<int> _beginSuppressedTokens;
     private readonly Dictionary<char, byte> _byteDecoder;
 
     private WhisperTokenizer(
@@ -19,20 +21,26 @@ internal sealed class WhisperTokenizer
         int taskToken,
         int startToken,
         int eosToken,
-        HashSet<int> suppressedTokens)
+        int noTimestampsToken,
+        HashSet<int> suppressedTokens,
+        HashSet<int> beginSuppressedTokens)
     {
         _vocabulary = vocabulary;
         _languageTokens = languageTokens;
         _taskToken = taskToken;
         _startToken = startToken;
         _eosToken = eosToken;
+        _noTimestampsToken = noTimestampsToken;
         _suppressedTokens = suppressedTokens;
+        _beginSuppressedTokens = beginSuppressedTokens;
         _byteDecoder = BuildByteDecoder();
     }
 
     public int EosToken => _eosToken;
 
     public IReadOnlySet<int> SuppressedTokens => _suppressedTokens;
+
+    public IReadOnlySet<int> BeginSuppressedTokens => _beginSuppressedTokens;
 
     public static WhisperTokenizer Load(WhisperModelLayout layout)
     {
@@ -50,13 +58,23 @@ internal sealed class WhisperTokenizer
         var taskToken = generation.GetProperty("task_to_id").GetProperty("transcribe").GetInt32();
         var startToken = generation.GetProperty("decoder_start_token_id").GetInt32();
         var eosToken = generation.GetProperty("eos_token_id").GetInt32();
+        var noTimestampsToken = generation.GetProperty("no_timestamps_token_id").GetInt32();
         var suppressed = new HashSet<int>();
         foreach (var item in generation.GetProperty("suppress_tokens").EnumerateArray())
             suppressed.Add(item.GetInt32());
+        var beginSuppressed = new HashSet<int>();
         foreach (var item in generation.GetProperty("begin_suppress_tokens").EnumerateArray())
-            suppressed.Add(item.GetInt32());
+            beginSuppressed.Add(item.GetInt32());
 
-        return new WhisperTokenizer(vocabulary, languageTokens, taskToken, startToken, eosToken, suppressed);
+        return new WhisperTokenizer(
+            vocabulary,
+            languageTokens,
+            taskToken,
+            startToken,
+            eosToken,
+            noTimestampsToken,
+            suppressed,
+            beginSuppressed);
     }
 
     public long[] CreatePrompt(string language)
@@ -69,7 +87,7 @@ internal sealed class WhisperTokenizer
         if (match.Key == 0 && !_languageTokens.ContainsKey(0))
             throw new ArgumentException($"The Whisper generation config has no language token for '{language}'.", nameof(language));
 
-        return new[] { (long)_startToken, (long)match.Key, (long)_taskToken };
+        return new[] { (long)_startToken, (long)match.Key, (long)_taskToken, (long)_noTimestampsToken };
     }
 
     public string Decode(IEnumerable<int> tokenIds)

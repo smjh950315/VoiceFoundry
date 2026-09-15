@@ -32,7 +32,9 @@ public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
     public double SpeakerIdentificationThreshold { get; init; } = 0.25;
     public string? TranscriptionModelPath { get; init; }
     public string TranscriptionLanguage { get; init; } = "en";
+    public int TranscriptionBatchSize { get; init; } = 4;
     public int TranscriptionMaxTokens { get; init; } = 128;
+    public string TranscriptionCheckpointDirectory { get; init; } = Path.Combine(OutputRoot, ".checkpoints", "transcription");
     public string AlignmentBackend { get; init; } = "proportional";
     public double QualityMinimumDurationSeconds { get; init; } = 0.5;
     public double QualityMaximumDurationSeconds { get; init; } = 20;
