@@ -118,7 +118,13 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
                         Words = Array.Empty<WordTiming>(),
                     });
                     if (checkpoint is not null)
-                        await WriteCheckpointAsync(checkpoint, transcripts, CancellationToken.None).ConfigureAwait(false);
+                    {
+                        await WriteCheckpointAsync(
+                            checkpoint,
+                            transcripts,
+                            turns.Count,
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
                 }
             }
 
@@ -373,7 +379,10 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             await using var stream = File.OpenRead(checkpoint.Path);
             var document = await JsonSerializer.DeserializeAsync<CheckpointDocument>(stream, JsonOptions, cancellationToken)
                 .ConfigureAwait(false);
+            var completedTurnCount = document?.CompletedTurnCount ?? document?.Segments.Count;
+            var totalTurnCount = document?.TotalTurnCount ?? turns.Count;
             if (document is null || document.Version != CheckpointVersion || document.Identity != checkpoint.Identity ||
+                totalTurnCount != turns.Count || completedTurnCount != document.Segments.Count ||
                 document.Segments.Count > turns.Count)
                 return new List<TranscriptSegment>(turns.Count);
 
@@ -396,6 +405,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     private static Task WriteCheckpointAsync(
         TranscriptionCheckpoint checkpoint,
         IReadOnlyList<TranscriptSegment> transcripts,
+        int totalTurnCount,
         CancellationToken cancellationToken) =>
         WriteJsonAtomicallyAsync(
             checkpoint.Path,
@@ -403,6 +413,9 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             {
                 Version = CheckpointVersion,
                 Identity = checkpoint.Identity,
+                CompletedTurnCount = transcripts.Count,
+                TotalTurnCount = totalTurnCount,
+                UpdatedAt = DateTimeOffset.UtcNow,
                 Segments = transcripts.ToArray(),
             },
             cancellationToken);
@@ -454,6 +467,9 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     {
         public required int Version { get; init; }
         public required string Identity { get; init; }
+        public int? CompletedTurnCount { get; init; }
+        public int? TotalTurnCount { get; init; }
+        public DateTimeOffset? UpdatedAt { get; init; }
         public IReadOnlyList<TranscriptSegment> Segments { get; init; } = Array.Empty<TranscriptSegment>();
     }
 }

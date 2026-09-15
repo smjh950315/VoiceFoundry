@@ -178,7 +178,7 @@ embeddings, and compares each diarized turn by cosine similarity. The threshold
 is explicit and the model path is required:
 
 ```powershell
-dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-audio <source-media> <output-directory> <database-path> <model-path> <enrollment-audio-wav> <speaker-turns-json> <target-speaker>
+dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-audio <source-media> <output-directory> <database-path> <model-path> <enrollment-audio-wav> <speaker-turns-json> <target-speaker> [config-path]
 ```
 
 For a deterministic model and persistence probe:
@@ -199,6 +199,8 @@ not speaker-recognition quality. Representative enrollment/target speech and
 threshold calibration remain required. See [the local model guide](models/README.md)
 for download locations and the complete compatibility contract.
 
+For direct calibration commands, `SpeakerIdentificationThreshold` in the optional host configuration controls the M5 cosine-similarity decision and must be between `-1` and `1`; `VadThreshold` and `DiarizationEmbeddingDistanceThreshold` similarly control the manual VAD and Community-1 paths. Managed App/Web runs use the corresponding `VoiceFoundry:Processing` settings. These inference thresholds are deliberately separate from the M7 profile's acceptance limits, so calibration can recommend a value without hard-coding it as every user's policy.
+
 M6 adds `whisper_onnx` transcription with the local `whisper-large-v3-turbo` bundle. The adapter uses the bundle's 128-bin, 16 kHz preprocessing metadata, the non-merged `encoder_model.onnx` and `decoder_model.onnx` graphs, the supplied vocabulary/generation JSON, and explicit greedy decoding. A model directory is required; no model is discovered implicitly:
 
 ```powershell
@@ -213,6 +215,15 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-smo
 
 M6 returns one coarse transcript segment per supplied speaker turn and persists `TranscriptionRecord`. It loads and resamples the input once, uses the model's Slaney-normalized 128-bin feature contract, and batches encoder and greedy-decoder calls through the models' dynamic batch dimensions. `VoiceFoundry:Processing:Transcription:BatchSize` defaults to `4` and is bounded to `1..16` by the worker. Partial segments are written atomically to a content-addressed checkpoint under the pipeline output root and are reused after cancellation or process interruption only when the audio, turn list, model files, language, token limit, preprocessing/decoder version, and selected encoder/decoder providers still match. A completed final output removes its checkpoint.
 
+For a manually interruptible M6 run, use `scripts/Run-M6Transcription.ps1` with an audio file and the corresponding speaker-turn JSON array. Its default `Hybrid` profile places the encoder on OpenVINO GPU and leaves the token-by-token decoder on CPU. The script writes `m6-run-config.json` and `m6-run-state.json` beside the output, and the checkpoint itself records `completedTurnCount`, `totalTurnCount`, and `updatedAt`. Press Ctrl+C to stop safely, then run the same command again with the same output directory to resume. Use `-StatusOnly` from another invocation to inspect saved progress without starting inference.
+
+```powershell
+.\scripts\Run-M6Transcription.ps1 `
+  -AudioPath <audio.wav> `
+  -SpeakerTurnsPath <diarization.json> `
+  -OutputDirectory .\.dotnet\manual-m6
+```
+
 The decoder prompt explicitly selects no-timestamp transcription. Permanent and first-step-only suppression lists remain distinct, so EOS is permitted after the first generated token instead of every turn being forced to `MaxTokens`. M6 deliberately leaves `Words` empty: word-level timestamp alignment requires a separate alignment model/algorithm and is not inferred from the coarse turn interval. The smoke fixture validates preprocessing, tokenizer loading, encoder/decoder invocation, JSON output, and SQLite persistence; it does not validate speech recognition quality. Keep the large Whisper files under the model-artifact policy rather than ordinary source history.
 
 M7 evaluates completed M1-M6 runs against user-provided reference labels. It does not rerun processing or change thresholds. The manifest selects a versioned profile, separates calibration cases from locked-test cases, and points to each case's persisted JSON/audio/database artifacts:
@@ -222,6 +233,10 @@ dotnet run --project VoiceFoundry.App -- --m7-evaluate <validation-root>\manifes
 ```
 
 The evaluator writes a machine-readable report, a Markdown summary, and per-case `metrics.json` files. It checks persistence, VAD speech-timeline precision/recall, diarization error rate and speaker count, target-speaker precision/recall, and transcript character error rate/empty rate. The ready-to-copy structure and snake_case examples are in [`docs/examples/m7-validation`](docs/examples/m7-validation). Use [`scripts/Test-M7Validation.ps1`](scripts/Test-M7Validation.ps1) for a synthetic evaluator-only pass/fail probe; it does not claim model quality.
+
+When M1-M5 and M6 were executed separately, use `scripts/Prepare-M7Case.ps1` to assemble an immutable provisional case directory before evaluation. The script requires explicit artifact paths, rejects an existing output run ID, validates the diarization/transcription count and timestamps, verifies every copied file with SHA-256, updates the selected manifest case, and preserves the previous manifest. Its `assembly.json` records that the bundle is mixed-source calibration evidence rather than proof of one durable end-to-end run.
+
+Use `scripts/Calibrate-M7VadThreshold.ps1` to compare explicit Energy or Silero-Python VAD thresholds against one calibration case. Each candidate gets its own artifacts and M7 report, and the summary recommends a passing or highest-F1 candidate without editing runtime defaults. Treat that recommendation as calibration evidence only: an application may expose a per-user value later, but each submitted job must snapshot the resolved threshold so reruns and provenance remain reproducible.
 
 M8 adds a separate word-level timestamp boundary over completed M6 transcript segments. The proportional backend tokenizes each segment and assigns contiguous timing across its existing coarse interval, then persists the aligned JSON without changing the M6 transcript record:
 

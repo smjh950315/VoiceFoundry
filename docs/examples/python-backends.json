@@ -1,6 +1,9 @@
 {
   "SeparationBackend": "python",
   "VadBackend": "silero_python",
+  "VadThreshold": 0.5,
+  "VadMinimumSpeechDurationMilliseconds": 250,
+  "VadMinimumSilenceDurationMilliseconds": 150,
   "DemucsPython": {
     "ExecutablePath": "../../Demucs.Python/dist/Release/Demucs.Python.exe",
     "TimeoutSeconds": 7200
@@ -10,5 +13,7 @@
     "TimeoutSeconds": 1800
   },
   "DiarizationBackend": "single_speaker",
-  "DiarizationModel": "development.single_speaker"
+  "DiarizationModel": "development.single_speaker",
+  "DiarizationEmbeddingDistanceThreshold": 0.7046,
+  "SpeakerIdentificationThreshold": 0.25
 }

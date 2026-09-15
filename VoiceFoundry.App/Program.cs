@@ -141,7 +141,7 @@ internal static class Program
                     cancellationToken);
             }
 
-            if (args.Length == 4 && string.Equals(args[0], "--identify-onnx-smoke", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 4 || args.Length == 5) && string.Equals(args[0], "--identify-onnx-smoke", StringComparison.OrdinalIgnoreCase))
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 Directory.CreateDirectory(workspaceDirectory);
@@ -151,6 +151,7 @@ internal static class Program
                     args[1],
                     workspaceDirectory,
                     args[3],
+                    args.Length == 5 ? args[4] : null,
                     cancellationToken);
             }
 
@@ -175,7 +176,7 @@ internal static class Program
                 return 0;
             }
 
-            if (args.Length == 8 && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            if ((args.Length == 8 || args.Length == 9) && string.Equals(args[0], "--identify-onnx-audio", StringComparison.OrdinalIgnoreCase))
             {
                 return await ExecuteOnnxSpeakerIdentificationAudioAsync(
                     args[1],
@@ -185,6 +186,7 @@ internal static class Program
                     args[5],
                     args[6],
                     args[7],
+                    args.Length == 9 ? args[8] : null,
                     cancellationToken);
             }
 
@@ -209,10 +211,11 @@ internal static class Program
                     },
                     "en",
                     32,
+                    null,
                     cancellationToken);
             }
 
-            if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "--transcribe-onnx-audio", StringComparison.OrdinalIgnoreCase))
+            if (args.Length is >= 6 and <= 8 && string.Equals(args[0], "--transcribe-onnx-audio", StringComparison.OrdinalIgnoreCase))
             {
                 var turnsPath = Path.GetFullPath(args[5]);
                 if (!File.Exists(turnsPath))
@@ -237,8 +240,9 @@ internal static class Program
                     args[4],
                     Path.Combine(Path.GetFullPath(args[2]), "transcription.json"),
                     turns,
-                    args.Length == 7 ? args[6] : "en",
+                    args.Length >= 7 ? args[6] : "en",
                     128,
+                    args.Length == 8 ? args[7] : null,
                     cancellationToken);
             }
 
@@ -397,10 +401,10 @@ internal static class Program
             Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
             Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath> [configPath]");
             Console.WriteLine("  --diarize-onnx-audio <sourcePath> <outputDirectory> <databasePath> <segmentationModelPath> <embeddingModelPath> [configPath]");
-            Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath>");
-            Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker>");
+            Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath> [configPath]");
+            Console.WriteLine("  --identify-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelPath> <enrollmentAudioPath> <speakerTurnsPath> <targetSpeaker> [configPath]");
             Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
-            Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language]");
+            Console.WriteLine("  --transcribe-onnx-audio <sourcePath> <outputDirectory> <databasePath> <modelDirectory> <speakerTurnsPath> [language] [configurationPath]");
             Console.WriteLine("  --align-words <audioPath> <transcriptionJson> <outputPath>");
             Console.WriteLine("  --quality-rules <audioPath> <segmentsJson> <outputPath>");
             Console.WriteLine("  --inspect-onnx <modelPath> [cpu|openvino] [CPU|GPU]");
@@ -691,9 +695,9 @@ internal static class Program
             SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
                 ? 16_000
                 : extraction.Artifact.SampleRate,
-            Threshold = 0.05,
-            MinSpeechDurationMilliseconds = 250,
-            MinSilenceDurationMilliseconds = 150,
+            Threshold = options.VadThreshold,
+            MinSpeechDurationMilliseconds = options.VadMinimumSpeechDurationMilliseconds,
+            MinSilenceDurationMilliseconds = options.VadMinimumSilenceDurationMilliseconds,
         }, cancellationToken);
         if (!result.IsSuccessful || result.Output is null)
         {
@@ -759,9 +763,9 @@ internal static class Program
             SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
                 ? 16_000
                 : extraction.Artifact.SampleRate,
-            Threshold = 0.05,
-            MinSpeechDurationMilliseconds = 250,
-            MinSilenceDurationMilliseconds = 150,
+            Threshold = options.VadThreshold,
+            MinSpeechDurationMilliseconds = options.VadMinimumSpeechDurationMilliseconds,
+            MinSilenceDurationMilliseconds = options.VadMinimumSilenceDurationMilliseconds,
         }, cancellationToken);
         if (!vad.IsSuccessful || vad.Output is null)
         {
@@ -861,9 +865,9 @@ internal static class Program
             SampleRate = string.Equals(options.VadBackend, "silero_python", StringComparison.OrdinalIgnoreCase)
                 ? 16_000
                 : extraction.Artifact.SampleRate,
-            Threshold = 0.05,
-            MinSpeechDurationMilliseconds = 250,
-            MinSilenceDurationMilliseconds = 150,
+            Threshold = options.VadThreshold,
+            MinSpeechDurationMilliseconds = options.VadMinimumSpeechDurationMilliseconds,
+            MinSilenceDurationMilliseconds = options.VadMinimumSilenceDurationMilliseconds,
         }, cancellationToken);
         if (!vad.IsSuccessful || vad.Output is null)
         {
@@ -882,7 +886,8 @@ internal static class Program
         var vadCatalog = new SqliteSpeechIntervalCatalog(databasePath);
         await vadCatalog.UpsertAsync(detection, cancellationToken);
 
-        var result = await new CommunityOnnxDiarizationWorker().RunAsync(new DiarizationArguments
+        var result = await new CommunityOnnxDiarizationWorker(
+            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new DiarizationArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -893,6 +898,10 @@ internal static class Program
             Model = "speaker-diarization-community-1-onnx",
             SegmentationModelPath = Path.GetFullPath(segmentationModelPathArgument),
             EmbeddingModelPath = Path.GetFullPath(embeddingModelPathArgument),
+            EmbeddingDistanceThreshold = options.DiarizationEmbeddingDistanceThreshold,
+            ExpectedSpeakerCount = options.ExpectedSpeakerCount,
+            MinimumSpeakerCount = options.MinimumSpeakerCount,
+            MaximumSpeakerCount = options.MaximumSpeakerCount,
         }, cancellationToken);
         if (!result.IsSuccessful || result.Output is null)
         {
@@ -934,6 +943,7 @@ internal static class Program
         string databasePath,
         string workspaceDirectory,
         string modelPathArgument,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var fixturePath = Path.Combine(Path.GetFullPath(workspaceDirectory), "m5-fixture.wav");
@@ -958,6 +968,7 @@ internal static class Program
             Speaker = "speaker-1",
         },
     };
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
         return await ExecuteOnnxSpeakerIdentificationAsync(
             extraction,
             databasePath,
@@ -966,6 +977,8 @@ internal static class Program
             new[] { extraction.Artifact },
             turns,
             "speaker-1",
+            options.SpeakerIdentificationThreshold,
+            configurationPath,
             cancellationToken);
     }
 
@@ -977,6 +990,7 @@ internal static class Program
         string enrollmentAudioPathArgument,
         string speakerTurnsPathArgument,
         string targetSpeaker,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var turnsPath = Path.GetFullPath(speakerTurnsPathArgument);
@@ -1013,6 +1027,8 @@ internal static class Program
             return 1;
         }
 
+        var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
+
         return await ExecuteOnnxSpeakerIdentificationAsync(
             extraction,
             databasePath,
@@ -1030,6 +1046,8 @@ internal static class Program
             },
             turns,
             targetSpeaker,
+            options.SpeakerIdentificationThreshold,
+            configurationPath,
             cancellationToken);
     }
 
@@ -1041,12 +1059,15 @@ internal static class Program
         IReadOnlyList<AudioArtifact> enrollmentAudio,
         IReadOnlyList<SpeakerTurn> turns,
         string targetSpeaker,
+        double threshold,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         if (extraction.Artifact is null)
             return 1;
 
-        var result = await new EcapaOnnxSpeakerIdentificationWorker().RunAsync(new SpeakerIdentificationArguments
+        var result = await new EcapaOnnxSpeakerIdentificationWorker(
+            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new SpeakerIdentificationArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -1058,7 +1079,7 @@ internal static class Program
             Backend = "speechbrain_onnx",
             Model = "spkrec-ecapa-voxceleb-onnx",
             ModelPath = Path.GetFullPath(modelPathArgument),
-            Threshold = 0.25,
+            Threshold = threshold,
         }, cancellationToken);
         if (!result.IsSuccessful || result.Output is null)
         {
@@ -1094,7 +1115,7 @@ internal static class Program
         }
 
         var matched = result.Output.Count(match => match.IsMatch);
-        Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched");
+        Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched at threshold {threshold:R}");
         Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
         return 0;
     }
@@ -1108,6 +1129,7 @@ internal static class Program
         IReadOnlyList<SpeakerTurn> turns,
         string language,
         int maxTokens,
+        string? configurationPath,
         CancellationToken cancellationToken)
     {
         var extraction = await RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
@@ -1117,7 +1139,33 @@ internal static class Program
             return 1;
         }
 
-        var result = await new WhisperOnnxTranscriptionWorker().RunAsync(new TranscriptionArguments
+        var sessionPolicy = OnnxSessionPolicy.CpuOnly;
+        var batchSize = 4;
+        if (!string.IsNullOrWhiteSpace(configurationPath))
+        {
+            var fullConfigurationPath = Path.GetFullPath(configurationPath);
+            var configuration = new ConfigurationBuilder()
+                .SetBasePath(Path.GetDirectoryName(fullConfigurationPath)!)
+                .AddJsonFile(Path.GetFileName(fullConfigurationPath), optional: false)
+                .Build();
+            sessionPolicy = OnnxSessionPolicy.Parse(
+                key => configuration[key],
+                OnnxSessionProfiles.All);
+            batchSize = ParseTranscriptionInteger(
+                configuration["VoiceFoundry:Processing:Transcription:BatchSize"],
+                4,
+                1,
+                16,
+                "Transcription batch size");
+            maxTokens = ParseTranscriptionInteger(
+                configuration["VoiceFoundry:Processing:Transcription:MaxTokens"],
+                maxTokens,
+                1,
+                int.MaxValue,
+                "Transcription maximum tokens");
+        }
+
+        var result = await new WhisperOnnxTranscriptionWorker(new ConfiguredOnnxSessionFactory(sessionPolicy)).RunAsync(new TranscriptionArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -1129,10 +1177,10 @@ internal static class Program
             Model = "whisper-large-v3-turbo",
             ModelPath = Path.GetFullPath(modelDirectoryArgument),
             Language = language,
-            Device = "cpu",
+            Device = sessionPolicy.Resolve(OnnxSessionProfiles.TranscriptionEncoder).ProviderName,
             ComputeType = "float32",
             AlignWords = false,
-            BatchSize = 4,
+            BatchSize = batchSize,
             MaxTokens = maxTokens,
             CheckpointDirectory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ".transcription-checkpoints"),
         }, cancellationToken);
@@ -1168,6 +1216,15 @@ internal static class Program
         Console.WriteLine($"M6 Whisper ONNX transcription completed: {result.Output.Count} segment(s)");
         Console.WriteLine($"Transcription result persisted: {transcription.OutputPath}");
         return 0;
+    }
+
+    static int ParseTranscriptionInteger(string? value, int defaultValue, int minimum, int maximum, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return defaultValue;
+        if (!int.TryParse(value, out var parsed) || parsed < minimum || parsed > maximum)
+            throw new InvalidOperationException($"{name} must be between {minimum} and {maximum}.");
+        return parsed;
     }
 
     static async Task<int> ExecuteWordAlignmentAsync(
@@ -1472,6 +1529,19 @@ internal static class Program
             executablePath,
             ResolveOptionalConfiguredPath(options.SileroVadPython.WorkingDirectory, configurationPath),
             TimeSpan.FromSeconds(ValidateTimeout(options.SileroVadPython.TimeoutSeconds, "Silero VAD Python")));
+    }
+
+    static OnnxSessionPolicy LoadOnnxSessionPolicy(string? configurationPath)
+    {
+        if (string.IsNullOrWhiteSpace(configurationPath))
+            return OnnxSessionPolicy.CpuOnly;
+
+        var fullConfigurationPath = Path.GetFullPath(configurationPath);
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(Path.GetDirectoryName(fullConfigurationPath)!)
+            .AddJsonFile(Path.GetFileName(fullConfigurationPath), optional: false)
+            .Build();
+        return OnnxSessionPolicy.Parse(key => configuration[key], OnnxSessionProfiles.All);
     }
 
     static int ValidateTimeout(int seconds, string backendName)

@@ -1,7 +1,4 @@
-try:
-    from .runner import main
-except ImportError:
-    from runner import main
+from silero_vad_backend.runner import main
 
 
 if __name__ == "__main__":
