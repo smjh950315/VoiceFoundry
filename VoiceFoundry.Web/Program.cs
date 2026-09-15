@@ -247,6 +247,7 @@ public static class Program
     private static void RegisterDiarizationWorker(IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IJobDiarizationWorkerFactory, WebJobDiarizationWorkerFactory>();
+        services.AddSingleton<IDiarizationExecutionProfileReadinessService, WebDiarizationExecutionProfileReadinessService>();
         var backend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
         switch (backend.Trim().ToLowerInvariant())
         {

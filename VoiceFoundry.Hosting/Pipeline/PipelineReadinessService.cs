@@ -12,7 +12,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
     private readonly VoiceFoundryPipelineOptions _pipeline;
     private readonly VoiceFoundryDatasetExportOptions _export;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
-    private readonly DiarizationExecutionProfileCatalog _executionProfiles;
+    private readonly IDiarizationExecutionProfileReadinessService _diarizationReadiness;
     private readonly VoiceFoundryValidationOptions _validation;
     private readonly IReadOnlyList<IPipelineStageReadinessProbe> _providerProbes;
 
@@ -22,7 +22,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         VoiceFoundryPipelineOptions pipeline,
         VoiceFoundryDatasetExportOptions export,
         PipelineJobDiarizationConfigurationFactory configurationFactory,
-        DiarizationExecutionProfileCatalog executionProfiles,
+        IDiarizationExecutionProfileReadinessService diarizationReadiness,
         VoiceFoundryValidationOptions validation,
         IEnumerable<IPipelineStageReadinessProbe> providerProbes)
     {
@@ -31,7 +31,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         _pipeline = pipeline;
         _export = export;
         _configurationFactory = configurationFactory;
-        _executionProfiles = executionProfiles;
+        _diarizationReadiness = diarizationReadiness;
         _validation = validation;
         _providerProbes = providerProbes.ToArray();
     }
@@ -47,14 +47,16 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         var separationProviderReadiness = separationUsesOnnx && separationFilesReady
             ? await CheckProviderAsync(PipelineStage.Separate, cancellationToken).ConfigureAwait(false)
             : null;
-        var diarizationFilesReady = CheckDiarizationFiles();
+        var diarizationConfiguration = _configurationFactory.Create();
         var diarizationUsesOnnx = string.Equals(
             _pipeline.DiarizationBackend,
             "community1_onnx",
             StringComparison.OrdinalIgnoreCase);
-        var diarizationProviderReadiness = diarizationUsesOnnx && diarizationFilesReady
-            ? await CheckProviderAsync(PipelineStage.Diarize, cancellationToken).ConfigureAwait(false)
-            : null;
+        var diarizationProfiles = diarizationUsesOnnx
+            ? await _diarizationReadiness.CheckAllAsync(cancellationToken).ConfigureAwait(false)
+            : Array.Empty<DiarizationExecutionProfileReadiness>();
+        var defaultDiarizationReadiness = diarizationProfiles.FirstOrDefault(profile =>
+            string.Equals(profile.Id, diarizationConfiguration.ExecutionProfileId, StringComparison.OrdinalIgnoreCase));
         var speakerFilesReady = CheckSpeakerFiles();
         var speakerProviderReadiness = speakerFilesReady
             ? await CheckProviderAsync(PipelineStage.SpeakerIdentification, cancellationToken).ConfigureAwait(false)
@@ -70,7 +72,7 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
             Check(PipelineStage.Extract, true, services.GetService<IAudioExtractor>() is not null, "FFmpeg extraction provider registered."),
             CheckSeparation(services, separationFilesReady, separationProviderReadiness),
             Check(PipelineStage.Vad, true, _pipeline.IsStageConfigured(PipelineStage.Vad) && services.GetService<IVadWorker>() is not null && CheckVadFiles(), VadMessage()),
-            CheckDiarization(services, diarizationFilesReady, diarizationProviderReadiness),
+            CheckDiarization(services, defaultDiarizationReadiness),
             Check(
                 PipelineStage.SpeakerIdentification,
                 true,
@@ -96,8 +98,8 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
             DatabaseReady = databaseReady,
             PipelineOutputReady = pipelineOutputReady,
             DatasetOutputReady = datasetOutputReady,
-            DiarizationConfiguration = _configurationFactory.Create(),
-            DiarizationExecutionProfiles = _executionProfiles.Profiles,
+            DiarizationConfiguration = diarizationConfiguration,
+            DiarizationExecutionProfiles = diarizationProfiles,
             DiarizationValidation = validation,
             Stages = stages,
             CheckedAt = DateTimeOffset.UtcNow,
@@ -241,31 +243,24 @@ public sealed class PipelineReadinessService : IPipelineReadinessService
         ? "Silero executable and provider are required."
         : "Energy VAD provider registered.";
 
-    private bool CheckDiarizationFiles() => !string.Equals(_pipeline.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase) ||
-        File.Exists(_pipeline.DiarizationSegmentationModelPath) && File.Exists(_pipeline.DiarizationEmbeddingModelPath);
-
     private string DiarizationMessage() => string.Equals(_pipeline.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase)
         ? "Community-1 segmentation/embedding models and provider are required."
         : "Single-speaker development provider registered.";
 
     private PipelineStageReadiness CheckDiarization(
         IServiceProvider services,
-        bool filesReady,
-        PipelineStageReadinessProbeResult? providerReadiness)
+        DiarizationExecutionProfileReadiness? profileReadiness)
     {
         var usesOnnx = string.Equals(_pipeline.DiarizationBackend, "community1_onnx", StringComparison.OrdinalIgnoreCase);
-        var providerReady = !usesOnnx || providerReadiness?.Ready == true;
-        var message = !filesReady
-            ? DiarizationMessage()
-            : usesOnnx
-                ? providerReadiness?.Message ?? "No Community-1 ONNX readiness probe is registered."
-                : DiarizationMessage();
+        var providerReady = !usesOnnx || profileReadiness?.Ready == true;
+        var message = usesOnnx
+            ? profileReadiness?.Message ?? "The default M4 execution profile was not preflighted."
+            : DiarizationMessage();
         return Check(
             PipelineStage.Diarize,
             true,
             _pipeline.IsStageConfigured(PipelineStage.Diarize) &&
                 services.GetService<IDiarizationWorker>() is not null &&
-                filesReady &&
                 providerReady,
             message);
     }

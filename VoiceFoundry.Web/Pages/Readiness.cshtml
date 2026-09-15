@@ -50,14 +50,16 @@
             @foreach (var profile in report.DiarizationExecutionProfiles)
             {
                 <div class="execution-profile">
-                    <strong>@profile.DisplayName (@profile.Id)@(profile.IsDefault ? " · default" : "")</strong>
+                    <strong>@profile.DisplayName (@profile.Id)@(profile.IsDefault ? " · default" : "") · @(profile.Ready ? "Ready" : "Unavailable")</strong>
                     @foreach (var provider in profile.ExecutionProviders)
                     {
                         <span class="subtle">@provider.Role: @provider.Provider@(provider.Device is null ? "" : $"/{provider.Device}")</span>
                     }
+                    <span class="subtle">@profile.Message</span>
+                    <span class="subtle">Checked @profile.CheckedAt.ToLocalTime().ToString("g")</span>
                 </div>
             }
-            <p class="field-help">Configured profiles are allowlisted choices, not a hardware-availability claim. Session creation fails explicitly when a selected provider or device is unavailable.</p>
+            <p class="field-help">Each allowlisted profile is checked by creating and validating both M4 sessions. Results are cached until the model size/time or provider/device changes; unavailable profiles never fall back.</p>
         }
     </article>
     <article class="panel detail-card">

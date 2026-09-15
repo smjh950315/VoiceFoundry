@@ -30,6 +30,7 @@ internal static class Program
             await VerifyDatabaseSchemaVersionAsync(root);
             var assets = CreateAssets(root);
             await VerifyReadinessProbeGatingAsync(root, assets);
+            await VerifyDiarizationProfileQueueGatingAsync(root, assets);
             await VerifySuccessfulPipelineAndRerunsAsync(root, assets);
             await VerifyFailureAsync(root, assets);
             await VerifyCancellationAsync(root, assets);
@@ -354,6 +355,25 @@ internal static class Program
         Assert(await services.GetRequiredService<IQualityAssessmentCatalog>().GetAsync("failure-run") is null, "Failed quality output was persisted.");
     }
 
+    private static async Task VerifyDiarizationProfileQueueGatingAsync(string root, FixtureAssets assets)
+    {
+        await using var services = BuildServices(
+            Path.Combine(root, "profile-gating.sqlite"),
+            Path.Combine(root, "profile-gating-output"),
+            assets,
+            diarizationBackend: "community1_onnx",
+            rejectDiarizationProfile: true);
+        var source = new SourceMedia { Id = "source-profile-gating", Path = assets.AudioPath, FileName = "fixture.wav" };
+        await services.GetRequiredService<ISourceCatalog>().UpsertAsync(source);
+
+        await ExpectAsync<InvalidOperationException>(
+            () => services.GetRequiredService<IPipelineJobService>().QueueAsync(source.Id),
+            "A Community-1 job was queued even though its selected execution profile failed preflight.");
+        Assert(
+            (await services.GetRequiredService<IPipelineJobCatalog>().ListAsync()).Count == 0,
+            "A rejected M4 execution profile still created a durable job record.");
+    }
+
     private static async Task VerifyCancellationAsync(string root, FixtureAssets assets)
     {
         await using var services = BuildServices(Path.Combine(root, "cancellation.sqlite"), Path.Combine(root, "cancellation-output"), assets, blockVad: true);
@@ -418,7 +438,9 @@ internal static class Program
         bool failQuality = false,
         bool blockVad = false,
         IReadOnlyList<IPipelineStageReadinessProbe>? readinessProbes = null,
-        string? m7ReportPath = null)
+        string? m7ReportPath = null,
+        string diarizationBackend = "single_speaker",
+        bool rejectDiarizationProfile = false)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -426,7 +448,9 @@ internal static class Program
             ["VoiceFoundry:Pipeline:OutputPath"] = outputRoot,
             ["VoiceFoundry:Pipeline:MaximumAutomaticStage"] = "Quality",
             ["VoiceFoundry:Processing:VadBackend"] = "energy",
-            ["VoiceFoundry:Processing:DiarizationBackend"] = "single_speaker",
+            ["VoiceFoundry:Processing:DiarizationBackend"] = diarizationBackend,
+            ["VoiceFoundry:Processing:Diarization:SegmentationModelPath"] = assets.ModelPath,
+            ["VoiceFoundry:Processing:Diarization:EmbeddingModelPath"] = assets.ModelPath,
             ["VoiceFoundry:Processing:Diarization:EmbeddingDistanceThreshold"] = "0.42",
             ["VoiceFoundry:Processing:SpeakerIdentification:ModelPath"] = assets.ModelPath,
             ["VoiceFoundry:Processing:SpeakerIdentification:EnrollmentAudioPaths:0"] = assets.AudioPath,
@@ -449,6 +473,8 @@ internal static class Program
         collection.AddScoped<IExportWorker, WavDatasetExportWorker>();
         foreach (var probe in readinessProbes ?? Array.Empty<IPipelineStageReadinessProbe>())
             collection.AddSingleton<IPipelineStageReadinessProbe>(probe);
+        collection.AddSingleton<IDiarizationExecutionProfileReadinessService>(
+            new FixtureDiarizationExecutionProfileReadinessService(!rejectDiarizationProfile));
         collection.AddVoiceFoundryManagement(configuration);
         return collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
@@ -497,6 +523,31 @@ internal static class Program
     }
 
     private sealed record FixtureAssets(string AudioPath, string ModelPath, string WhisperDirectory);
+
+    private sealed class FixtureDiarizationExecutionProfileReadinessService(bool ready) : IDiarizationExecutionProfileReadinessService
+    {
+        public Task<DiarizationExecutionProfileReadiness> CheckAsync(
+            PipelineJobDiarizationConfiguration configuration,
+            CancellationToken cancellationToken = default) => Task.FromResult(new DiarizationExecutionProfileReadiness
+            {
+                Id = configuration.ExecutionProfileId ?? "deployment",
+                DisplayName = "Fixture profile",
+                IsDefault = true,
+                Ready = ready,
+                Message = ready ? "Fixture M4 sessions are ready." : "Fixture M4 session creation failed.",
+                ExecutionProviders = configuration.ExecutionProviders,
+                CheckedAt = DateTimeOffset.UtcNow,
+            });
+
+        public async Task<IReadOnlyList<DiarizationExecutionProfileReadiness>> CheckAllAsync(
+            CancellationToken cancellationToken = default) =>
+            [await CheckAsync(new PipelineJobDiarizationConfiguration
+            {
+                Backend = "community1_onnx",
+                ExecutionProfileId = "deployment",
+                ConfigurationHash = "fixture",
+            }, cancellationToken)];
+    }
 
     private sealed class FixtureExtractor : IAudioExtractor
     {

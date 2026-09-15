@@ -149,6 +149,7 @@ public static class VoiceFoundryHostingExtensions
             QualityRequireSpeakerMatch = ParseBool(configuration["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"], true),
         });
         services.AddSingleton<PipelineJobDiarizationConfigurationFactory>();
+        services.TryAddSingleton<IDiarizationExecutionProfileReadinessService, DeploymentDiarizationExecutionProfileReadinessService>();
         services.TryAddScoped<IJobDiarizationWorkerFactory, DeploymentDiarizationWorkerFactory>();
         services.AddSingleton<AvailablePipelineExecutor>();
         services.AddSingleton<PipelineJobManager>();

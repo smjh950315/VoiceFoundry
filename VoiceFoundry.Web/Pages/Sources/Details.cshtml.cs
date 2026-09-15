@@ -13,22 +13,26 @@ public sealed class DetailsModel : PageModel
     private readonly IPipelineJobService _pipelineJobService;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
     private readonly DiarizationExecutionProfileCatalog _executionProfiles;
+    private readonly IDiarizationExecutionProfileReadinessService _executionProfileReadiness;
 
     public DetailsModel(
         IManagementQueryService queryService,
         IPipelineJobService pipelineJobService,
         PipelineJobDiarizationConfigurationFactory configurationFactory,
-        DiarizationExecutionProfileCatalog executionProfiles)
+        DiarizationExecutionProfileCatalog executionProfiles,
+        IDiarizationExecutionProfileReadinessService executionProfileReadiness)
     {
         _queryService = queryService;
         _pipelineJobService = pipelineJobService;
         _configurationFactory = configurationFactory;
         _executionProfiles = executionProfiles;
+        _executionProfileReadiness = executionProfileReadiness;
     }
 
     public SourceMedia? Source { get; private set; }
     public PipelineJobDiarizationConfiguration? DiarizationConfiguration { get; private set; }
-    public IReadOnlyList<DiarizationExecutionProfile> ExecutionProfiles => _executionProfiles.Profiles;
+    public IReadOnlyList<DiarizationExecutionProfileReadiness> ExecutionProfiles { get; private set; } =
+        Array.Empty<DiarizationExecutionProfileReadiness>();
 
     [BindProperty, Required]
     public string ExecutionProfileId { get; set; } = string.Empty;
@@ -82,7 +86,7 @@ public sealed class DetailsModel : PageModel
             }
             return RedirectToPage("/Jobs/Details", new { id = job.JobId });
         }
-        catch (ArgumentException exception)
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {
             ModelState.AddModelError(string.Empty, exception.Message);
             return Page();
@@ -93,6 +97,10 @@ public sealed class DetailsModel : PageModel
     {
         Source = await _queryService.GetSourceAsync(id, cancellationToken).ConfigureAwait(false);
         DiarizationConfiguration = _configurationFactory.Create();
+        if (string.Equals(DiarizationConfiguration.Backend, "community1_onnx", StringComparison.OrdinalIgnoreCase))
+        {
+            ExecutionProfiles = await _executionProfileReadiness.CheckAllAsync(cancellationToken).ConfigureAwait(false);
+        }
         return Source is not null;
     }
 

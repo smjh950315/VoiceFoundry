@@ -14,6 +14,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
     private readonly IPipelineJobCatalog _jobCatalog;
     private readonly AvailablePipelineExecutor _executor;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
+    private readonly IDiarizationExecutionProfileReadinessService _diarizationReadiness;
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new();
 
@@ -21,12 +22,14 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         ISourceCatalog sourceCatalog,
         IPipelineJobCatalog jobCatalog,
         AvailablePipelineExecutor executor,
-        PipelineJobDiarizationConfigurationFactory configurationFactory)
+        PipelineJobDiarizationConfigurationFactory configurationFactory,
+        IDiarizationExecutionProfileReadinessService diarizationReadiness)
     {
         _sourceCatalog = sourceCatalog;
         _jobCatalog = jobCatalog;
         _executor = executor;
         _configurationFactory = configurationFactory;
+        _diarizationReadiness = diarizationReadiness;
     }
 
     public async Task<PipelineJobRecord> QueueAsync(
@@ -59,6 +62,8 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         var source = await _sourceCatalog.GetAsync(sourceId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Source '{sourceId}' was not found.");
+        if (_executor.GetAutomaticCompletionStage() >= PipelineStage.Diarize)
+            await EnsureDiarizationReadyAsync(diarization, cancellationToken).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
         var job = new PipelineJobRecord
@@ -140,6 +145,8 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             throw new InvalidOperationException(
                 $"Stage '{stage}' is not available in the '{AvailablePipelineExecutor.Profile}' management profile.");
         }
+        if (stage == PipelineStage.Diarize)
+            await EnsureDiarizationReadyAsync(diarization, cancellationToken).ConfigureAwait(false);
 
         var now = DateTimeOffset.UtcNow;
         var job = new PipelineJobRecord
@@ -159,6 +166,21 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         await _jobCatalog.UpsertAsync(job, cancellationToken).ConfigureAwait(false);
         await _queue.Writer.WriteAsync(job.JobId, cancellationToken).ConfigureAwait(false);
         return job;
+    }
+
+    private async Task EnsureDiarizationReadyAsync(
+        PipelineJobDiarizationConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(configuration.Backend, "community1_onnx", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var readiness = await _diarizationReadiness.CheckAsync(configuration, cancellationToken).ConfigureAwait(false);
+        if (!readiness.Ready)
+        {
+            throw new InvalidOperationException(
+                $"M4 execution profile '{readiness.Id}' is not ready: {readiness.Message}");
+        }
     }
 
     public async Task<PipelineJobRecord?> CancelAsync(

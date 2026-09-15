@@ -1,4 +1,3 @@
-using CyhOrtAdapter.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Hosting.Pipeline;
@@ -30,27 +29,7 @@ internal sealed class WebJobDiarizationWorkerFactory : IJobDiarizationWorkerFact
         if (!string.Equals(configuration.Backend, "community1_onnx", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Unsupported queued diarization backend '{configuration.Backend}'.");
 
-        var providers = configuration.ExecutionProviders.ToDictionary(
-            provider => provider.Role,
-            provider => OnnxExecutionProviderOptions.Parse(
-                provider.Provider,
-                provider.Device,
-                $"queued M4 profile '{configuration.ExecutionProfileId ?? "legacy"}' role '{provider.Role}'"),
-            StringComparer.OrdinalIgnoreCase);
-        var requiredRoles = new[]
-        {
-            OnnxSessionProfiles.DiarizationSegmentation,
-            OnnxSessionProfiles.DiarizationEmbedding,
-        };
-        foreach (var role in requiredRoles)
-        {
-            if (!providers.ContainsKey(role))
-                throw new InvalidOperationException($"The queued M4 execution profile does not contain role '{role}'.");
-        }
-        if (providers.Count != requiredRoles.Length)
-            throw new InvalidOperationException("The queued M4 execution profile contains unsupported model roles.");
-
         return new CommunityOnnxDiarizationWorker(
-            new ConfiguredOnnxSessionFactory(new OnnxSessionPolicy(OnnxExecutionProviderOptions.Cpu, providers)));
+            DiarizationSessionFactoryBuilder.Create(configuration));
     }
 }

@@ -58,6 +58,16 @@ public sealed class PipelineJobDiarizationConfigurationFactory
         return value with { ConfigurationHash = Hash(value) };
     }
 
+    public PipelineJobDiarizationConfiguration CreateForExecutionProfile(string executionProfileId) =>
+        Create(new PipelineJobDiarizationOptions
+        {
+            ExecutionProfileId = executionProfileId,
+            EmbeddingDistanceThreshold = _options.DiarizationEmbeddingDistanceThreshold,
+            ExpectedSpeakerCount = _options.ExpectedSpeakerCount,
+            MinimumSpeakerCount = _options.MinimumSpeakerCount,
+            MaximumSpeakerCount = _options.MaximumSpeakerCount,
+        });
+
     private static void Validate(double threshold, int? expected, int? minimum, int? maximum)
     {
         if (double.IsNaN(threshold) || double.IsInfinity(threshold) || threshold is <= 0 or >= 2)

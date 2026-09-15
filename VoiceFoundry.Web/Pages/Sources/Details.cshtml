@@ -51,7 +51,7 @@
                     <select asp-for="ExecutionProfileId">
                         @foreach (var profile in Model.ExecutionProfiles)
                         {
-                            <option value="@profile.Id">@profile.DisplayName (@profile.Id)</option>
+                            <option value="@profile.Id" disabled="@(!profile.Ready)">@profile.DisplayName (@profile.Id) · @(profile.Ready ? "Ready" : "Unavailable")</option>
                         }
                     </select>
                     <span asp-validation-for="ExecutionProfileId" class="validation"></span>
@@ -65,7 +65,11 @@
                     <label>Minimum speakers<input asp-for="MinimumSpeakerCount" type="number" min="1" /></label>
                     <label>Maximum speakers<input asp-for="MaximumSpeakerCount" type="number" min="1" /></label>
                 </div>
-                <span class="field-help">Profiles are an explicit allowlist and never fall back. Speaker-count fields may be left blank. All selections apply only to this queued job.</span>
+                @foreach (var profile in Model.ExecutionProfiles)
+                {
+                    <span class="field-help"><strong>@profile.DisplayName:</strong> @(profile.Ready ? "Ready" : "Unavailable") — @profile.Message</span>
+                }
+                <span class="field-help">Profiles are an explicit allowlist and never fall back. The queue rechecks the selected profile. Speaker-count fields may be left blank. All selections apply only to this queued job.</span>
             }
             <button type="submit" class="button">Queue pipeline</button>
         </form>
