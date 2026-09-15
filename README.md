@@ -151,7 +151,7 @@ dotnet run --project VoiceFoundry.App -- --diarize-smoke <database-path> <worksp
 
 The optional JSON configuration selects the diarization backend/model and speaker-count bounds. `single_speaker` is intentionally not a real diarization model.
 
-M4 adds an explicit `community1_onnx` backend for the two-model Community-1 ONNX conversion: `segmentation-community-1.onnx` detects powerset speaker activity and `embedding_model.onnx` produces 256-value speaker embeddings. The adapter owns audio normalization, 80-bin filter-bank extraction, embedding clustering, overlap labeling, JSON output, and the existing SQLite persistence path. Model files are never discovered implicitly:
+M4 adds an explicit `community1_onnx` backend for the two-model Community-1 ONNX conversion: `segmentation-community-1.onnx` detects powerset speaker activity and `embedding_model.onnx` produces 256-value speaker embeddings. The adapter runs overlapping 10-second segmentation windows at a one-second stride, clusters and refines normalized embeddings, then reconstructs one frame-level global timeline using the averaged active-speaker count before it emits overlap labels. It also owns audio normalization, 80-bin filter-bank extraction, JSON output, and the existing SQLite persistence path. Model files are never discovered implicitly:
 
 ```powershell
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-audio <source-media> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>
@@ -163,7 +163,7 @@ For a deterministic model-contract and persistence probe:
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>
 ```
 
-The smoke command uses a synthetic tone, so a successful exit proves model loading, tensor invocation, result serialization, and catalog persistence—not diarization quality. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
+The smoke command uses a synthetic tone, so a successful exit proves model loading, segmentation inference, result serialization, and catalog persistence—not embedding quality or diarization accuracy. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
 
 M5 adds `speechbrain_onnx` speaker identification for compatible SpeechBrain
 ECAPA ONNX exports. The documented source is the

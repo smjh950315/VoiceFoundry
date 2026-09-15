@@ -14,14 +14,14 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
 {
     private const int SampleRate = 16_000;
     private const int SegmentationSamples = 160_000;
-    private const int SegmentationStride = 80_000;
+    private const int SegmentationStride = 16_000;
     private const int SegmentationFrames = 589;
     private const int PowersetClasses = 7;
     private const int EmbeddingFrames = 500;
     private const int EmbeddingSamples = 80_240;
     private const int EmbeddingSize = 256;
     private const int MinimumEmbeddingSamples = SampleRate * 2;
-    private const double MergeGapSeconds = 0.15;
+    private const double MergeGapSeconds = 0.001;
     private const double OverlapSeconds = 0.02;
     private static readonly int[][] PowersetSpeakers =
     {
@@ -74,10 +74,14 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             if (arguments.SpeechIntervals.Count == 0)
                 return await WriteResultAsync(arguments, Array.Empty<SpeakerTurn>(), cancellationToken).ConfigureAwait(false);
 
-            var tracks = DetectTracks(segmentation, samples, arguments.SpeechIntervals, cancellationToken);
-            var embeddedTracks = EmbedTracks(embedding, tracks, cancellationToken);
-            var clusters = Cluster(embeddedTracks, arguments.EmbeddingDistanceThreshold);
-            var turns = BuildTurns(embeddedTracks, arguments.SpeechIntervals);
+            var detection = DetectTracks(segmentation, samples, arguments.SpeechIntervals, cancellationToken);
+            var embeddedTracks = EmbedTracks(embedding, detection.Tracks, cancellationToken);
+            Cluster(embeddedTracks, arguments.EmbeddingDistanceThreshold);
+            var turns = BuildTurns(
+                embeddedTracks,
+                detection.Frames,
+                samples.Length / (double)SampleRate,
+                arguments.SpeechIntervals);
             ValidateSpeakerCount(turns, arguments);
             return await WriteResultAsync(arguments, turns, cancellationToken).ConfigureAwait(false);
         }
@@ -154,14 +158,19 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         return resampled;
     }
 
-    private static IReadOnlyList<LocalTrack> DetectTracks(
+    private static DetectionResult DetectTracks(
         CyhOrtModelSession session,
         float[] samples,
         IReadOnlyList<SpeechInterval> speechIntervals,
         CancellationToken cancellationToken)
     {
         var tracks = new List<LocalTrack>();
-        var windowCount = Math.Max(1, (samples.Length + SegmentationStride - 1) / SegmentationStride);
+        var detectedFrames = new List<DetectedFrame>();
+        // Cover the audio with full 10-second windows plus at most one padded tail window.
+        // Counting from the stride alone would add nine increasingly empty windows at EOF.
+        var windowCount = samples.Length <= SegmentationSamples
+            ? 1
+            : 1 + (int)Math.Ceiling((samples.Length - SegmentationSamples) / (double)SegmentationStride);
         var input = new float[SegmentationSamples];
         var inputShape = new long[] { 1, 1, SegmentationSamples };
 
@@ -177,36 +186,44 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             if (result.Data.Length != frames * PowersetClasses)
                 throw new InvalidDataException("The segmentation output has an unexpected element count.");
 
-            for (var localSpeaker = 0; localSpeaker < 3; localSpeaker++)
+            var windowTracks = Enumerable.Range(0, 3)
+                .Select(_ => new LocalTrack(windowIndex))
+                .ToArray();
+            for (var frame = 0; frame < frames; frame++)
             {
-                var track = new LocalTrack();
-                for (var frame = 0; frame < frames; frame++)
+                var classIndex = ArgMax(result.Data, frame * PowersetClasses, PowersetClasses);
+                var activeSpeakers = PowersetSpeakers[classIndex];
+                var frameStart = start / (double)SampleRate + frame * (SegmentationSamples / (double)SampleRate) / frames;
+                var frameEnd = start / (double)SampleRate + (frame + 1) * (SegmentationSamples / (double)SampleRate) / frames;
+                if (!OverlapsSpeech(frameStart, frameEnd, speechIntervals))
+                    continue;
+
+                detectedFrames.Add(new DetectedFrame(windowIndex, frame, activeSpeakers.Length));
+                if (activeSpeakers.Length == 0)
+                    continue;
+
+                var audioStart = Math.Clamp(start + (int)Math.Round(frame * SegmentationSamples / (double)frames), 0, samples.Length);
+                var audioEnd = Math.Clamp(start + (int)Math.Round((frame + 1) * SegmentationSamples / (double)frames), audioStart, samples.Length);
+                foreach (var localSpeaker in activeSpeakers)
                 {
-                    var classIndex = ArgMax(result.Data, frame * PowersetClasses, PowersetClasses);
-                    if (!PowersetSpeakers[classIndex].Contains(localSpeaker))
-                        continue;
-
-                    var frameStart = start / (double)SampleRate + frame * (SegmentationSamples / (double)SampleRate) / frames;
-                    var frameEnd = start / (double)SampleRate + (frame + 1) * (SegmentationSamples / (double)SampleRate) / frames;
-                    if (!OverlapsSpeech(frameStart, frameEnd, speechIntervals))
-                        continue;
-
-                    track.Segments.Add(new TrackSegment(frameStart, frameEnd));
-                    if (PowersetSpeakers[classIndex].Length == 1)
+                    var track = windowTracks[localSpeaker];
+                    track.Segments.Add(new TrackSegment(frame, frameStart, frameEnd));
+                    if (activeSpeakers.Length == 1)
                     {
-                        var audioStart = Math.Clamp(start + (int)Math.Round(frame * SegmentationSamples / (double)frames), 0, samples.Length);
-                        var audioEnd = Math.Clamp(start + (int)Math.Round((frame + 1) * SegmentationSamples / (double)frames), audioStart, samples.Length);
                         for (var sample = audioStart; sample < audioEnd; sample++)
                             track.SoloAudio.Add(samples[sample]);
                     }
                 }
+            }
 
+            foreach (var track in windowTracks)
+            {
                 if (track.SoloAudio.Count >= MinimumEmbeddingSamples && track.Segments.Count > 0)
                     tracks.Add(track);
             }
         }
 
-        return tracks;
+        return new DetectionResult(tracks, detectedFrames);
     }
 
     private static IReadOnlyList<EmbeddedTrack> EmbedTracks(
@@ -232,7 +249,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
 
             var vector = result.Data[..EmbeddingSize].ToArray();
             Normalize(vector);
-            embedded.Add(new EmbeddedTrack(track.Segments, vector));
+            embedded.Add(new EmbeddedTrack(track.WindowIndex, track.Segments, vector));
         }
         return embedded;
     }
@@ -265,17 +282,139 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 track.ClusterIndex = bestIndex;
             }
         }
+        RefineClusters(tracks, clusters);
         return clusters;
+    }
+
+    private static void RefineClusters(IReadOnlyList<EmbeddedTrack> tracks, IReadOnlyList<SpeakerCluster> clusters)
+    {
+        if (tracks.Count == 0 || clusters.Count < 2)
+            return;
+
+        var centroids = clusters.Select(cluster => cluster.Centroid.ToArray()).ToArray();
+        var previousAssignments = tracks.Select(track => track.ClusterIndex).ToArray();
+        for (var iteration = 0; iteration < 20; iteration++)
+        {
+            var changed = false;
+            var assignments = new int[tracks.Count];
+            var counts = new int[centroids.Length];
+            for (var trackIndex = 0; trackIndex < tracks.Count; trackIndex++)
+            {
+                var track = tracks[trackIndex];
+                var bestCluster = 0;
+                var bestSimilarity = double.NegativeInfinity;
+                for (var clusterIndex = 0; clusterIndex < centroids.Length; clusterIndex++)
+                {
+                    var similarity = Dot(track.Embedding, centroids[clusterIndex]);
+                    if (similarity > bestSimilarity)
+                    {
+                        bestSimilarity = similarity;
+                        bestCluster = clusterIndex;
+                    }
+                }
+
+                assignments[trackIndex] = bestCluster;
+                counts[bestCluster]++;
+                changed |= bestCluster != previousAssignments[trackIndex];
+            }
+
+            if (counts.Any(count => count == 0))
+                break;
+
+            var sums = Enumerable.Range(0, centroids.Length)
+                .Select(_ => new float[EmbeddingSize])
+                .ToArray();
+            var weights = new double[centroids.Length];
+            for (var trackIndex = 0; trackIndex < tracks.Count; trackIndex++)
+            {
+                var clusterIndex = assignments[trackIndex];
+                var track = tracks[trackIndex];
+                var weight = Math.Max(1, track.Segments.Count);
+                weights[clusterIndex] += weight;
+                for (var valueIndex = 0; valueIndex < EmbeddingSize; valueIndex++)
+                    sums[clusterIndex][valueIndex] += track.Embedding[valueIndex] * weight;
+            }
+
+            for (var clusterIndex = 0; clusterIndex < centroids.Length; clusterIndex++)
+            {
+                for (var valueIndex = 0; valueIndex < EmbeddingSize; valueIndex++)
+                    sums[clusterIndex][valueIndex] /= (float)weights[clusterIndex];
+                Normalize(sums[clusterIndex]);
+                centroids[clusterIndex] = sums[clusterIndex];
+            }
+
+            for (var trackIndex = 0; trackIndex < tracks.Count; trackIndex++)
+            {
+                tracks[trackIndex].ClusterIndex = assignments[trackIndex];
+                previousAssignments[trackIndex] = assignments[trackIndex];
+            }
+            if (!changed)
+                break;
+        }
     }
 
     private static IReadOnlyList<SpeakerTurn> BuildTurns(
         IReadOnlyList<EmbeddedTrack> tracks,
+        IReadOnlyList<DetectedFrame> detectedFrames,
+        double audioDuration,
         IReadOnlyList<SpeechInterval> speechIntervals)
     {
-        var raw = tracks
-            .SelectMany(track => track.Segments.Select(segment => (track.ClusterIndex, segment)))
-            .GroupBy(value => value.ClusterIndex)
-            .SelectMany(group => MergeSegments(group.Select(value => value.segment), group.Key))
+        if (tracks.Count == 0 || detectedFrames.Count == 0)
+            return Array.Empty<SpeakerTurn>();
+
+        var frameDuration = SegmentationSamples / (double)SampleRate / SegmentationFrames;
+        var globalFrameCount = Math.Max(1, (int)Math.Ceiling(audioDuration / frameDuration));
+        var clusterCount = tracks.Max(track => track.ClusterIndex) + 1;
+        // Reconstruct one global timeline from the overlapping segmentation windows. This
+        // prevents the same physical speaker from being emitted once per local window.
+        var speakerCountSum = new int[globalFrameCount];
+        var speakerCountContributions = new int[globalFrameCount];
+        foreach (var frame in detectedFrames)
+        {
+            var globalFrame = ToGlobalFrame(frame.WindowIndex, frame.FrameIndex, frameDuration, globalFrameCount);
+            speakerCountSum[globalFrame] += frame.ActiveSpeakerCount;
+            speakerCountContributions[globalFrame]++;
+        }
+
+        var activations = new int[clusterCount, globalFrameCount];
+        var contributed = new HashSet<(int WindowIndex, int FrameIndex, int ClusterIndex)>();
+        foreach (var track in tracks)
+        {
+            foreach (var segment in track.Segments)
+            {
+                if (!contributed.Add((track.WindowIndex, segment.FrameIndex, track.ClusterIndex)))
+                    continue;
+                var globalFrame = ToGlobalFrame(track.WindowIndex, segment.FrameIndex, frameDuration, globalFrameCount);
+                activations[track.ClusterIndex, globalFrame]++;
+            }
+        }
+
+        var reconstructed = Enumerable.Range(0, clusterCount)
+            .ToDictionary(cluster => cluster, _ => new List<TrackSegment>());
+        for (var frame = 0; frame < globalFrameCount; frame++)
+        {
+            if (speakerCountContributions[frame] == 0)
+                continue;
+
+            var speakerCount = (int)Math.Round(
+                speakerCountSum[frame] / (double)speakerCountContributions[frame],
+                MidpointRounding.ToEven);
+            if (speakerCount <= 0)
+                continue;
+
+            var selected = Enumerable.Range(0, clusterCount)
+                .Where(cluster => activations[cluster, frame] > 0)
+                .OrderByDescending(cluster => activations[cluster, frame])
+                .ThenBy(cluster => cluster)
+                .Take(speakerCount);
+            var start = frame * frameDuration;
+            var end = Math.Min(audioDuration, start + frameDuration);
+            foreach (var cluster in selected)
+                reconstructed[cluster].Add(new TrackSegment(frame, start, end));
+        }
+
+        var raw = reconstructed
+            .SelectMany(pair => MergeSegments(pair.Value, pair.Key))
             .Where(turn => OverlapsSpeech(turn.StartSeconds, turn.EndSeconds, speechIntervals))
             .OrderBy(turn => turn.StartSeconds)
             .ThenBy(turn => turn.Speaker, StringComparer.Ordinal)
@@ -290,6 +429,14 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         }
         return raw;
     }
+
+    private static int ToGlobalFrame(int windowIndex, int localFrame, double frameDuration, int frameCount) =>
+        Math.Clamp(
+            (int)Math.Round(
+                windowIndex * SegmentationStride / (double)SampleRate / frameDuration,
+                MidpointRounding.ToEven) + localFrame,
+            0,
+            frameCount - 1);
 
     private static IEnumerable<SpeakerTurn> MergeSegments(IEnumerable<TrackSegment> segments, int clusterIndex)
     {
@@ -378,14 +525,19 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         return result;
     }
 
-    private sealed class LocalTrack
+    private sealed class LocalTrack(int windowIndex)
     {
+        public int WindowIndex { get; } = windowIndex;
         public List<TrackSegment> Segments { get; } = new();
         public List<float> SoloAudio { get; } = new();
     }
 
-    private sealed class EmbeddedTrack(IReadOnlyList<TrackSegment> segments, float[] embedding)
+    private sealed class EmbeddedTrack(
+        int windowIndex,
+        IReadOnlyList<TrackSegment> segments,
+        float[] embedding)
     {
+        public int WindowIndex { get; } = windowIndex;
         public IReadOnlyList<TrackSegment> Segments { get; } = segments;
         public float[] Embedding { get; } = embedding;
         public int ClusterIndex { get; set; }
@@ -405,5 +557,17 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         }
     }
 
-    private sealed record TrackSegment(double StartSeconds, double EndSeconds);
+    private sealed record DetectionResult(
+        IReadOnlyList<LocalTrack> Tracks,
+        IReadOnlyList<DetectedFrame> Frames);
+
+    private sealed record DetectedFrame(
+        int WindowIndex,
+        int FrameIndex,
+        int ActiveSpeakerCount);
+
+    private sealed record TrackSegment(
+        int FrameIndex,
+        double StartSeconds,
+        double EndSeconds);
 }

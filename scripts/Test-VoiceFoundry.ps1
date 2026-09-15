@@ -221,15 +221,21 @@ function Test-M4 {
     $directory = Get-MilestoneDirectory 'M4'
     $database = Join-Path $directory 'community1.sqlite'
     $workspace = Join-Path $directory 'workspace'
+    $configuration = Join-Path $directory 'host-options.json'
     $segmentationModel = Resolve-RepositoryPath $M4SegmentationModelPath 'models\diarization\community-1\segmentation-community-1.onnx'
     $embeddingModel = Resolve-RepositoryPath $M4EmbeddingModelPath 'models\diarization\community-1\embedding_model.onnx'
     Require-Model -Path $segmentationModel -Description 'M4 Community-1 segmentation'
     Require-Model -Path $embeddingModel -Description 'M4 Community-1 embedding'
+    @{
+        ExpectedSpeakerCount = $null
+        MinimumSpeakerCount = $null
+        MaximumSpeakerCount = $null
+    } | ConvertTo-Json | Set-Content -LiteralPath $configuration -Encoding utf8
     Invoke-AppSmoke -Description 'M4 Community-1 ONNX diarization smoke' -CommandArguments @(
-        '--diarize-onnx-smoke', $database, $workspace, $segmentationModel, $embeddingModel
+        '--diarize-onnx-smoke', $database, $workspace, $segmentationModel, $embeddingModel, $configuration
     )
     Assert-PathExists -Path (Join-Path $workspace 'diarization.json') -Description 'M4 diarization JSON'
-    Write-Host 'M4 passed: Community-1 ONNX model loading, inference, and persistence.' -ForegroundColor Green
+    Write-Host 'M4 passed: Community-1 ONNX model loading, segmentation inference, and persistence.' -ForegroundColor Green
 }
 
 function Test-M5 {
