@@ -54,6 +54,45 @@ public sealed class IndexModel : PageModel
         }
     }
 
+    public async Task<IActionResult> OnPostReviewAsync(
+        string sourceId,
+        string segmentId,
+        ReviewStatus status,
+        string? notes,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(new { error = "The review update was invalid." });
+
+        try
+        {
+            var segment = await _segments.SetReviewAsync(
+                sourceId,
+                segmentId,
+                status,
+                User.Identity?.Name ?? "development",
+                notes,
+                cancellationToken);
+            var gate = SegmentGateEvaluator.Evaluate(segment);
+            return new JsonResult(new
+            {
+                reviewStatus = segment.Review.Status.ToString(),
+                reviewNotes = segment.Review.Notes,
+                gateEligible = gate.Eligible,
+                gateMessage = segment.Enrollment.Selected ? "Selected" : gate.Message,
+                enrollmentSelected = segment.Enrollment.Selected,
+            });
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            return BadRequest(new { error = exception.Message });
+        }
+    }
+
     private SegmentQuery CreateQuery(int pageSize) => new()
     {
             SourceId = SourceId,

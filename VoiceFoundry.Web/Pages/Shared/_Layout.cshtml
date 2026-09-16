@@ -35,5 +35,6 @@
         @RenderBody()
     </main>
     <footer class="footer">Management host · @DateTimeOffset.UtcNow.ToString("yyyy") VoiceFoundry</footer>
+    @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

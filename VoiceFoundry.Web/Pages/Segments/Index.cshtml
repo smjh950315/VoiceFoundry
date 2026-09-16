@@ -5,7 +5,7 @@
 }
 
 <div class="page-heading">
-    <div><p class="eyebrow">Catalog</p><h1>Segments</h1><p class="lede">Review, authorize, and select quality-assessed intervals for enrollment.</p></div>
+    <div><p class="eyebrow">Catalog</p><h1>Segments</h1><p class="lede">Listen and review continuously, then manage authorization and enrollment separately.</p></div>
     <span class="count-badge">@Model.Segments.TotalCount segments</span>
 </div>
 
@@ -30,21 +30,64 @@
     }
     else
     {
+        <section class="review-queue" data-review-queue data-review-url="@Url.Page("/Segments/Index", "Review")">
+            <div class="review-queue-heading">
+                <div>
+                    <p class="eyebrow">Listening queue</p>
+                    <strong data-current-segment>Select a segment</strong>
+                    <span class="subtle" data-current-interval>Use a row's Listen button or the keyboard shortcuts.</span>
+                </div>
+                <div class="review-queue-state">
+                    <span data-queue-position>0 / @Model.Segments.Items.Count</span>
+                    <span class="save-state" data-save-state aria-live="polite"></span>
+                </div>
+            </div>
+            <audio controls preload="metadata" data-review-audio></audio>
+            <div class="review-queue-controls">
+                <button type="button" class="button review-approve" data-review-action="Approved">Approve <kbd>A</kbd></button>
+                <button type="button" class="button secondary" data-review-action="NeedsRevision">Needs revision <kbd>V</kbd></button>
+                <button type="button" class="button secondary review-reject" data-review-action="Rejected">Reject <kbd>R</kbd></button>
+                <button type="button" class="button secondary" data-queue-previous>Previous <kbd>K</kbd></button>
+                <button type="button" class="button secondary" data-queue-next>Next <kbd>J</kbd></button>
+                <label class="queue-option"><input type="checkbox" data-auto-advance checked /> Advance after decision</label>
+            </div>
+            <label class="review-notes-label">Review notes
+                <textarea rows="2" maxlength="2000" placeholder="Optional notes for this segment" data-review-notes></textarea>
+            </label>
+            <p class="shortcut-help"><kbd>Space</kbd> play/pause · <kbd>A</kbd> approve · <kbd>V</kbd> needs revision · <kbd>R</kbd> reject · <kbd>J</kbd>/<kbd>K</kbd> navigate. Authorization remains a separate permission decision under Manage.</p>
+            <form method="post" data-review-token hidden>@Html.AntiForgeryToken()</form>
+        </section>
+
         <div class="table-wrap">
-            <table>
-                <thead><tr><th>Segment</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
+            <table class="segment-review-table">
+                <thead><tr><th>Listen</th><th>Segment</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var segment in Model.Segments.Items)
                 {
                     var gate = SegmentGateEvaluator.Evaluate(segment);
-                    <tr>
+                    var qualityClass = segment.Quality is null ? "queued" : segment.Quality.Accepted ? "completed" : "failed";
+                    var reviewClass = segment.Review.Status switch
+                    {
+                        ReviewStatus.Approved => "completed",
+                        ReviewStatus.Pending => "queued",
+                        _ => "failed",
+                    };
+                    <tr data-segment-row
+                        data-source-id="@segment.SourceId"
+                        data-segment-id="@segment.Id"
+                        data-start-seconds="@segment.StartSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                        data-end-seconds="@segment.EndSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                        data-preview-url="@Url.RouteUrl("segment-preview", new { sourceId = segment.SourceId, segmentId = segment.Id })"
+                        data-review-status="@segment.Review.Status"
+                        data-review-notes="@segment.Review.Notes">
+                        <td><button type="button" class="listen-button" data-listen aria-label="Listen to @segment.Id">▶</button></td>
                         <td><span class="mono">@segment.Id</span><small>@segment.SourceId</small></td>
                         <td>@segment.StartSeconds.ToString("0.000")–@segment.EndSeconds.ToString("0.000") s</td>
                         <td class="transcript-cell">@(string.IsNullOrWhiteSpace(segment.Text) ? "—" : segment.Text)</td>
-                        <td><span class="job-status @(segment.Quality?.Accepted == true ? "completed" : "failed")">@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : "Rejected")</span></td>
-                        <td>@segment.Review.Status</td>
+                        <td><span class="job-status @qualityClass">@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : "Rejected")</span></td>
+                        <td><span class="job-status @reviewClass" data-review-status>@segment.Review.Status</span></td>
                         <td>@segment.Authorization.Status</td>
-                        <td><span class="job-status @(gate.Eligible ? "completed" : "queued")">@(segment.Enrollment.Selected ? "Selected" : gate.Message)</span></td>
+                        <td><span class="job-status @(gate.Eligible ? "completed" : "queued")" data-enrollment-gate>@(segment.Enrollment.Selected ? "Selected" : gate.Message)</span></td>
                         <td><a asp-page="/Segments/Details" asp-route-sourceId="@segment.SourceId" asp-route-segmentId="@segment.Id" class="text-link">Manage →</a></td>
                     </tr>
                 }
@@ -64,3 +107,7 @@
         </div>
     }
 </section>
+
+@section Scripts {
+    <script src="~/js/segment-review-queue.js" asp-append-version="true" defer></script>
+}
