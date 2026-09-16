@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Models;
+using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Pipeline;
 
 namespace VoiceFoundry.Web.Pages.Sources;
@@ -14,25 +15,29 @@ public sealed class DetailsModel : PageModel
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
     private readonly DiarizationExecutionProfileCatalog _executionProfiles;
     private readonly IDiarizationExecutionProfileReadinessService _executionProfileReadiness;
+    private readonly VoiceFoundryPipelineOptions _pipelineOptions;
 
     public DetailsModel(
         IManagementQueryService queryService,
         IPipelineJobService pipelineJobService,
         PipelineJobDiarizationConfigurationFactory configurationFactory,
         DiarizationExecutionProfileCatalog executionProfiles,
-        IDiarizationExecutionProfileReadinessService executionProfileReadiness)
+        IDiarizationExecutionProfileReadinessService executionProfileReadiness,
+        VoiceFoundryPipelineOptions pipelineOptions)
     {
         _queryService = queryService;
         _pipelineJobService = pipelineJobService;
         _configurationFactory = configurationFactory;
         _executionProfiles = executionProfiles;
         _executionProfileReadiness = executionProfileReadiness;
+        _pipelineOptions = pipelineOptions;
     }
 
     public SourceMedia? Source { get; private set; }
     public PipelineJobDiarizationConfiguration? DiarizationConfiguration { get; private set; }
     public IReadOnlyList<DiarizationExecutionProfileReadiness> ExecutionProfiles { get; private set; } =
         Array.Empty<DiarizationExecutionProfileReadiness>();
+    public IReadOnlyList<PipelineStageSummary> AutomaticStages => BuildAutomaticStages();
 
     [BindProperty, Required]
     public string ExecutionProfileId { get; set; } = string.Empty;
@@ -112,4 +117,42 @@ public sealed class DetailsModel : PageModel
         MinimumSpeakerCount = configuration.MinimumSpeakerCount;
         MaximumSpeakerCount = configuration.MaximumSpeakerCount;
     }
+
+    private IReadOnlyList<PipelineStageSummary> BuildAutomaticStages()
+    {
+        var stages = new List<PipelineStageSummary>
+        {
+            new(PipelineStage.Extract, "Prepare audio"),
+        };
+        if (_pipelineOptions.MaximumAutomaticStage == PipelineStage.Extract)
+            return stages;
+
+        if (_pipelineOptions.EnableSeparation)
+        {
+            stages.Add(new(PipelineStage.Separate, "Separate vocals"));
+            if (_pipelineOptions.MaximumAutomaticStage == PipelineStage.Separate)
+                return stages;
+        }
+
+        foreach (var stage in new[]
+        {
+            new PipelineStageSummary(PipelineStage.Vad, "Find speech"),
+            new PipelineStageSummary(PipelineStage.Diarize, "Identify speakers"),
+            new PipelineStageSummary(PipelineStage.SpeakerIdentification, "Match target voice"),
+            new PipelineStageSummary(PipelineStage.Transcribe, "Create transcript"),
+            new PipelineStageSummary(PipelineStage.Align, "Align words"),
+            new PipelineStageSummary(PipelineStage.Quality, "Check quality"),
+        })
+        {
+            if (!_pipelineOptions.IsStageConfigured(stage.Stage))
+                break;
+            stages.Add(stage);
+            if (_pipelineOptions.MaximumAutomaticStage == stage.Stage)
+                break;
+        }
+
+        return stages;
+    }
+
+    public sealed record PipelineStageSummary(PipelineStage Stage, string Label);
 }

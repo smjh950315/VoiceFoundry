@@ -3,6 +3,10 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    @if (ViewData["AutoRefreshSeconds"] is int autoRefreshSeconds)
+    {
+        <meta http-equiv="refresh" content="@autoRefreshSeconds" />
+    }
     <title>@ViewData["Title"] - VoiceFoundry Management</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>

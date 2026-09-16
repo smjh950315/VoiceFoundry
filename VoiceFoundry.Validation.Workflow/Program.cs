@@ -11,6 +11,7 @@ using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Processing.Alignment.Proportional;
+using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Export.Wav;
 using VoiceFoundry.Processing.Quality.Rules;
 using VoiceFoundry.Processing.Shared.Audio;
@@ -25,6 +26,7 @@ internal static class Program
         {
             VerifyOnnxSessionPolicy();
             VerifySharedAudioResampling();
+            VerifySpeakerCountAdvisory();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             await VerifyDatabaseSchemaVersionAsync(root);
@@ -153,6 +155,37 @@ internal static class Program
         Assert(Math.Abs(resampled[^1] - source[^1]) < 0.001, "Long-audio resampling did not preserve the end of the waveform.");
     }
 
+    private static void VerifySpeakerCountAdvisory()
+    {
+        var turns = new[]
+        {
+            new SpeakerTurn { Id = "turn-1", StartSeconds = 0, EndSeconds = 1, Speaker = "speaker-1" },
+            new SpeakerTurn { Id = "turn-2", StartSeconds = 1, EndSeconds = 2, Speaker = "speaker-2" },
+        };
+        var arguments = new DiarizationArguments
+        {
+            RunId = "speaker-count-advisory",
+            Source = new SourceMedia { Id = "source", Path = "source.wav" },
+            InputAudio = new AudioArtifact { Path = "input.wav" },
+            SpeechIntervals = Array.Empty<SpeechInterval>(),
+            OutputPath = "diarization.json",
+            ExpectedSpeakerCount = 1,
+            MinimumSpeakerCount = 1,
+            MaximumSpeakerCount = 1,
+        };
+
+        var diagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(turns, arguments);
+        Assert(
+            diagnostics is [{ Code: "speaker_count_outside_expectation", IsError: false }] &&
+            diagnostics[0].Message.Contains("Processing continued", StringComparison.Ordinal),
+            "A speaker-count mismatch was not reported as a non-fatal advisory.");
+
+        var matchingDiagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(
+            turns,
+            arguments with { ExpectedSpeakerCount = 2, MaximumSpeakerCount = 2 });
+        Assert(matchingDiagnostics.Count == 0, "A matching speaker count produced an advisory.");
+    }
+
     private static async Task VerifyDatabaseSchemaVersionAsync(string root)
     {
         var currentPath = Path.Combine(root, "schema-current.sqlite");
@@ -241,6 +274,29 @@ internal static class Program
             defaultDiarization?.Provenance is { } defaultProvenance &&
             overrideProvenance.ConfigurationHash != defaultProvenance.ConfigurationHash,
             "The job-level M4 override did not change persisted diarization provenance.");
+
+        var advisorySource = source with { Id = "source-advisory" };
+        await services.GetRequiredService<ISourceCatalog>().UpsertAsync(advisorySource);
+        var advisoryConfiguration = services.GetRequiredService<PipelineJobDiarizationConfigurationFactory>().Create(
+            new PipelineJobDiarizationOptions
+            {
+                EmbeddingDistanceThreshold = 0.42,
+                ExpectedSpeakerCount = 2,
+                MinimumSpeakerCount = 1,
+                MaximumSpeakerCount = 3,
+            });
+        var advisoryResult = await executor.ExecuteAsync(
+            advisorySource,
+            "speaker-count-advisory-run",
+            _ => Task.CompletedTask,
+            advisoryConfiguration,
+            CancellationToken.None);
+        var advisoryStage = advisoryResult.Stages.Single(stage => stage.Stage == PipelineStage.Diarize);
+        Assert(
+            advisoryResult.Status == WorkerStatus.Completed &&
+            advisoryResult.Stages.Single(stage => stage.Stage == PipelineStage.Quality).Status == WorkerStatus.Completed &&
+            advisoryStage.Diagnostics is [{ Code: "speaker_count_outside_expectation", IsError: false }],
+            "A speaker-count advisory stopped the pipeline or was not preserved in the stage result.");
 
         var alignmentRerun = await executor.ExecuteStageAsync(source, "alignment-rerun", PipelineStage.Align, "full-run", _ => Task.CompletedTask, CancellationToken.None);
         Assert(alignmentRerun.Stages.Single(stage => stage.Stage == PipelineStage.Align).Status == WorkerStatus.Completed, "Alignment rerun failed.");
@@ -596,7 +652,12 @@ internal static class Program
             Assert(Math.Abs(arguments.EmbeddingDistanceThreshold - expectedThreshold) < 0.000001, "Diarization embedding-distance threshold was not propagated.");
             IReadOnlyList<SpeakerTurn> output = new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
-            return WorkerResult<IReadOnlyList<SpeakerTurn>>.Completed(output);
+            return new WorkerResult<IReadOnlyList<SpeakerTurn>>
+            {
+                Status = WorkerStatus.Completed,
+                Output = output,
+                Diagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(output, arguments),
+            };
         }
     }
 

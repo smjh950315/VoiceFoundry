@@ -6,18 +6,42 @@
     var job = Model.Job!;
     var canCancel = job.Status is PipelineJobStatus.Queued or PipelineJobStatus.Running;
     var canDelete = !canCancel;
+    var warnings = job.Result?.Stages.SelectMany(stage => stage.Diagnostics).Where(diagnostic => !diagnostic.IsError).ToArray()
+        ?? Array.Empty<WorkerDiagnostic>();
+    if (canCancel)
+    {
+        ViewData["AutoRefreshSeconds"] = 5;
+    }
+    string StageLabel(PipelineStage stage) => stage switch
+    {
+        PipelineStage.Extract => "Prepare audio",
+        PipelineStage.Separate => "Separate vocals",
+        PipelineStage.Vad => "Find speech",
+        PipelineStage.Diarize => "Identify speakers",
+        PipelineStage.SpeakerIdentification => "Match target voice",
+        PipelineStage.Transcribe => "Create transcript",
+        PipelineStage.Align => "Align words",
+        PipelineStage.Quality => "Check quality",
+        _ => stage.ToString(),
+    };
+    var automaticStageSequence = new[] { PipelineStage.Extract, PipelineStage.Separate, PipelineStage.Vad, PipelineStage.Diarize, PipelineStage.SpeakerIdentification, PipelineStage.Transcribe, PipelineStage.Align, PipelineStage.Quality };
+    var displayedStages = job.RequestedStage is { } requestedStage
+        ? new[] { requestedStage }
+        : job.Status == PipelineJobStatus.Completed && job.Result?.Stages is { Count: > 0 } completedStages
+            ? automaticStageSequence.Where(stage => completedStages.Any(result => result.Stage == stage)).ToArray()
+            : automaticStageSequence;
 }
 
 <div class="page-heading">
-    <div><p class="eyebrow">Pipeline control</p><h1>Job details</h1><p class="lede mono">@job.JobId</p></div>
+    <div><p class="eyebrow">Processing job</p><h1>@(canCancel ? StageLabel(job.CurrentStage ?? PipelineStage.Extract) : job.Status.ToString())</h1><p class="lede">@(canCancel ? "Progress updates automatically every 5 seconds." : job.Message)</p></div>
     <div class="heading-actions"><a asp-page="/Jobs/Index" class="button secondary">← Back to jobs</a><a asp-page="/Sources/Details" asp-route-id="@job.SourceId" class="button secondary">View source</a></div>
 </div>
 
 <section class="detail-grid">
     <article class="panel detail-card">
-        <p class="eyebrow">Lifecycle</p>
+        <p class="eyebrow">Status</p>
+        <div class="job-hero-status"><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span><strong>@(job.CurrentStage is { } current ? StageLabel(current) : "Processing finished")</strong></div>
         <dl>
-            <dt>Status</dt><dd><span class="job-status @job.Status.ToString().ToLowerInvariant()">@job.Status</span></dd>
             <dt>Source ID</dt><dd class="mono">@job.SourceId</dd>
             <dt>Profile</dt><dd>@job.Profile</dd>
             <dt>Requested stage</dt><dd>@(job.RequestedStage?.ToString() ?? "Automatic profile")</dd>
@@ -32,7 +56,14 @@
             <dt>Started</dt><dd>@(job.StartedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
             <dt>Finished</dt><dd>@(job.FinishedAt?.ToLocalTime().ToString("g") ?? "—")</dd>
         </dl>
-        <p class="body-copy">@job.Message</p>
+        @if (!string.IsNullOrWhiteSpace(job.Message))
+        {
+            <p class="body-copy">@job.Message</p>
+        }
+        @if (warnings.Length > 0)
+        {
+            <div class="advisory-banner"><strong>Completed with @warnings.Length review note(s).</strong> Processing continued; check the highlighted stage below.</div>
+        }
         @if (job.Status == PipelineJobStatus.Completed && job.RequestedStage is null && Model.CompletedThrough is { } completedStage && completedStage < PipelineStage.Quality)
         {
             <div class="validation">This automatic run is complete through @completedStage. Stages after @completedStage were not part of this run; configure their models and providers before continuing.</div>
@@ -59,8 +90,21 @@
         }
     </article>
     <article class="panel">
-        <p class="eyebrow">Stage results</p>
-        <p class="body-copy">Stage actions use the exact persisted upstream run captured when the job is queued.</p>
+        <p class="eyebrow">Progress</p>
+        <ol class="pipeline-progress" aria-label="Pipeline progress">
+            @foreach (var pipelineStage in displayedStages)
+            {
+                var stageResult = job.Result?.Stages.LastOrDefault(result => result.Stage == pipelineStage);
+                var isCurrentStage = job.CurrentStage == pipelineStage;
+                var state = stageResult?.Status.ToString().ToLowerInvariant()
+                    ?? (isCurrentStage ? job.Status == PipelineJobStatus.Failed ? "failed" : "running" : "pending");
+                <li class="@state">
+                    <span class="progress-marker">@(stageResult?.Status == WorkerStatus.Completed ? "✓" : stageResult?.Status == WorkerStatus.Skipped ? "–" : isCurrentStage && job.Status == PipelineJobStatus.Failed ? "!" : isCurrentStage ? "●" : "")</span>
+                    <div><strong>@StageLabel(pipelineStage)</strong><small>@(stageResult?.Message ?? (isCurrentStage ? job.Message ?? "In progress" : "Not started"))</small></div>
+                </li>
+            }
+        </ol>
+        <p class="eyebrow stage-results-heading">Stage details</p>
         @if (job.Result?.Stages is { Count: > 0 } stages)
         {
             <div class="table-wrap">
@@ -70,9 +114,18 @@
                     @foreach (var stage in stages)
                     {
                         <tr>
-                            <td>@stage.Stage</td>
+                            <td><strong>@StageLabel(stage.Stage)</strong><small>@stage.Stage</small></td>
                             <td><span class="job-status @stage.Status.ToString().ToLowerInvariant()">@stage.Status</span></td>
-                            <td>@stage.Message</td>
+                            <td>
+                                @stage.Message
+                                @foreach (var diagnostic in stage.Diagnostics)
+                                {
+                                    <div class="stage-diagnostic @(diagnostic.IsError ? "error" : "warning")">
+                                        <strong>@(diagnostic.IsError ? "Error" : "Review note")</strong>
+                                        @diagnostic.Message
+                                    </div>
+                                }
+                            </td>
                             <td>@((stage.FinishedAt - stage.StartedAt).TotalSeconds.ToString("0.##")) s</td>
                             <td>
                                 @if (Model.AvailableStages.Contains(stage.Stage))

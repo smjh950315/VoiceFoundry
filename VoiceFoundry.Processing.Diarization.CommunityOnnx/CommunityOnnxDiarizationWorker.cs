@@ -72,7 +72,14 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             ValidateEmbeddingModel(embedding);
 
             if (arguments.SpeechIntervals.Count == 0)
-                return await WriteResultAsync(arguments, Array.Empty<SpeakerTurn>(), cancellationToken).ConfigureAwait(false);
+            {
+                var emptyTurns = Array.Empty<SpeakerTurn>();
+                return await WriteResultAsync(
+                    arguments,
+                    emptyTurns,
+                    AssessSpeakerCount(emptyTurns, arguments),
+                    cancellationToken).ConfigureAwait(false);
+            }
 
             var detection = DetectTracks(segmentation, samples, arguments.SpeechIntervals, cancellationToken);
             var embeddedTracks = EmbedTracks(embedding, detection.Tracks, cancellationToken);
@@ -82,8 +89,11 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 detection.Frames,
                 samples.Length / (double)SampleRate,
                 arguments.SpeechIntervals);
-            ValidateSpeakerCount(turns, arguments);
-            return await WriteResultAsync(arguments, turns, cancellationToken).ConfigureAwait(false);
+            return await WriteResultAsync(
+                arguments,
+                turns,
+                AssessSpeakerCount(turns, arguments),
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -472,26 +482,52 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static async Task<WorkerResult<IReadOnlyList<SpeakerTurn>>> WriteResultAsync(
         DiarizationArguments arguments,
         IReadOnlyList<SpeakerTurn> turns,
+        IReadOnlyList<WorkerDiagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
         var outputPath = Path.GetFullPath(arguments.OutputPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         await using var stream = File.Create(outputPath);
         await JsonSerializer.SerializeAsync(stream, turns, JsonOptions, cancellationToken).ConfigureAwait(false);
-        return WorkerResult<IReadOnlyList<SpeakerTurn>>.Completed(
-            turns,
-            $"Community-1 ONNX diarization produced {turns.Count} speaker turn(s).");
+        var speakerCount = turns.Select(turn => turn.Speaker).Distinct(StringComparer.Ordinal).Count();
+        var message = $"Community-1 ONNX diarization produced {turns.Count} speaker turn(s) across {speakerCount} speaker(s).";
+        if (diagnostics.Count > 0)
+            message += " The configured speaker-count expectation was not met; review is recommended.";
+
+        return new WorkerResult<IReadOnlyList<SpeakerTurn>>
+        {
+            Status = WorkerStatus.Completed,
+            Output = turns,
+            Message = message,
+            Diagnostics = diagnostics,
+        };
     }
 
-    private static void ValidateSpeakerCount(IReadOnlyList<SpeakerTurn> turns, DiarizationArguments arguments)
+    internal static IReadOnlyList<WorkerDiagnostic> AssessSpeakerCount(
+        IReadOnlyList<SpeakerTurn> turns,
+        DiarizationArguments arguments)
     {
         var count = turns.Select(turn => turn.Speaker).Distinct(StringComparer.Ordinal).Count();
-        if (arguments.ExpectedSpeakerCount is not null && count != arguments.ExpectedSpeakerCount)
-            throw new InvalidDataException($"The diarization result contains {count} speakers; expected {arguments.ExpectedSpeakerCount}.");
-        if (arguments.MinimumSpeakerCount is not null && count < arguments.MinimumSpeakerCount)
-            throw new InvalidDataException($"The diarization result contains {count} speakers; minimum is {arguments.MinimumSpeakerCount}.");
-        if (arguments.MaximumSpeakerCount is not null && count > arguments.MaximumSpeakerCount)
-            throw new InvalidDataException($"The diarization result contains {count} speakers; maximum is {arguments.MaximumSpeakerCount}.");
+        var mismatches = new List<string>();
+        if (arguments.ExpectedSpeakerCount is { } expected && count != expected)
+            mismatches.Add($"expected {expected}");
+        if (arguments.MinimumSpeakerCount is { } minimum && count < minimum)
+            mismatches.Add($"minimum {minimum}");
+        if (arguments.MaximumSpeakerCount is { } maximum && count > maximum)
+            mismatches.Add($"maximum {maximum}");
+
+        if (mismatches.Count == 0)
+            return Array.Empty<WorkerDiagnostic>();
+
+        return new[]
+        {
+            new WorkerDiagnostic
+            {
+                Code = "speaker_count_outside_expectation",
+                IsError = false,
+                Message = $"Detected {count} speaker(s); configured expectation: {string.Join(", ", mismatches)}. Processing continued with the detected result.",
+            },
+        };
     }
 
     private static bool OverlapsSpeech(double start, double end, IReadOnlyList<SpeechInterval> intervals) =>

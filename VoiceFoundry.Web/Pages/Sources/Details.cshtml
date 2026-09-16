@@ -5,7 +5,7 @@
 }
 
 <div class="page-heading">
-    <div><p class="eyebrow">Source catalog</p><h1>@(Model.Source?.FileName ?? Model.Source?.Id)</h1><p class="lede">Stable source metadata and the next management actions.</p></div>
+    <div><p class="eyebrow">Ready to process</p><h1>@(Model.Source?.FileName ?? Model.Source?.Id)</h1><p class="lede">Review the processing route, adjust optional speaker settings, then start.</p></div>
     <div class="heading-actions"><a asp-page="/Sources/Upload" class="button">Upload source</a><a asp-page="/Sources/Index" class="button secondary">← Back to sources</a></div>
 </div>
 
@@ -16,38 +16,37 @@
 
 <section class="detail-grid">
     <article class="panel detail-card">
-        <p class="eyebrow">Identity</p>
+        <p class="eyebrow">Selected source</p>
+        <h2>@(Model.Source?.FileName ?? "Source media")</h2>
         <dl>
-            <dt>Source ID</dt><dd class="mono">@Model.Source?.Id</dd>
-            <dt>File name</dt><dd>@(Model.Source?.FileName ?? "—")</dd>
-            <dt>Content hash</dt><dd class="mono">@(Model.Source?.ContentHash ?? "Not recorded")</dd>
             <dt>Path</dt><dd class="path-cell">@Model.Source?.Path</dd>
+            <dt>Source ID</dt><dd class="mono">@Model.Source?.Id</dd>
         </dl>
+        <details class="technical-details">
+            <summary>Technical details</summary>
+            <dl class="compact-details">
+                <dt>Content hash</dt><dd class="mono">@(Model.Source?.ContentHash ?? "Not recorded")</dd>
+                <dt>Config hash</dt><dd class="mono">@(Model.DiarizationConfiguration?.ConfigurationHash[..12] ?? "—")</dd>
+            </dl>
+        </details>
+        <a asp-page="/Segments/Index" asp-route-SourceId="@Model.Source?.Id" class="button secondary full-width">Open existing segments</a>
     </article>
-    <article class="panel">
-        <p class="eyebrow">Pipeline control</p>
-        <h2>Run the configured pipeline</h2>
-        <p class="body-copy">The resolved M4 values below are captured with the job. Later configuration changes do not rewrite this record.</p>
-        <div asp-validation-summary="All" class="validation"></div>
-        <dl class="compact-details">
-            <dt>Backend</dt><dd>@Model.DiarizationConfiguration?.Backend</dd>
-            <dt>Default execution profile</dt><dd>@(Model.DiarizationConfiguration?.ExecutionProfileId ?? "Not applicable")</dd>
-            <dt>Config hash</dt><dd class="mono">@(Model.DiarizationConfiguration?.ConfigurationHash[..12] ?? "—")</dd>
-            @if (Model.DiarizationConfiguration?.ExecutionProviders.Count > 0)
+    <article class="panel run-card">
+        <p class="eyebrow">Next step</p>
+        <h2>Start processing</h2>
+        <p class="body-copy">This run will complete the configured stages below. You can follow live progress on the job page.</p>
+        <ol class="pipeline-preview" aria-label="Configured processing stages">
+            @for (var index = 0; index < Model.AutomaticStages.Count; index++)
             {
-                <dt>Execution</dt>
-                <dd>
-                    @foreach (var provider in Model.DiarizationConfiguration.ExecutionProviders)
-                    {
-                        <span class="subtle">@provider.Role: @provider.Provider@(provider.Device is null ? "" : $"/{provider.Device}")</span>
-                    }
-                </dd>
+                var stage = Model.AutomaticStages[index];
+                <li><span>@(index + 1)</span><div><strong>@stage.Label</strong><small>@stage.Stage</small></div></li>
             }
-        </dl>
+        </ol>
+        <div asp-validation-summary="All" class="validation"></div>
         <form method="post" asp-page-handler="RunPipeline" class="configuration-form">
             @if (string.Equals(Model.DiarizationConfiguration?.Backend, "community1_onnx", StringComparison.OrdinalIgnoreCase))
             {
-                <label>Execution profile
+                <label>Processing device
                     <select asp-for="ExecutionProfileId">
                         @foreach (var profile in Model.ExecutionProfiles)
                         {
@@ -56,23 +55,36 @@
                     </select>
                     <span asp-validation-for="ExecutionProfileId" class="validation"></span>
                 </label>
-                <label>Embedding distance threshold
-                    <input asp-for="EmbeddingDistanceThreshold" type="number" min="0.000001" max="1.999999" step="0.001" />
-                    <span asp-validation-for="EmbeddingDistanceThreshold" class="validation"></span>
-                </label>
-                <div class="configuration-grid">
-                    <label>Expected speakers<input asp-for="ExpectedSpeakerCount" type="number" min="1" /></label>
-                    <label>Minimum speakers<input asp-for="MinimumSpeakerCount" type="number" min="1" /></label>
-                    <label>Maximum speakers<input asp-for="MaximumSpeakerCount" type="number" min="1" /></label>
-                </div>
-                @foreach (var profile in Model.ExecutionProfiles)
-                {
-                    <span class="field-help"><strong>@profile.DisplayName:</strong> @(profile.Ready ? "Ready" : "Unavailable") — @profile.Message</span>
-                }
-                <span class="field-help">Profiles are an explicit allowlist and never fall back. The queue rechecks the selected profile. Speaker-count fields may be left blank. All selections apply only to this queued job.</span>
+                <details class="advanced-settings">
+                    <summary><span>Advanced speaker settings</span><small>Optional</small></summary>
+                    <div class="advanced-settings-body">
+                        <label>Speaker clustering threshold
+                            <input asp-for="EmbeddingDistanceThreshold" type="number" min="0.000001" max="1.999999" step="0.001" />
+                            <span asp-validation-for="EmbeddingDistanceThreshold" class="validation"></span>
+                            <span class="field-help">Change this only when calibrating Community-1 clustering.</span>
+                        </label>
+                        <fieldset class="speaker-expectations">
+                            <legend>Speaker-count expectations</legend>
+                            <div class="configuration-grid">
+                                <label>Expected<input asp-for="ExpectedSpeakerCount" type="number" min="1" placeholder="Any" /></label>
+                                <label>Minimum<input asp-for="MinimumSpeakerCount" type="number" min="1" placeholder="Any" /></label>
+                                <label>Maximum<input asp-for="MaximumSpeakerCount" type="number" min="1" placeholder="Any" /></label>
+                            </div>
+                            <p class="advisory-note"><strong>Quality check only.</strong> If the detected count differs, the job records a warning and continues with the detected speakers.</p>
+                        </fieldset>
+                        <div class="profile-readiness">
+                            @foreach (var profile in Model.ExecutionProfiles)
+                            {
+                                <span class="profile-state @(profile.Ready ? "ready" : "unavailable")"><strong>@profile.DisplayName</strong> · @(profile.Ready ? "Ready" : "Unavailable")<small>@profile.Message</small></span>
+                            }
+                        </div>
+                    </div>
+                </details>
             }
-            <button type="submit" class="button">Queue pipeline</button>
+            <div class="form-actions">
+                <button type="submit" class="button primary-action">Start processing</button>
+                <span class="field-help">Settings are saved with this job and will not change during processing.</span>
+            </div>
         </form>
-        <a asp-page="/Segments/Index" asp-route-SourceId="@Model.Source?.Id" class="button secondary">Manage segments</a>
     </article>
 </section>

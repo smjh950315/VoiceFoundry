@@ -13,4 +13,8 @@
     <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="VoiceFoundry.Validation.Workflow" />
+  </ItemGroup>
+
 </Project>
