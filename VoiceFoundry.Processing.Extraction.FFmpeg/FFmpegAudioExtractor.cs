@@ -8,7 +8,7 @@ namespace VoiceFoundry.Processing.Extraction.FFmpeg;
 /// <summary>Extracts normalized WAV audio through the native FFmpeg wrapper.</summary>
 public sealed class FFmpegAudioExtractor : IAudioExtractor
 {
-    private const ulong SegmentDurationMillis = 10_000;
+    private const int DecodeBufferSampleFrames = 4096;
     private const int FileBufferSize = 64 * 1024;
 
     public string Name => "ffmpeg.native";
@@ -65,26 +65,16 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
                 requestedFormat,
                 audioFormat);
 
-            EnsureNativeSuccess(media.TryGetTotalDuration(out var durationMillis), "read media duration");
-
-            if (durationMillis == 0)
-            {
-                return WorkerResult<AudioArtifact>.Failed(
-                    "The source media has no decodable audio duration.",
-                    "EmptyAudio");
-            }
-
             var bytesPerSample = GetBytesPerSample(audioFormat.Format);
             var blockAlign = checked(audioFormat.Channels * bytesPerSample);
-            var dataBytes = ExtractAudio(
+            var extraction = ExtractAudio(
                 media,
                 outputPath,
-                durationMillis,
                 audioFormat,
                 blockAlign,
                 cancellationToken);
 
-            if (dataBytes == 0)
+            if (extraction.DataBytes == 0 || extraction.SampleFrames == 0)
             {
                 return WorkerResult<AudioArtifact>.Failed(
                     "The source media produced no audio samples.",
@@ -93,7 +83,7 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
 
             completed = true;
             var extractedDuration = TimeSpan.FromSeconds(
-                dataBytes / (double)blockAlign / audioFormat.SampleRate);
+                extraction.SampleFrames / (double)audioFormat.SampleRate);
             var artifact = new AudioArtifact
             {
                 Path = outputPath,
@@ -123,10 +113,9 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         }
     }
 
-    private static ulong ExtractAudio(
+    private static AudioExtractionResult ExtractAudio(
         NativeAudioDecoder media,
         string outputPath,
-        ulong durationMillis,
         NativeAudioFormat audioFormat,
         int blockAlign,
         CancellationToken cancellationToken)
@@ -140,60 +129,46 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             FileOptions.SequentialScan);
 
         output.Position = 44;
-        ulong offsetMillis = 0;
         ulong dataBytes = 0;
-        ulong perFetchMillis = SegmentDurationMillis;
-
-        while (offsetMillis < durationMillis)
+        ulong sampleFrames = 0;
+        using var reader = media.OpenSequentialAudioReader();
+        ValidateConfiguredFormat(
+            audioFormat.SampleRate,
+            audioFormat.Channels,
+            audioFormat.Format,
+            reader.Format);
+        if (reader.BytesPerFrame != blockAlign)
         {
-            var remaining = durationMillis - offsetMillis;
-            // when the remaining duration is in 1X~2X perfetch, split in two segments
-            if (perFetchMillis * 1 < remaining && remaining < perFetchMillis * 2)
-                perFetchMillis = (remaining % 2 == 0 ? (remaining / 2) : ((remaining + 1) / 2));
+            throw new InvalidDataException(
+                "The sequential decoder returned an unexpected packed sample-frame size.");
+        }
 
+        var buffer = new byte[checked(DecodeBufferSampleFrames * blockAlign)];
+
+        while (true)
+        {
             cancellationToken.ThrowIfCancellationRequested();
-
-            var requestedDuration = Math.Min(
-                perFetchMillis,
-                durationMillis - offsetMillis);
-
-            EnsureNativeSuccess(
-                media.TryGetAudioSegment(
-                    offsetMillis,
-                    out var segment,
-                    out var fetchedDurationMillis,
-                    requestedDuration),
-                "decode audio segment");
-
-            if (segment is null || segment.Data.Length == 0)
-            {
-                throw new InvalidDataException(
-                    "The native decoder reported duration but returned no audio data.");
-            }
-
-            if (segment.Data.Length % blockAlign != 0)
-            {
-                throw new InvalidDataException(
-                    "The native audio segment is not aligned to a complete sample frame.");
-            }
-
-            output.Write(segment.Data, 0, segment.Data.Length);
-            dataBytes = checked(dataBytes + (ulong)segment.Data.Length);
-
-            // A decoder may return a valid short final segment because codec delay and
-            // time-base rounding make the stream slightly shorter than container duration.
-            // Persist those samples, then stop instead of issuing a tiny EOF request.
-            if (fetchedDurationMillis < requestedDuration)
+            var framesRead = reader.ReadAudio(buffer, cancellationToken);
+            if (framesRead == 0)
             {
                 break;
             }
 
-            offsetMillis = checked(offsetMillis + fetchedDurationMillis);
+            var bytesRead = checked(framesRead * blockAlign);
+            output.Write(buffer, 0, bytesRead);
+            sampleFrames = checked(sampleFrames + (ulong)framesRead);
+            dataBytes = checked(dataBytes + (ulong)bytesRead);
+        }
+
+        if (reader.DecodedSampleFrames != sampleFrames)
+        {
+            throw new InvalidDataException(
+                "The sequential decoder's final sample count does not match the written WAV data.");
         }
 
         WriteWaveHeader(output, audioFormat, dataBytes);
         output.Flush(flushToDisk: true);
-        return dataBytes;
+        return new AudioExtractionResult(dataBytes, sampleFrames);
     }
 
     private static void WriteWaveHeader(
@@ -343,4 +318,6 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             // Preserve the original worker failure if cleanup also fails.
         }
     }
+
+    private sealed record AudioExtractionResult(ulong DataBytes, ulong SampleFrames);
 }

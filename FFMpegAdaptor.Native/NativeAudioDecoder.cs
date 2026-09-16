@@ -83,6 +83,12 @@ public sealed class NativeAudioDecoder : IDisposable
         return false;
     }
 
+    public NativeSequentialAudioReader OpenSequentialAudioReader()
+    {
+        ThrowIfDisposed();
+        return new NativeSequentialAudioReader(_media.OpenSequentialAudioReader());
+    }
+
     public static string LastError => FFmpegWrapper.LastError;
 
     public void Dispose()
