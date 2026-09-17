@@ -8,10 +8,16 @@ namespace VoiceFoundry.Web.Pages.Segments;
 public sealed class IndexModel : PageModel
 {
     private readonly ISegmentManagementService _segments;
+    private readonly IManagementQueryService _management;
 
-    public IndexModel(ISegmentManagementService segments) => _segments = segments;
+    public IndexModel(ISegmentManagementService segments, IManagementQueryService management)
+    {
+        _segments = segments;
+        _management = management;
+    }
 
     [BindProperty(SupportsGet = true)] public string? SourceId { get; set; }
+    [BindProperty(SupportsGet = true)] public string? JobId { get; set; }
     [BindProperty(SupportsGet = true)] public string? Search { get; set; }
     [BindProperty(SupportsGet = true)] public ReviewStatus? Review { get; set; }
     [BindProperty(SupportsGet = true)] public AuthorizationStatus? Authorization { get; set; }
@@ -22,7 +28,11 @@ public sealed class IndexModel : PageModel
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public SegmentPage Segments { get; private set; } = new();
+    public IReadOnlySet<string> ExistingJobIds { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public int TotalPages => Math.Max(1, (int)Math.Ceiling(Segments.TotalCount / (double)Segments.Limit));
+
+    public bool HasJob(string? jobId) =>
+        !string.IsNullOrWhiteSpace(jobId) && ExistingJobIds.Contains(jobId);
 
     public IDictionary<string, string> RouteValuesForPage(int pageNumber)
     {
@@ -33,6 +43,7 @@ public sealed class IndexModel : PageModel
             [nameof(Descending)] = Descending.ToString(),
         };
         if (!string.IsNullOrWhiteSpace(SourceId)) values[nameof(SourceId)] = SourceId;
+        if (!string.IsNullOrWhiteSpace(JobId)) values[nameof(JobId)] = JobId;
         if (!string.IsNullOrWhiteSpace(Search)) values[nameof(Search)] = Search;
         if (Review is not null) values[nameof(Review)] = Review.ToString()!;
         if (Authorization is not null) values[nameof(Authorization)] = Authorization.ToString()!;
@@ -52,6 +63,17 @@ public sealed class IndexModel : PageModel
             PageNumber = TotalPages;
             Segments = await _segments.QueryAsync(CreateQuery(pageSize), cancellationToken);
         }
+
+        var existingJobIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var jobId in Segments.Items
+                     .Select(segment => segment.PipelineRunId)
+                     .Where(jobId => !string.IsNullOrWhiteSpace(jobId))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (await _management.GetJobAsync(jobId!, cancellationToken) is not null)
+                existingJobIds.Add(jobId!);
+        }
+        ExistingJobIds = existingJobIds;
     }
 
     public async Task<IActionResult> OnPostReviewAsync(
@@ -131,6 +153,7 @@ public sealed class IndexModel : PageModel
     private SegmentQuery CreateQuery(int pageSize) => new()
     {
             SourceId = SourceId,
+            JobId = JobId,
             Search = Search,
             ReviewStatus = Review,
             AuthorizationStatus = Authorization,

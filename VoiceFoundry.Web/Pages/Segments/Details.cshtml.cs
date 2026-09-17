@@ -9,11 +9,17 @@ namespace VoiceFoundry.Web.Pages.Segments;
 public sealed class DetailsModel : PageModel
 {
     private readonly ISegmentManagementService _segments;
+    private readonly IManagementQueryService _management;
 
-    public DetailsModel(ISegmentManagementService segments) => _segments = segments;
+    public DetailsModel(ISegmentManagementService segments, IManagementQueryService management)
+    {
+        _segments = segments;
+        _management = management;
+    }
 
     public VoiceSegment? Segment { get; private set; }
     public SegmentGateStatus? Gate { get; private set; }
+    public bool OriginJobExists { get; private set; }
 
     [BindProperty] public ReviewStatus ReviewStatus { get; set; }
     [BindProperty, StringLength(2000)] public string? ReviewNotes { get; set; }
@@ -70,6 +76,8 @@ public sealed class DetailsModel : PageModel
     {
         Segment = await _segments.GetAsync(sourceId, segmentId, cancellationToken);
         Gate = Segment is null ? null : SegmentGateEvaluator.Evaluate(Segment);
+        OriginJobExists = Segment?.PipelineRunId is { Length: > 0 } jobId &&
+            await _management.GetJobAsync(jobId, cancellationToken) is not null;
         return Segment is not null;
     }
 

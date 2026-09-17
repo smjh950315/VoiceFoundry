@@ -12,6 +12,7 @@
 <section class="panel filter-panel">
     <form method="get" class="filter-grid">
         <label>Source ID<input asp-for="SourceId" /></label>
+        <label>Origin job ID<input asp-for="JobId" placeholder="Full or partial job ID" /></label>
         <label>Transcript search<input asp-for="Search" /></label>
         <label>Review<select asp-for="Review"><option value="">All</option>@foreach (var value in Enum.GetValues<ReviewStatus>()) { <option value="@value">@value</option> }</select></label>
         <label>Authorization<select asp-for="Authorization"><option value="">All</option>@foreach (var value in Enum.GetValues<AuthorizationStatus>()) { <option value="@value">@value</option> }</select></label>
@@ -65,7 +66,7 @@
 
         <div class="table-wrap">
             <table class="segment-review-table">
-                <thead><tr><th>Listen</th><th>Segment</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
+                <thead><tr><th>Listen</th><th>Segment</th><th>Origin job / run</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var segment in Model.Segments.Items)
                 {
@@ -87,6 +88,24 @@
                         data-review-notes="@segment.Review.Notes">
                         <td><button type="button" class="listen-button" data-listen aria-label="Listen to @segment.Id">▶</button></td>
                         <td><span class="mono">@segment.Id</span><small>@segment.SourceId</small></td>
+                        <td class="origin-job-cell">
+                            @if (!string.IsNullOrWhiteSpace(segment.PipelineRunId))
+                            {
+                                <span class="mono">@segment.PipelineRunId</span>
+                                @if (Model.HasJob(segment.PipelineRunId))
+                                {
+                                    <small><a asp-page="/Jobs/Details" asp-route-id="@segment.PipelineRunId" class="text-link">Open job →</a></small>
+                                }
+                                else
+                                {
+                                    <small>Job history unavailable</small>
+                                }
+                            }
+                            else
+                            {
+                                <span>—</span><small>Legacy segment</small>
+                            }
+                        </td>
                         <td>@segment.StartSeconds.ToString("0.000")–@segment.EndSeconds.ToString("0.000") s</td>
                         <td class="transcript-cell">@(string.IsNullOrWhiteSpace(segment.Text) ? "—" : segment.Text)</td>
                         <td><span class="job-status @qualityClass">@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : "Rejected")</span></td>

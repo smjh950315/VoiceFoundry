@@ -5,7 +5,7 @@ namespace VoiceFoundry.Data.Sqlite;
 
 internal sealed class SqliteCatalogStore
 {
-    private const int CurrentSchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _connectionString;
 
@@ -43,7 +43,26 @@ internal sealed class SqliteCatalogStore
         if (storedVersion == CurrentSchemaVersion)
             return connection;
 
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        await using var lockedVersionCommand = connection.CreateCommand();
+        lockedVersionCommand.Transaction = transaction;
+        lockedVersionCommand.CommandText = "PRAGMA user_version;";
+        var migrationVersion = Convert.ToInt32(
+            await lockedVersionCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            System.Globalization.CultureInfo.InvariantCulture);
+        if (migrationVersion > CurrentSchemaVersion)
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw new InvalidDataException(
+                $"The VoiceFoundry database schema is version {migrationVersion}, but this application supports up to version {CurrentSchemaVersion}.");
+        }
+        if (migrationVersion == CurrentSchemaVersion)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
@@ -138,6 +157,34 @@ internal sealed class SqliteCatalogStore
                 ON pipeline_jobs(status, queued_at);
             """;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+        if (migrationVersion < 2)
+        {
+            await using var migration = connection.CreateCommand();
+            migration.Transaction = (SqliteTransaction)transaction;
+            migration.CommandText = """
+                ALTER TABLE segments ADD COLUMN pipeline_run_id TEXT NULL;
+                UPDATE segments AS stored_segment
+                SET pipeline_run_id = (
+                    SELECT quality_run.run_id
+                    FROM quality_runs AS quality_run
+                    WHERE quality_run.source_id = stored_segment.source_id
+                      AND EXISTS (
+                          SELECT 1
+                          FROM json_each(quality_run.payload_json, '$.segments') AS quality_segment
+                          WHERE json_extract(quality_segment.value, '$.id') = stored_segment.segment_id
+                      )
+                    ORDER BY quality_run.completed_at DESC, quality_run.run_id DESC
+                    LIMIT 1
+                )
+                WHERE pipeline_run_id IS NULL;
+                UPDATE segments
+                SET payload_json = json_set(payload_json, '$.pipelineRunId', pipeline_run_id)
+                WHERE pipeline_run_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS ix_segments_pipeline_run_id ON segments(pipeline_run_id);
+                """;
+            await migration.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         await using var updateVersion = connection.CreateCommand();
         updateVersion.Transaction = (SqliteTransaction)transaction;

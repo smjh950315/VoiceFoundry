@@ -153,7 +153,7 @@ public sealed class AvailablePipelineExecutor
         if (ShouldStopAfter(PipelineStage.Align))
             return CompleteRun(runId, source, stages);
 
-        var segments = MergeSegments(source, audio, alignment.Record.Segments, diarization.Record.Turns, identification.Record.Matches);
+        var segments = MergeSegments(source, audio, alignment.Record.Segments, diarization.Record.Turns, identification.Record.Matches, runId);
         var quality = await RunQualityAsync(source, runId, alignment.Record.RunId, audio, segments, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
         stages.Add(quality.Stage);
         return CompleteRun(runId, source, stages, quality.Record.Segments);
@@ -238,7 +238,7 @@ public sealed class AvailablePipelineExecutor
                 var alignment = await RequireAlignmentAsync(source.Id, inputRunId, cancellationToken).ConfigureAwait(false);
                 var transcription = await RequireTranscriptionAsync(source.Id, alignment.InputRunId, cancellationToken).ConfigureAwait(false);
                 var (identification, diarization, audio) = await ResolveTranscriptionInputsAsync(source.Id, transcription, cancellationToken).ConfigureAwait(false);
-                var merged = MergeSegments(source, audio, alignment.Segments, diarization.Turns, identification.Matches);
+                var merged = MergeSegments(source, audio, alignment.Segments, diarization.Turns, identification.Matches, runId);
                 var quality = await RunQualityAsync(source, runId, alignment.RunId, audio, merged, services, reportStageAsync, cancellationToken).ConfigureAwait(false);
                 stages.Add(quality.Stage);
                 segments = quality.Record.Segments;
@@ -711,7 +711,7 @@ public sealed class AvailablePipelineExecutor
 
     private static IReadOnlyList<VoiceSegment> MergeSegments(
         SourceMedia source, AudioArtifact audio, IReadOnlyList<TranscriptSegment> transcripts,
-        IReadOnlyList<SpeakerTurn> turns, IReadOnlyList<SpeakerMatch> matches)
+        IReadOnlyList<SpeakerTurn> turns, IReadOnlyList<SpeakerMatch> matches, string runId)
     {
         return transcripts.Select(transcript =>
         {
@@ -728,7 +728,7 @@ public sealed class AvailablePipelineExecutor
             var match = turn is null ? null : matches.FirstOrDefault(candidate => candidate.SegmentId == turn.Id);
             return new VoiceSegment
             {
-                Id = transcript.Id, SourceId = source.Id, AudioPath = audio.Path,
+                Id = transcript.Id, SourceId = source.Id, PipelineRunId = runId, AudioPath = audio.Path,
                 StartSeconds = transcript.StartSeconds, EndSeconds = transcript.EndSeconds,
                 Speaker = turn?.Speaker, TargetSpeaker = match?.TargetSpeaker,
                 SpeakerMatch = match?.IsMatch, SpeakerConfidence = match?.Confidence ?? turn?.Confidence,

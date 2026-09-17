@@ -27,6 +27,21 @@
         }
         <p class="transcript-preview">@(string.IsNullOrWhiteSpace(segment.Text) ? "No transcript" : segment.Text)</p>
         <dl class="compact-details">
+            <dt>Origin job / run</dt>
+            <dd>
+                @if (Model.OriginJobExists)
+                {
+                    <a asp-page="/Jobs/Details" asp-route-id="@segment.PipelineRunId" class="text-link mono">@segment.PipelineRunId →</a>
+                }
+                else if (!string.IsNullOrWhiteSpace(segment.PipelineRunId))
+                {
+                    <span class="mono">@segment.PipelineRunId</span><small>Job history unavailable</small>
+                }
+                else
+                {
+                    <span>Legacy segment — rerun Quality to attach provenance.</span>
+                }
+            </dd>
             <dt>Speaker</dt><dd>@(segment.Speaker ?? "—")</dd>
             <dt>Target speaker</dt><dd>@(segment.TargetSpeaker ?? "—")</dd>
             <dt>Speaker match</dt><dd>@(segment.SpeakerMatch?.ToString() ?? "Pending")</dd>

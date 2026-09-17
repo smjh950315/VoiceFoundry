@@ -12,6 +12,7 @@ public enum SegmentSortField
 public sealed record SegmentQuery
 {
     public string? SourceId { get; init; }
+    public string? JobId { get; init; }
     public string? Search { get; init; }
     public ReviewStatus? ReviewStatus { get; init; }
     public AuthorizationStatus? AuthorizationStatus { get; init; }

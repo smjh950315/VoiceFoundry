@@ -201,15 +201,51 @@ internal static class Program
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version;";
-            Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 1, "A newly initialized catalog did not persist schema version 1.");
+            Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 2, "A newly initialized catalog did not persist schema version 2.");
         }
+
+        var legacyPath = Path.Combine(root, "schema-legacy.sqlite");
+        await using (var connection = new SqliteConnection($"Data Source={legacyPath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE segments (
+                    source_id TEXT NOT NULL,
+                    segment_id TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    PRIMARY KEY (source_id, segment_id)
+                );
+                CREATE TABLE quality_runs (
+                    run_id TEXT NOT NULL PRIMARY KEY,
+                    source_id TEXT NOT NULL,
+                    input_run_id TEXT NOT NULL,
+                    completed_at TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                INSERT INTO segments(source_id, segment_id, payload_json)
+                VALUES ('legacy-source', 'legacy-segment', '{"id":"legacy-segment","sourceId":"legacy-source","startSeconds":0.0,"endSeconds":1.0}');
+                INSERT INTO quality_runs(run_id, source_id, input_run_id, completed_at, payload_json)
+                VALUES ('legacy-job', 'legacy-source', 'legacy-input', '2026-09-17T00:00:00.0000000Z', '{"segments":[{"id":"legacy-segment"}]}');
+                PRAGMA user_version = 1;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+        var migratedSegments = await new SqliteSegmentCatalog(legacyPath).QueryAsync(new SegmentQuery
+        {
+            JobId = "LEGACY-JOB",
+            Limit = 50,
+        });
+        Assert(
+            migratedSegments.TotalCount == 1 && migratedSegments.Items.Single().PipelineRunId == "legacy-job",
+            "Schema version 2 did not backfill existing segment job provenance from Quality records.");
 
         var futurePath = Path.Combine(root, "schema-future.sqlite");
         await using (var connection = new SqliteConnection($"Data Source={futurePath}"))
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA user_version = 2;";
+            command.CommandText = "PRAGMA user_version = 3;";
             await command.ExecuteNonQueryAsync();
         }
 
@@ -318,6 +354,15 @@ internal static class Program
 
         var management = services.GetRequiredService<ISegmentManagementService>();
         var segment = qualityRerun.Segments.Single();
+        Assert(segment.PipelineRunId == "quality-rerun", "Materialized segment lost its originating pipeline run/job ID.");
+        var jobFilteredSegments = await management.QueryAsync(new SegmentQuery
+        {
+            JobId = "QUALITY-RER",
+            Limit = 50,
+        });
+        Assert(
+            jobFilteredSegments.TotalCount == 1 && jobFilteredSegments.Items.Single().Id == segment.Id,
+            "Segment job-ID filtering did not match the originating run case-insensitively.");
         Assert(SegmentGateEvaluator.Evaluate(segment).Code == "authorization_pending", "Initial human gate order changed.");
         await management.SetAuthorizationAsync(segment.SourceId, segment.Id, AuthorizationStatus.Authorized, "m14", "authorized");
         var authorized = await management.GetAsync(segment.SourceId, segment.Id) ?? throw new InvalidOperationException("Managed segment disappeared.");

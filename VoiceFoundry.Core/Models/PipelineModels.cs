@@ -137,6 +137,8 @@ public sealed record VoiceSegment
 {
     public required string Id { get; init; }
     public required string SourceId { get; init; }
+    /// <summary>The pipeline execution that materialized this segment. For Web-managed runs this is the job ID.</summary>
+    public string? PipelineRunId { get; init; }
     public required double StartSeconds { get; init; }
     public required double EndSeconds { get; init; }
     public string? AudioPath { get; init; }

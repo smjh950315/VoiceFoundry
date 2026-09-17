@@ -71,6 +71,8 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         var filters = new List<string>();
         if (!string.IsNullOrWhiteSpace(query.SourceId))
             filters.Add("source_id = $source_id");
+        if (!string.IsNullOrWhiteSpace(query.JobId))
+            filters.Add("lower(COALESCE(pipeline_run_id, '')) LIKE $job_id");
         if (!string.IsNullOrWhiteSpace(query.Search))
             filters.Add("lower(COALESCE(json_extract(payload_json, '$.text'), '')) LIKE $search");
         if (query.ReviewStatus is not null)
@@ -136,13 +138,16 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO segments(source_id, segment_id, payload_json)
-            VALUES ($source_id, $segment_id, $payload_json)
-            ON CONFLICT(source_id, segment_id) DO UPDATE SET payload_json = excluded.payload_json;
+            INSERT INTO segments(source_id, segment_id, payload_json, pipeline_run_id)
+            VALUES ($source_id, $segment_id, $payload_json, $pipeline_run_id)
+            ON CONFLICT(source_id, segment_id) DO UPDATE SET
+                payload_json = excluded.payload_json,
+                pipeline_run_id = excluded.pipeline_run_id;
             """;
         command.Parameters.AddWithValue("$source_id", segment.SourceId);
         command.Parameters.AddWithValue("$segment_id", segment.Id);
         command.Parameters.AddWithValue("$payload_json", SqliteCatalogStore.Serialize(segment));
+        command.Parameters.AddWithValue("$pipeline_run_id", (object?)segment.PipelineRunId ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -182,6 +187,8 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
     {
         if (!string.IsNullOrWhiteSpace(query.SourceId))
             command.Parameters.AddWithValue("$source_id", query.SourceId);
+        if (!string.IsNullOrWhiteSpace(query.JobId))
+            command.Parameters.AddWithValue("$job_id", $"%{query.JobId.Trim().ToLowerInvariant()}%");
         if (!string.IsNullOrWhiteSpace(query.Search))
             command.Parameters.AddWithValue("$search", $"%{query.Search.Trim().ToLowerInvariant()}%");
         if (query.ReviewStatus is { } reviewStatus)
