@@ -337,6 +337,29 @@ internal static class Program
         var rejected = await management.SetAuthorizationAsync(segment.SourceId, segment.Id, AuthorizationStatus.Rejected, "m14", "rejected");
         Assert(!rejected.Enrollment.Selected, "Changing an eligibility gate did not clear enrollment.");
         await ExpectAsync<InvalidOperationException>(() => export.ExportSelectedAsync("blocked", exportRoot, "m14"), "Ineligible export was not blocked.");
+
+        var segmentCatalog = services.GetRequiredService<ISegmentCatalog>();
+        var individuallyRemoved = segment with { Id = $"{segment.Id}-individual-remove" };
+        await segmentCatalog.UpsertAsync(individuallyRemoved);
+        var individualRemovalCount = await management.DeleteAsync(
+            individuallyRemoved.SourceId,
+            individuallyRemoved.Id,
+            removeSameSource: false);
+        Assert(
+            individualRemovalCount == 1 &&
+            await management.GetAsync(individuallyRemoved.SourceId, individuallyRemoved.Id) is null &&
+            await management.GetAsync(segment.SourceId, segment.Id) is not null,
+            "Individual segment removal deleted the wrong scope.");
+
+        var sourcePeer = segment with { Id = $"{segment.Id}-source-remove" };
+        await segmentCatalog.UpsertAsync(sourcePeer);
+        var sourceRemovalCount = await management.DeleteAsync(
+            sourcePeer.SourceId,
+            sourcePeer.Id,
+            removeSameSource: true);
+        Assert(
+            sourceRemovalCount == 2 && (await segmentCatalog.ListBySourceAsync(segment.SourceId)).Count == 0,
+            "Same-source segment removal did not delete the complete source group.");
     }
 
     private static async Task VerifyReadinessProbeGatingAsync(string root, FixtureAssets assets)

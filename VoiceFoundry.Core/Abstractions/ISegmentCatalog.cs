@@ -25,4 +25,15 @@ public interface ISegmentCatalog
     Task UpsertAsync(
         VoiceSegment segment,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Removes one segment identified by its source and segment identifiers.</summary>
+    Task<bool> DeleteAsync(
+        string sourceId,
+        string segmentId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Removes every segment belonging to one source.</summary>
+    Task<int> DeleteBySourceAsync(
+        string sourceId,
+        CancellationToken cancellationToken = default);
 }

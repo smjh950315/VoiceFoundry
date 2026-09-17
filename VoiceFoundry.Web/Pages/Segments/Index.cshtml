@@ -6,7 +6,7 @@
 
 <div class="page-heading">
     <div><p class="eyebrow">Catalog</p><h1>Segments</h1><p class="lede">Listen and review continuously, then manage authorization and enrollment separately.</p></div>
-    <span class="count-badge">@Model.Segments.TotalCount segments</span>
+    <span class="count-badge" data-segment-count data-count="@Model.Segments.TotalCount">@Model.Segments.TotalCount segments</span>
 </div>
 
 <section class="panel filter-panel">
@@ -30,7 +30,10 @@
     }
     else
     {
-        <section class="review-queue" data-review-queue data-review-url="@Url.Page("/Segments/Index", "Review")">
+        <section class="review-queue"
+                 data-review-queue
+                 data-review-url="@Url.Page("/Segments/Index", "Review")"
+                 data-delete-url="@Url.Page("/Segments/Index", "Delete", Model.RouteValuesForPage(Model.PageNumber))">
             <div class="review-queue-heading">
                 <div>
                     <p class="eyebrow">Listening queue</p>
@@ -47,10 +50,12 @@
                 <button type="button" class="button review-approve" data-review-action="Approved">Approve <kbd>A</kbd></button>
                 <button type="button" class="button secondary" data-review-action="NeedsRevision">Needs revision <kbd>V</kbd></button>
                 <button type="button" class="button secondary review-reject" data-review-action="Rejected">Reject <kbd>R</kbd></button>
+                <button type="button" class="button secondary review-remove" data-remove-segment>Remove</button>
                 <button type="button" class="button secondary" data-queue-previous>Previous <kbd>K</kbd></button>
                 <button type="button" class="button secondary" data-queue-next>Next <kbd>J</kbd></button>
                 <label class="queue-option"><input type="checkbox" data-auto-advance checked /> Advance after decision</label>
             </div>
+            <label class="queue-option remove-source-option"><input type="checkbox" data-remove-same-source /> When removing, also remove every segment from the same source</label>
             <label class="review-notes-label">Review notes
                 <textarea rows="2" maxlength="2000" placeholder="Optional notes for this segment" data-review-notes></textarea>
             </label>

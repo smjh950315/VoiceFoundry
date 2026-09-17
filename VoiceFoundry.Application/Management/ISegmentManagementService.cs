@@ -32,4 +32,10 @@ public interface ISegmentManagementService
         string reviewer,
         string? notes,
         CancellationToken cancellationToken = default);
+
+    Task<int> DeleteAsync(
+        string sourceId,
+        string segmentId,
+        bool removeSameSource,
+        CancellationToken cancellationToken = default);
 }

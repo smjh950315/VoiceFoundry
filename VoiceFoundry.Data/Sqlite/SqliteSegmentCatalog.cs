@@ -146,6 +146,38 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> DeleteAsync(
+        string sourceId,
+        string segmentId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
+
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM segments
+            WHERE source_id = $source_id AND segment_id = $segment_id;
+            """;
+        command.Parameters.AddWithValue("$source_id", sourceId);
+        command.Parameters.AddWithValue("$segment_id", segmentId);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+    }
+
+    public async Task<int> DeleteBySourceAsync(
+        string sourceId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM segments WHERE source_id = $source_id;";
+        command.Parameters.AddWithValue("$source_id", sourceId);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static void AddQueryParameters(Microsoft.Data.Sqlite.SqliteCommand command, SegmentQuery query)
     {
         if (!string.IsNullOrWhiteSpace(query.SourceId))

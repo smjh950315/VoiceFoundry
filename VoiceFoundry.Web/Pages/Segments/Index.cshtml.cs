@@ -93,6 +93,41 @@ public sealed class IndexModel : PageModel
         }
     }
 
+    public async Task<IActionResult> OnPostDeleteAsync(
+        string sourceId,
+        string segmentId,
+        bool removeSameSource,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(new { error = "The segment removal request was invalid." });
+
+        try
+        {
+            var removedCount = await _segments.DeleteAsync(
+                sourceId,
+                segmentId,
+                removeSameSource,
+                cancellationToken);
+            var remaining = await _segments.QueryAsync(CreateQuery(pageSize: 1), cancellationToken);
+            return new JsonResult(new
+            {
+                removedCount,
+                remainingCount = remaining.TotalCount,
+                sourceId,
+                removeSameSource,
+            });
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            return BadRequest(new { error = exception.Message });
+        }
+    }
+
     private SegmentQuery CreateQuery(int pageSize) => new()
     {
             SourceId = SourceId,

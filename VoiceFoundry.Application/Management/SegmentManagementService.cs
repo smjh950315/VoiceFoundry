@@ -103,6 +103,19 @@ public sealed class SegmentManagementService : ISegmentManagementService
         return updated;
     }
 
+    public async Task<int> DeleteAsync(
+        string sourceId,
+        string segmentId,
+        bool removeSameSource,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireSegmentAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false);
+        if (removeSameSource)
+            return await _segments.DeleteBySourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
+
+        return await _segments.DeleteAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false) ? 1 : 0;
+    }
+
     private async Task<VoiceSegment> RequireSegmentAsync(string sourceId, string segmentId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);

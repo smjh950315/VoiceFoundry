@@ -4,7 +4,7 @@
     const queue = document.querySelector("[data-review-queue]");
     if (!queue) return;
 
-    const rows = Array.from(document.querySelectorAll("[data-segment-row]"));
+    let rows = Array.from(document.querySelectorAll("[data-segment-row]"));
     const audio = queue.querySelector("[data-review-audio]");
     const currentSegment = queue.querySelector("[data-current-segment]");
     const currentInterval = queue.querySelector("[data-current-interval]");
@@ -12,6 +12,9 @@
     const saveState = queue.querySelector("[data-save-state]");
     const notes = queue.querySelector("[data-review-notes]");
     const autoAdvance = queue.querySelector("[data-auto-advance]");
+    const removeButton = queue.querySelector("[data-remove-segment]");
+    const removeSameSource = queue.querySelector("[data-remove-same-source]");
+    const segmentCount = document.querySelector("[data-segment-count]");
     const actionButtons = Array.from(queue.querySelectorAll("[data-review-action]"));
     const token = queue.querySelector("[data-review-token] input[name='__RequestVerificationToken']")?.value;
     let currentIndex = -1;
@@ -31,6 +34,19 @@
 
     const setButtonsDisabled = (disabled) => {
         actionButtons.forEach(button => button.disabled = disabled);
+        if (removeButton) removeButton.disabled = disabled;
+    };
+
+    const showEmptyQueue = () => {
+        currentIndex = -1;
+        currentSegment.textContent = "No segments left on this page";
+        currentInterval.textContent = "Continue on another page or adjust the filters.";
+        queuePosition.textContent = "0 / 0";
+        notes.value = "";
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        setButtonsDisabled(true);
     };
 
     const selectRow = (index, play = false) => {
@@ -61,12 +77,12 @@
         selectRow(nextIndex, play);
     };
 
-    const readError = async (response) => {
+    const readError = async (response, operation) => {
         try {
             const payload = await response.json();
-            return payload.error || `Review update failed (${response.status}).`;
+            return payload.error || `${operation} failed (${response.status}).`;
         } catch {
-            return `Review update failed (${response.status}).`;
+            return `${operation} failed (${response.status}).`;
         }
     };
 
@@ -96,7 +112,7 @@
                 },
                 body,
             });
-            if (!response.ok) throw new Error(await readError(response));
+            if (!response.ok) throw new Error(await readError(response, "Review update"));
 
             const result = await response.json();
             row.dataset.reviewStatus = result.reviewStatus;
@@ -123,18 +139,83 @@
         }
     };
 
-    rows.forEach((row, index) => {
+    const removeSegment = async () => {
+        if (saving || currentIndex < 0 || !token || !removeButton) return;
+        const savedIndex = currentIndex;
+        const row = rows[savedIndex];
+        const sourceId = row.dataset.sourceId || "";
+        const includeSource = removeSameSource?.checked === true;
+        const confirmation = includeSource
+            ? `Remove every segment from source '${sourceId}'? This cannot be undone.`
+            : `Remove segment '${row.dataset.segmentId}'? This cannot be undone.`;
+        if (!window.confirm(confirmation)) return;
+
+        saving = true;
+        audio.pause();
+        row.classList.add("is-saving");
+        setButtonsDisabled(true);
+        saveState.textContent = "Removing…";
+
+        try {
+            const body = new URLSearchParams({
+                sourceId,
+                segmentId: row.dataset.segmentId || "",
+                removeSameSource: includeSource.toString(),
+            });
+            const response = await fetch(queue.dataset.deleteUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "RequestVerificationToken": token,
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                body,
+            });
+            if (!response.ok) throw new Error(await readError(response, "Segment removal"));
+
+            const result = await response.json();
+            const removedRows = includeSource
+                ? rows.filter(candidate => candidate.dataset.sourceId === sourceId)
+                : [row];
+            const removedSet = new Set(removedRows);
+            removedRows.forEach(candidate => candidate.remove());
+            rows = rows.filter(candidate => !removedSet.has(candidate));
+
+            if (segmentCount) {
+                const nextCount = Math.max(0, Number(result.remainingCount || 0));
+                segmentCount.dataset.count = nextCount.toString();
+                segmentCount.textContent = `${nextCount} segment${nextCount === 1 ? "" : "s"}`;
+            }
+
+            saveState.textContent = `Removed ${result.removedCount}`;
+            if (rows.length > 0) {
+                selectRow(Math.min(savedIndex, rows.length - 1), false);
+            } else {
+                showEmptyQueue();
+            }
+        } catch (error) {
+            saveState.textContent = error instanceof Error ? error.message : "Segment removal failed.";
+        } finally {
+            saving = false;
+            row.classList.remove("is-saving");
+            if (rows.length > 0) setButtonsDisabled(false);
+        }
+    };
+
+    rows.forEach(row => {
         row.querySelector("[data-listen]")?.addEventListener("click", (event) => {
             event.stopPropagation();
-            selectRow(index, true);
+            selectRow(rows.indexOf(row), true);
         });
         row.addEventListener("click", (event) => {
             if (event.target instanceof Element && event.target.closest("a, button, input, textarea, select")) return;
-            selectRow(index, false);
+            selectRow(rows.indexOf(row), false);
         });
     });
 
     actionButtons.forEach(button => button.addEventListener("click", () => saveReview(button.dataset.reviewAction)));
+    removeButton?.addEventListener("click", removeSegment);
     queue.querySelector("[data-queue-previous]")?.addEventListener("click", () => move(-1));
     queue.querySelector("[data-queue-next]")?.addEventListener("click", () => move(1));
 
