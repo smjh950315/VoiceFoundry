@@ -53,6 +53,14 @@
             <article class="metric-card"><span class="metric-label">Missed speech</span><strong>@diagnostics.MissedSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.MissedSpeakerSeconds.ToString("0.0") seconds</span></article>
             <article class="metric-card"><span class="metric-label">False alarm</span><strong>@diagnostics.FalseAlarmSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.FalseAlarmSpeakerSeconds.ToString("0.0") seconds</span></article>
             <article class="metric-card"><span class="metric-label">Speaker confusion</span><strong>@diagnostics.ConfusionSpeakerRate.ToString("P1")</strong><span class="metric-note">@diagnostics.ConfusionSpeakerSeconds.ToString("0.0") seconds</span></article>
+            @if (diagnostics.ExcludedTimelineSeconds > 0)
+            {
+                <article class="metric-card"><span class="metric-label">Excluded from scoring</span><strong>@diagnostics.ExcludedTimelineSeconds.ToString("0.0") s</strong><span class="metric-note">@validationCase.Review.ExcludedIntervals.Count labeled gaps</span></article>
+            }
+            @if (diagnostics.ExcludedOverlapTimelineSeconds > 0)
+            {
+                <article class="metric-card"><span class="metric-label">Overlapping speech excluded</span><strong>@diagnostics.ExcludedOverlapTimelineSeconds.ToString("0.0") s</strong><span class="metric-note">Simultaneous reference speakers</span></article>
+            }
         </div>
 
         <section class="panel validation-section">

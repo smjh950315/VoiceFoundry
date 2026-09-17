@@ -40,9 +40,19 @@ public sealed record M7ReferenceLabels
     public required string CaseId { get; init; }
     public required double DurationSeconds { get; init; }
     public required string TargetSpeaker { get; init; }
+    public IReadOnlyList<M7ExcludedInterval> ExcludedIntervals { get; init; } = Array.Empty<M7ExcludedInterval>();
     public IReadOnlyList<SpeechInterval> SpeechIntervals { get; init; } = Array.Empty<SpeechInterval>();
     public IReadOnlyList<SpeakerTurn> SpeakerTurns { get; init; } = Array.Empty<SpeakerTurn>();
     public IReadOnlyList<TranscriptSegment> TranscriptSegments { get; init; } = Array.Empty<TranscriptSegment>();
+}
+
+/// <summary>A source interval intentionally omitted from validation scoring, such as an unlabeled opening or ending.</summary>
+public sealed record M7ExcludedInterval
+{
+    public required string Id { get; init; }
+    public required double StartSeconds { get; init; }
+    public required double EndSeconds { get; init; }
+    public string? Reason { get; init; }
 }
 
 public sealed record M7ValidationProfile
@@ -69,6 +79,7 @@ public sealed record M7DiarizationRules
 {
     public double DerMax { get; init; } = 0.25;
     public bool SpeakerCountMustMatch { get; init; } = true;
+    public bool ExcludeOverlappingSpeech { get; init; }
 }
 
 public sealed record M7SpeakerIdentificationRules
@@ -124,6 +135,7 @@ public sealed record M7CaseEvaluation
 public sealed record M7CaseReview
 {
     public required string AudioPath { get; init; }
+    public IReadOnlyList<M7ExcludedInterval> ExcludedIntervals { get; init; } = Array.Empty<M7ExcludedInterval>();
     public M7DiarizationDiagnostics? Diarization { get; init; }
     public IReadOnlyList<M7TranscriptionComparison> TranscriptionComparisons { get; init; } =
         Array.Empty<M7TranscriptionComparison>();
@@ -131,6 +143,8 @@ public sealed record M7CaseReview
 
 public sealed record M7DiarizationDiagnostics
 {
+    public double ExcludedTimelineSeconds { get; init; }
+    public double ExcludedOverlapTimelineSeconds { get; init; }
     public double ReferenceTimelineSeconds { get; init; }
     public double MissedSpeakerSeconds { get; init; }
     public double FalseAlarmSpeakerSeconds { get; init; }

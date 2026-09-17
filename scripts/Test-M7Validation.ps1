@@ -43,18 +43,24 @@ try {
 
     $interval = [pscustomobject]@{ id = 'speech-001'; start_seconds = 1.0; end_seconds = 3.0 }
     $turn = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; speaker = 'target'; overlap = $false }
+    $overlapTurn = [pscustomobject]@{ id = 'turn-overlap'; start_seconds = 2.0; end_seconds = 2.5; speaker = 'other'; overlap = $true }
     $transcript = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; text = 'hello' }
     $persistedInterval = [pscustomobject]@{ id = 'speech-001'; startSeconds = 1.0; endSeconds = 3.0; speechProbability = 1.0 }
     $persistedTurn = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; speaker = 'target'; overlap = $false }
     $persistedTranscript = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; text = 'hello' }
+    $excludedInterval = [pscustomobject]@{ id = 'opening'; start_seconds = 3.0; end_seconds = 4.0; reason = 'Unlabeled opening theme' }
+    $excludedSpeech = [pscustomobject]@{ id = 'speech-opening'; startSeconds = 3.2; endSeconds = 3.8; speechProbability = 1.0 }
+    $excludedTurn = [pscustomobject]@{ id = 'turn-opening'; startSeconds = 3.2; endSeconds = 3.8; speaker = 'singer'; overlap = $false }
+    $excludedTranscript = [pscustomobject]@{ id = 'turn-opening'; startSeconds = 3.2; endSeconds = 3.8; text = 'theme song' }
 
     Write-M7Json (Join-Path $fixtureRoot 'labels\case-001.json') ([pscustomobject]@{
         schema_version = 1
         case_id = 'case-001'
         duration_seconds = 4.0
         target_speaker = 'target'
+        excluded_intervals = @($excludedInterval)
         speech_intervals = @($interval)
-        speaker_turns = @($turn)
+        speaker_turns = @($overlapTurn, $turn)
         transcript_segments = @($transcript)
     })
 
@@ -64,21 +70,19 @@ try {
         version = 1
         interval_iou_match_threshold = 0.5
         vad = [pscustomobject]@{ speech_recall_min = 1.0; speech_precision_min = 1.0 }
-        diarization = [pscustomobject]@{ der_max = 0.0; speaker_count_must_match = $true }
+        diarization = [pscustomobject]@{ der_max = 0.0; speaker_count_must_match = $true; exclude_overlapping_speech = $true }
         speaker_identification = [pscustomobject]@{ precision_min = 1.0; recall_min = 1.0 }
         transcription = [pscustomobject]@{ character_error_rate_max = 0.0; empty_transcript_rate_max = 0.0; ignore_whitespace = $true; ignore_punctuation = $false }
         persistence = [pscustomobject]@{ require_source_audio = $true; require_extracted_audio = $true; require_database = $true }
     })
 
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($persistedInterval)
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @($persistedTurn)
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @([pscustomobject]@{
-        segmentId = 'turn-001'
-        targetSpeaker = 'target'
-        isMatch = $true
-        confidence = 1.0
-    })
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($persistedTranscript)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($persistedInterval, $excludedSpeech)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @($persistedTurn, $excludedTurn)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\speaker-matches.json') @(
+        [pscustomobject]@{ segmentId = 'turn-001'; targetSpeaker = 'target'; isMatch = $true; confidence = 1.0 },
+        [pscustomobject]@{ segmentId = 'turn-opening'; targetSpeaker = 'target'; isMatch = $true; confidence = 1.0 }
+    )
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($persistedTranscript, $excludedTranscript)
 
     $manifest = [pscustomobject]@{
         schema_version = 1
@@ -117,6 +121,13 @@ try {
     if ($passReportObject.cases[0].review.diarization.error_segments.Count -ne 0) {
         throw 'The matching M7 fixture was not expected to contain diarization errors.'
     }
+    if ($passReportObject.cases[0].review.excluded_intervals.Count -ne 1 -or
+        $passReportObject.cases[0].review.diarization.excluded_timeline_seconds -ne 1.0) {
+        throw 'The M7 report did not preserve the excluded interval evidence.'
+    }
+    if ($passReportObject.cases[0].review.diarization.excluded_overlap_timeline_seconds -ne 0.5) {
+        throw 'The M7 report did not preserve the excluded overlapping-speech duration.'
+    }
     $passComparison = $passReportObject.cases[0].review.transcription_comparisons[0]
     if ($passComparison.status -ne 'matched' -or $passComparison.predicted_text -ne 'hello' -or $passComparison.reference_text -ne 'hello') {
         throw 'The M7 report did not preserve the matched recognized/reference text pair.'
@@ -124,15 +135,15 @@ try {
 
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @([pscustomobject]@{
         id = 'turn-001'
-        startSeconds = 2.0
-        endSeconds = 4.0
+        startSeconds = 0.0
+        endSeconds = 2.0
         speaker = 'target'
         overlap = $false
     })
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @([pscustomobject]@{
         id = 'turn-001'
-        startSeconds = 2.0
-        endSeconds = 4.0
+        startSeconds = 0.0
+        endSeconds = 2.0
         text = 'world'
     })
 
@@ -159,7 +170,7 @@ try {
         throw 'The M7 review evidence did not preserve unmatched reference and recognized transcript intervals.'
     }
 
-    Write-Host 'M7 validation fixture passed: aggregate gates, error decomposition, and listenable transcript comparisons are persisted.'
+    Write-Host 'M7 validation fixture passed: exclusions, aggregate gates, error decomposition, and listenable transcript comparisons are persisted.'
     $global:LASTEXITCODE = 0
 }
 finally {

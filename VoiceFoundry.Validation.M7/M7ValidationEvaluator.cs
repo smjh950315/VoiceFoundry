@@ -148,6 +148,21 @@ public sealed class M7ValidationEvaluator
         var matches = await ReadArrayAsync<SpeakerMatch>(artifactPaths.SpeakerMatches, "speaker-match", errors, cancellationToken).ConfigureAwait(false);
         var transcription = await ReadArrayAsync<TranscriptSegment>(artifactPaths.Transcription, "transcription", errors, cancellationToken).ConfigureAwait(false);
 
+        var exclusions = labels is null
+            ? Array.Empty<Interval>()
+            : MergeIntervals(labels.ExcludedIntervals.Select(item => new Interval(item.StartSeconds, item.EndSeconds)));
+        if (vad is not null)
+            vad = ClipSpeechIntervals(vad, exclusions);
+        if (diarization is not null)
+            diarization = ClipSpeakerTurns(diarization, exclusions);
+        if (matches is not null && diarization is not null)
+        {
+            var scoredTurnIds = diarization.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            matches = matches.Where(item => scoredTurnIds.Contains(item.SegmentId)).ToArray();
+        }
+        if (transcription is not null)
+            transcription = ClipTranscriptSegments(transcription, exclusions);
+
         M7DiarizationDiagnostics? diarizationDiagnostics = null;
         IReadOnlyList<M7TranscriptionComparison> transcriptionComparisons = Array.Empty<M7TranscriptionComparison>();
         if (labels is not null && vad is not null)
@@ -180,6 +195,7 @@ public sealed class M7ValidationEvaluator
                 : new M7CaseReview
                 {
                     AudioPath = File.Exists(artifactPaths.ExtractedAudio) ? artifactPaths.ExtractedAudio : sourcePath,
+                    ExcludedIntervals = labels.ExcludedIntervals,
                     Diarization = diarizationDiagnostics,
                     TranscriptionComparisons = transcriptionComparisons,
                 },
@@ -246,8 +262,17 @@ public sealed class M7ValidationEvaluator
         IReadOnlyList<SpeakerTurn> predicted,
         M7ValidationProfile profile)
     {
-        var reference = labels.SpeakerTurns.Select(turn => new LabeledInterval(turn.StartSeconds, turn.EndSeconds, turn.Speaker)).ToArray();
-        var actual = predicted.Select(turn => new LabeledInterval(turn.StartSeconds, turn.EndSeconds, turn.Speaker)).ToArray();
+        IReadOnlyList<LabeledInterval> reference = labels.SpeakerTurns
+            .Select(turn => new LabeledInterval(turn.StartSeconds, turn.EndSeconds, turn.Speaker))
+            .ToArray();
+        IReadOnlyList<LabeledInterval> actual = predicted
+            .Select(turn => new LabeledInterval(turn.StartSeconds, turn.EndSeconds, turn.Speaker))
+            .ToArray();
+        var overlapExclusions = profile.Diarization.ExcludeOverlappingSpeech
+            ? FindSpeakerOverlapIntervals(reference)
+            : Array.Empty<Interval>();
+        reference = ClipLabeledIntervals(reference, overlapExclusions);
+        actual = ClipLabeledIntervals(actual, overlapExclusions);
         var referenceDuration = UnionDuration(reference.Select(item => new Interval(item.Start, item.End)).ToArray());
         var mapping = BuildSpeakerMapping(reference, actual);
         var missed = 0.0;
@@ -305,6 +330,8 @@ public sealed class M7ValidationEvaluator
             stage,
             new M7DiarizationDiagnostics
             {
+                ExcludedTimelineSeconds = UnionDuration(ToIntervals(labels.ExcludedIntervals)),
+                ExcludedOverlapTimelineSeconds = UnionDuration(overlapExclusions),
                 ReferenceTimelineSeconds = referenceDuration,
                 MissedSpeakerSeconds = missed,
                 FalseAlarmSpeakerSeconds = falseAlarm,
@@ -613,6 +640,31 @@ public sealed class M7ValidationEvaluator
         ValidateIntervals(labels.SpeechIntervals.Select(item => new Interval(item.StartSeconds, item.EndSeconds)), "speech interval", errors, labels.DurationSeconds);
         ValidateIntervals(labels.SpeakerTurns.Select(item => new Interval(item.StartSeconds, item.EndSeconds)), "speaker turn", errors, labels.DurationSeconds);
         ValidateIntervals(labels.TranscriptSegments.Select(item => new Interval(item.StartSeconds, item.EndSeconds)), "transcript segment", errors, labels.DurationSeconds);
+        ValidateIntervals(labels.ExcludedIntervals.Select(item => new Interval(item.StartSeconds, item.EndSeconds)), "excluded interval", errors, labels.DurationSeconds);
+        ValidateExcludedIntervals(labels, errors);
+    }
+
+    private static void ValidateExcludedIntervals(M7ReferenceLabels labels, ICollection<string> errors)
+    {
+        var exclusions = labels.ExcludedIntervals
+            .Select(item => (Item: item, Interval: new Interval(item.StartSeconds, item.EndSeconds)))
+            .ToArray();
+        foreach (var exclusion in exclusions)
+        {
+            if (string.IsNullOrWhiteSpace(exclusion.Item.Id))
+                errors.Add("Each excluded interval requires an ID.");
+        }
+        if (exclusions.Select(item => item.Item.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() != exclusions.Length)
+            errors.Add("Excluded interval IDs must be unique within a case.");
+
+        var labeled = labels.SpeechIntervals.Select(item => new Interval(item.StartSeconds, item.EndSeconds))
+            .Concat(labels.SpeakerTurns.Select(item => new Interval(item.StartSeconds, item.EndSeconds)))
+            .Concat(labels.TranscriptSegments.Select(item => new Interval(item.StartSeconds, item.EndSeconds)));
+        foreach (var exclusion in exclusions)
+        {
+            if (labeled.Any(item => Math.Min(item.End, exclusion.Interval.End) > Math.Max(item.Start, exclusion.Interval.Start)))
+                errors.Add($"Excluded interval '{exclusion.Item.Id}' overlaps labeled reference content.");
+        }
     }
 
     private static void ValidateIntervals(IEnumerable<Interval> values, string name, ICollection<string> errors, double duration)
@@ -721,6 +773,94 @@ public sealed class M7ValidationEvaluator
 
     private static IReadOnlyList<Interval> ToIntervals(IEnumerable<SpeechInterval> values) =>
         values.Select(value => new Interval(value.StartSeconds, value.EndSeconds)).ToArray();
+
+    private static IReadOnlyList<Interval> ToIntervals(IEnumerable<M7ExcludedInterval> values) =>
+        values.Select(value => new Interval(value.StartSeconds, value.EndSeconds)).ToArray();
+
+    private static IReadOnlyList<SpeechInterval> ClipSpeechIntervals(
+        IEnumerable<SpeechInterval> values,
+        IReadOnlyList<Interval> exclusions) =>
+        values.SelectMany(value => Subtract(new Interval(value.StartSeconds, value.EndSeconds), exclusions)
+                .Select(interval => value with { StartSeconds = interval.Start, EndSeconds = interval.End }))
+            .ToArray();
+
+    private static IReadOnlyList<SpeakerTurn> ClipSpeakerTurns(
+        IEnumerable<SpeakerTurn> values,
+        IReadOnlyList<Interval> exclusions) =>
+        values.SelectMany(value => Subtract(new Interval(value.StartSeconds, value.EndSeconds), exclusions)
+                .Select(interval => value with { StartSeconds = interval.Start, EndSeconds = interval.End }))
+            .ToArray();
+
+    private static IReadOnlyList<TranscriptSegment> ClipTranscriptSegments(
+        IEnumerable<TranscriptSegment> values,
+        IReadOnlyList<Interval> exclusions) =>
+        values.SelectMany(value => Subtract(new Interval(value.StartSeconds, value.EndSeconds), exclusions)
+                .Select(interval => value with { StartSeconds = interval.Start, EndSeconds = interval.End }))
+            .ToArray();
+
+    private static IReadOnlyList<LabeledInterval> ClipLabeledIntervals(
+        IEnumerable<LabeledInterval> values,
+        IReadOnlyList<Interval> exclusions) =>
+        values.SelectMany(value => Subtract(new Interval(value.Start, value.End), exclusions)
+                .Select(interval => new LabeledInterval(interval.Start, interval.End, value.Label)))
+            .ToArray();
+
+    private static IReadOnlyList<Interval> FindSpeakerOverlapIntervals(IReadOnlyList<LabeledInterval> reference)
+    {
+        var intervals = reference.Select(item => new Interval(item.Start, item.End)).ToArray();
+        var overlaps = Timeline(intervals, Array.Empty<Interval>())
+            .Where(slice => reference.Where(item => item.Contains(slice.Midpoint))
+                .Select(item => item.Label)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Skip(1)
+                .Any())
+            .Select(slice => new Interval(slice.Start, slice.End));
+        return MergeIntervals(overlaps);
+    }
+
+    private static IReadOnlyList<Interval> Subtract(Interval value, IReadOnlyList<Interval> exclusions)
+    {
+        var remaining = new List<Interval> { value };
+        foreach (var exclusion in exclusions)
+        {
+            var next = new List<Interval>();
+            foreach (var interval in remaining)
+            {
+                if (exclusion.End <= interval.Start || exclusion.Start >= interval.End)
+                {
+                    next.Add(interval);
+                    continue;
+                }
+                if (exclusion.Start > interval.Start)
+                    next.Add(new Interval(interval.Start, Math.Min(exclusion.Start, interval.End)));
+                if (exclusion.End < interval.End)
+                    next.Add(new Interval(Math.Max(exclusion.End, interval.Start), interval.End));
+            }
+            remaining = next;
+        }
+        return remaining;
+    }
+
+    private static IReadOnlyList<Interval> MergeIntervals(IEnumerable<Interval> values)
+    {
+        var ordered = values.OrderBy(item => item.Start).ThenBy(item => item.End).ToArray();
+        if (ordered.Length == 0)
+            return Array.Empty<Interval>();
+        var merged = new List<Interval>();
+        var current = ordered[0];
+        foreach (var interval in ordered.Skip(1))
+        {
+            if (interval.Start <= current.End)
+            {
+                current = new Interval(current.Start, Math.Max(current.End, interval.End));
+                continue;
+            }
+            merged.Add(current);
+            current = interval;
+        }
+        merged.Add(current);
+        return merged;
+    }
 
     private static double UnionDuration(IReadOnlyList<Interval> intervals)
     {

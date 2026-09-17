@@ -10,7 +10,8 @@
   },
   "diarization": {
     "der_max": 0.25,
-    "speaker_count_must_match": true
+    "speaker_count_must_match": true,
+    "exclude_overlapping_speech": false
   },
   "speaker_identification": {
     "precision_min": 0.90,
