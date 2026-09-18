@@ -13,11 +13,11 @@ public static class VoiceFoundryUploadDefaults
 
     public static long ResolveMaxUploadBytes(IConfiguration configuration)
     {
-        var configured = configuration["VoiceFoundry:MaxUploadBytes"];
+        var configured = configuration["VoiceFoundry:MaxUploadBytes"] ?? configuration["VoiceFoundry:Web:MaxUploadBytes"];
         if (string.IsNullOrWhiteSpace(configured))
             return MaxUploadBytes;
         if (!long.TryParse(configured, out var value) || value <= 0)
-            throw new InvalidDataException("VoiceFoundry:MaxUploadBytes must be a positive integer.");
+            throw new InvalidDataException("VoiceFoundry:Web:MaxUploadBytes must be a positive integer.");
         return value;
     }
 }

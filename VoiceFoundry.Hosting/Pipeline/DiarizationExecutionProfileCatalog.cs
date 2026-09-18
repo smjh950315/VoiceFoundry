@@ -54,7 +54,8 @@ public sealed class DiarizationExecutionProfileCatalog
 
     public static DiarizationExecutionProfileCatalog Create(
         IConfiguration configuration,
-        OnnxSessionPolicy deploymentPolicy)
+        OnnxSessionPolicy deploymentPolicy,
+        IReadOnlyDictionary<string, OnnxExecutionProviderOptions>? executionPresets = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(deploymentPolicy);
@@ -69,15 +70,37 @@ public sealed class DiarizationExecutionProfileCatalog
             },
         };
 
-        foreach (var section in configuration.GetSection($"{SectionName}:ExecutionProfiles").GetChildren())
+        const string structuredSectionName = "VoiceFoundry:Pipeline:Stages:Diarization";
+        var structuredProfiles = configuration.GetSection($"{structuredSectionName}:ExecutionProfiles");
+        var legacyProfiles = configuration.GetSection($"{SectionName}:ExecutionProfiles");
+        var usesStructuredProfiles = !legacyProfiles.GetChildren().Any() &&
+            string.IsNullOrWhiteSpace(configuration[$"{SectionName}:ExecutionProfile"]);
+        var profilesSection = usesStructuredProfiles ? structuredProfiles : legacyProfiles;
+
+        foreach (var section in profilesSection.GetChildren())
         {
             var id = ValidateId(section.Key);
             if (string.Equals(id, DeploymentProfileId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"M4 execution profile id '{DeploymentProfileId}' is reserved.");
 
-            var common = ParseOptionalProvider(section, $"{SectionName}:ExecutionProfiles:{id}");
-            var segmentation = ParseRoleProvider(section, "Segmentation", common, id);
-            var embedding = ParseRoleProvider(section, "Embedding", common, id);
+            OnnxExecutionProviderOptions segmentation;
+            OnnxExecutionProviderOptions embedding;
+            if (usesStructuredProfiles)
+            {
+                var common = ResolvePreset(section["Preset"], executionPresets, id, role: null);
+                segmentation = ResolvePreset(section["Roles:Segmentation"], executionPresets, id, "Segmentation")
+                    ?? common
+                    ?? throw MissingStructuredProvider(id, "Segmentation");
+                embedding = ResolvePreset(section["Roles:Embedding"], executionPresets, id, "Embedding")
+                    ?? common
+                    ?? throw MissingStructuredProvider(id, "Embedding");
+            }
+            else
+            {
+                var common = ParseOptionalProvider(section, $"{SectionName}:ExecutionProfiles:{id}");
+                segmentation = ParseRoleProvider(section, "Segmentation", common, id);
+                embedding = ParseRoleProvider(section, "Embedding", common, id);
+            }
             profiles.Add(id, new DiarizationExecutionProfile
             {
                 Id = id,
@@ -90,11 +113,32 @@ public sealed class DiarizationExecutionProfileCatalog
             });
         }
 
-        var defaultId = configuration[$"{SectionName}:ExecutionProfile"];
+        var defaultId = usesStructuredProfiles
+            ? configuration[$"{structuredSectionName}:DefaultExecutionProfile"]
+            : configuration[$"{SectionName}:ExecutionProfile"];
         return new DiarizationExecutionProfileCatalog(
             string.IsNullOrWhiteSpace(defaultId) ? DeploymentProfileId : defaultId.Trim(),
             profiles);
     }
+
+    private static OnnxExecutionProviderOptions? ResolvePreset(
+        string? presetId,
+        IReadOnlyDictionary<string, OnnxExecutionProviderOptions>? presets,
+        string profileId,
+        string? role)
+    {
+        if (string.IsNullOrWhiteSpace(presetId))
+            return null;
+        if (presets is not null && presets.TryGetValue(presetId, out var options))
+            return options;
+
+        var location = role is null ? "Preset" : $"Roles:{role}";
+        throw new InvalidOperationException(
+            $"M4 execution profile '{profileId}' {location} references unknown execution preset '{presetId}'.");
+    }
+
+    private static InvalidOperationException MissingStructuredProvider(string profileId, string role) => new(
+        $"M4 execution profile '{profileId}' must configure Preset or Roles:{role}.");
 
     private static IReadOnlyList<StageExecutionProvider> ResolveDeploymentProviders(OnnxSessionPolicy policy) =>
     [

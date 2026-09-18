@@ -99,8 +99,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VoiceFoundry.Validation.Wor
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{7C57DE57-627C-405D-A57A-E00FBD7DB844}"
 	ProjectSection(SolutionItems) = preProject
-		docs\examples\voicefoundry-development.json = docs\examples\voicefoundry-development.json
-		docs\examples\voicefoundry-quality.example.json = docs\examples\voicefoundry-quality.example.json
+		config\voicefoundry.base.json = config\voicefoundry.base.json
+		config\profiles\development.json = config\profiles\development.json
+		config\profiles\community1.example.json = config\profiles\community1.example.json
+		config\profiles\quality.example.json = config\profiles\quality.example.json
 	EndProjectSection
 EndProject
 Global

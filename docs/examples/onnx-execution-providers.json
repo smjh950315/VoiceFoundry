@@ -1,47 +1,37 @@
 {
   "VoiceFoundry": {
-    "Onnx": {
-      "Default": {
-        "Provider": "cpu"
-      },
-      "Profiles": {
-        "Separation": {
-          "Provider": "openvino",
-          "Device": "GPU"
-        },
-        "DiarizationSegmentation": {
-          "Provider": "openvino",
-          "Device": "GPU"
-        },
-        "DiarizationEmbedding": {
+    "Execution": {
+      "DefaultPreset": "cpu",
+      "Presets": {
+        "cpu": {
           "Provider": "cpu"
         },
-        "SpeakerIdentification": {
-          "Provider": "cpu"
-        },
-        "TranscriptionEncoder": {
+        "openvino-gpu": {
           "Provider": "openvino",
           "Device": "GPU"
-        },
-        "TranscriptionDecoder": {
-          "Provider": "cpu"
         }
+      },
+      "Roles": {
+        "Separation": "openvino-gpu",
+        "DiarizationSegmentation": "openvino-gpu",
+        "TranscriptionEncoder": "openvino-gpu"
       }
     },
-    "Processing": {
-      "Diarization": {
-        "ExecutionProfile": "deployment",
-        "ExecutionProfiles": {
-          "cpu": {
-            "DisplayName": "CPU baseline",
-            "Provider": "cpu"
-          },
-          "openvino-gpu": {
-            "DisplayName": "OpenVINO GPU",
-            "Provider": "openvino",
-            "Device": "GPU",
-            "Embedding": {
-              "Provider": "cpu"
+    "Pipeline": {
+      "Stages": {
+        "Diarization": {
+          "DefaultExecutionProfile": "deployment",
+          "ExecutionProfiles": {
+            "cpu": {
+              "DisplayName": "CPU baseline",
+              "Preset": "cpu"
+            },
+            "openvino-gpu": {
+              "DisplayName": "OpenVINO GPU with CPU embeddings",
+              "Roles": {
+                "Segmentation": "openvino-gpu",
+                "Embedding": "cpu"
+              }
             }
           }
         }

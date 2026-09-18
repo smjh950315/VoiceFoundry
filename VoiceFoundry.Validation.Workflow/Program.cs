@@ -9,6 +9,7 @@ using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Configuration;
 using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
@@ -117,6 +118,45 @@ internal static class Program
             deploymentSnapshot.ExecutionProviders.All(provider => provider is { Provider: "openvino", Device: "GPU" }) &&
             deploymentSnapshot.ConfigurationHash != snapshot.ConfigurationHash,
             "Selecting another named M4 execution profile did not change the immutable snapshot.");
+
+        var structuredSettings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["VoiceFoundry:Storage:DatabasePath"] = Path.GetFullPath(Path.Combine(".dotnet", "structured-config", "voicefoundry.db")),
+            ["VoiceFoundry:Storage:UploadPath"] = Path.GetFullPath(Path.Combine(".dotnet", "structured-config", "uploads")),
+            ["VoiceFoundry:Storage:PipelineOutputPath"] = Path.GetFullPath(Path.Combine(".dotnet", "structured-config", "pipeline")),
+            ["VoiceFoundry:Storage:DatasetOutputPath"] = Path.GetFullPath(Path.Combine(".dotnet", "structured-config", "datasets")),
+            ["VoiceFoundry:Execution:DefaultPreset"] = "cpu",
+            ["VoiceFoundry:Execution:Presets:cpu:Provider"] = "cpu",
+            ["VoiceFoundry:Execution:Presets:gpu:Provider"] = "openvino",
+            ["VoiceFoundry:Execution:Presets:gpu:Device"] = "gpu",
+            ["VoiceFoundry:Execution:Roles:TranscriptionEncoder"] = "gpu",
+            ["VoiceFoundry:Pipeline:Stages:Diarization:DefaultExecutionProfile"] = "mixed",
+            ["VoiceFoundry:Pipeline:Stages:Diarization:ExecutionProfiles:mixed:DisplayName"] = "Mixed",
+            ["VoiceFoundry:Pipeline:Stages:Diarization:ExecutionProfiles:mixed:Roles:Segmentation"] = "gpu",
+            ["VoiceFoundry:Pipeline:Stages:Diarization:ExecutionProfiles:mixed:Roles:Embedding"] = "cpu",
+        };
+        var resolved = ResolvedVoiceFoundryConfiguration.Resolve(
+            new ConfigurationBuilder().AddInMemoryCollection(structuredSettings).Build());
+        Assert(
+            resolved.OnnxSessionPolicy.Resolve(OnnxSessionProfiles.TranscriptionEncoder) is
+                { Provider: OnnxExecutionProviderKind.OpenVino, Device: "GPU" } &&
+            resolved.OnnxSessionPolicy.Resolve(OnnxSessionProfiles.TranscriptionDecoder).Provider == OnnxExecutionProviderKind.Cpu &&
+            resolved.DiarizationProfiles.DefaultProfile.ExecutionProviders is
+            [
+                { Role: OnnxSessionProfiles.DiarizationSegmentation, Provider: "openvino", Device: "GPU" },
+                { Role: OnnxSessionProfiles.DiarizationEmbedding, Provider: "cpu", Device: null },
+            ],
+            "The structured execution presets were not shared by role policy and M4 profiles.");
+
+        structuredSettings["VoiceFoundry:Pipeline:Stages:Separation:Enabled"] = "true";
+        structuredSettings["VoiceFoundry:Processing:EnableSeparation"] = "false";
+        structuredSettings["VoiceFoundry:Onnx:Default:Provider"] = "cpu";
+        var legacyOverlay = ResolvedVoiceFoundryConfiguration.Resolve(
+            new ConfigurationBuilder().AddInMemoryCollection(structuredSettings).Build());
+        Assert(
+            !legacyOverlay.Pipeline.EnableSeparation &&
+            legacyOverlay.OnnxSessionPolicy.Resolve(OnnxSessionProfiles.TranscriptionEncoder).Provider == OnnxExecutionProviderKind.Cpu,
+            "Legacy overlay keys did not override the structured portable baseline during migration.");
         try
         {
             _ = snapshotFactory.Create(new PipelineJobDiarizationOptions

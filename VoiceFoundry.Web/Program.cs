@@ -8,6 +8,7 @@ using System.Text;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Configuration;
 using VoiceFoundry.Hosting.Pipeline;
 using VoiceFoundry.Web.Processing;
 using VoiceFoundry.Processing.Alignment.Proportional;
@@ -31,19 +32,19 @@ public static class Program
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.Configuration.AddVoiceFoundryBaseConfiguration();
         var configurationPath = GetVoiceFoundryConfigurationPath(args);
         if (configurationPath is not null)
-        {
             builder.Configuration.AddJsonFile(configurationPath, optional: false, reloadOnChange: false);
-            builder.Configuration.AddEnvironmentVariables();
-            builder.Configuration.AddCommandLine(args);
-        }
+        builder.Configuration.AddEnvironmentVariables();
+        builder.Configuration.AddCommandLine(args);
+        var voiceFoundry = ResolvedVoiceFoundryConfiguration.Resolve(builder.Configuration);
 
         #region Processing provider composition
         builder.Services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
-        RegisterSeparationWorker(builder.Services, builder.Configuration);
-        RegisterVadWorker(builder.Services, builder.Configuration);
-        RegisterDiarizationWorker(builder.Services, builder.Configuration);
+        RegisterSeparationWorker(builder.Services, voiceFoundry.Pipeline);
+        RegisterVadWorker(builder.Services, voiceFoundry.Pipeline);
+        RegisterDiarizationWorker(builder.Services, voiceFoundry.Pipeline);
         builder.Services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
         builder.Services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
         builder.Services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
@@ -52,9 +53,9 @@ public static class Program
         RegisterOnnxReadinessProbes(builder.Services);
         #endregion
 
-        builder.Services.AddVoiceFoundryManagement(builder.Configuration);
+        builder.Services.AddVoiceFoundryManagement(voiceFoundry);
         builder.Services.Configure<FormOptions>(options =>
-            options.MultipartBodyLengthLimit = VoiceFoundryUploadDefaults.ResolveMaxUploadBytes(builder.Configuration));
+            options.MultipartBodyLengthLimit = voiceFoundry.Upload.MaxUploadBytes);
         builder.Services.AddRazorPages();
         builder.Services.AddHealthChecks();
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -128,11 +129,13 @@ public static class Program
 
     internal static bool IsAuthenticationRequired(IWebHostEnvironment environment, IConfiguration configuration) =>
         !environment.IsDevelopment() ||
-        bool.TryParse(configuration["VoiceFoundry:RequireAuthentication"], out var required) && required;
+        bool.TryParse(
+            configuration["VoiceFoundry:RequireAuthentication"] ?? configuration["VoiceFoundry:Web:RequireAuthentication"],
+            out var required) && required;
 
     internal static bool IsConfiguredPasswordValid(IConfiguration configuration, string password)
     {
-        var configuredPassword = configuration["VoiceFoundry:AdminPassword"];
+        var configuredPassword = configuration["VoiceFoundry:AdminPassword"] ?? configuration["VoiceFoundry:Web:AdminPassword"];
         if (string.IsNullOrEmpty(configuredPassword) || string.IsNullOrEmpty(password))
             return false;
 
@@ -217,9 +220,9 @@ public static class Program
         });
     }
 
-    private static void RegisterVadWorker(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterVadWorker(IServiceCollection services, VoiceFoundryPipelineOptions options)
     {
-        var backend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
+        var backend = options.VadBackend;
         switch (backend.Trim().ToLowerInvariant())
         {
             case "energy":
@@ -228,22 +231,17 @@ public static class Program
 
             case "silero_python":
             {
-                var executablePath = configuration["VoiceFoundry:Processing:SileroVadPython:ExecutablePath"];
+                var executablePath = options.VadExecutablePath;
                 if (string.IsNullOrWhiteSpace(executablePath))
                 {
                     throw new InvalidOperationException(
-                        "VoiceFoundry:Processing:SileroVadPython:ExecutablePath is required when VadBackend is 'silero_python'.");
+                        "VoiceFoundry:Pipeline:Stages:Vad:SileroPython:ExecutablePath is required when the VAD backend is 'silero_python'.");
                 }
 
-                var workingDirectory = configuration["VoiceFoundry:Processing:SileroVadPython:WorkingDirectory"];
-                var timeoutSeconds = ParsePositiveInt(
-                    configuration["VoiceFoundry:Processing:SileroVadPython:TimeoutSeconds"],
-                    1800,
-                    "Silero VAD timeout");
                 services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(
-                    ResolveConfiguredPath(executablePath),
-                    ResolveOptionalConfiguredPath(workingDirectory),
-                    TimeSpan.FromSeconds(timeoutSeconds)));
+                    executablePath,
+                    options.VadWorkingDirectory,
+                    TimeSpan.FromSeconds(options.VadTimeoutSeconds)));
                 return;
             }
 
@@ -253,12 +251,12 @@ public static class Program
         }
     }
 
-    private static void RegisterSeparationWorker(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterSeparationWorker(IServiceCollection services, VoiceFoundryPipelineOptions options)
     {
-        if (!bool.TryParse(configuration["VoiceFoundry:Processing:EnableSeparation"], out var enabled) || !enabled)
+        if (!options.EnableSeparation)
             return;
 
-        var backend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort";
+        var backend = options.SeparationBackend;
         switch (backend.Trim().ToLowerInvariant())
         {
             case "cyh_ort":
@@ -266,18 +264,13 @@ public static class Program
                 return;
             case "python":
             {
-                var executablePath = configuration["VoiceFoundry:Processing:Separation:ExecutablePath"];
+                var executablePath = options.SeparationExecutablePath;
                 if (string.IsNullOrWhiteSpace(executablePath))
                     throw new InvalidOperationException("A separation executable path is required for the Python backend.");
-                var workingDirectory = configuration["VoiceFoundry:Processing:Separation:WorkingDirectory"];
-                var timeoutSeconds = ParsePositiveInt(
-                    configuration["VoiceFoundry:Processing:Separation:TimeoutSeconds"],
-                    7200,
-                    "Demucs separation timeout");
                 services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(
-                    ResolveConfiguredPath(executablePath),
-                    ResolveOptionalConfiguredPath(workingDirectory),
-                    TimeSpan.FromSeconds(timeoutSeconds)));
+                    executablePath,
+                    options.SeparationWorkingDirectory,
+                    TimeSpan.FromSeconds(options.SeparationTimeoutSeconds)));
                 return;
             }
             default:
@@ -285,11 +278,11 @@ public static class Program
         }
     }
 
-    private static void RegisterDiarizationWorker(IServiceCollection services, IConfiguration configuration)
+    private static void RegisterDiarizationWorker(IServiceCollection services, VoiceFoundryPipelineOptions options)
     {
         services.AddScoped<IJobDiarizationWorkerFactory, WebJobDiarizationWorkerFactory>();
         services.AddSingleton<IDiarizationExecutionProfileReadinessService, WebDiarizationExecutionProfileReadinessService>();
-        var backend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
+        var backend = options.DiarizationBackend;
         switch (backend.Trim().ToLowerInvariant())
         {
             case "single_speaker":
@@ -303,20 +296,4 @@ public static class Program
         }
     }
 
-    private static string ResolveConfiguredPath(string path) =>
-        Path.IsPathRooted(path)
-            ? Path.GetFullPath(path)
-            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, path));
-
-    private static string? ResolveOptionalConfiguredPath(string? path) =>
-        string.IsNullOrWhiteSpace(path) ? null : ResolveConfiguredPath(path);
-
-    private static int ParsePositiveInt(string? value, int defaultValue, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return defaultValue;
-        if (!int.TryParse(value, out var parsed) || parsed <= 0)
-            throw new InvalidOperationException($"{name} must be a positive integer.");
-        return parsed;
-    }
 }

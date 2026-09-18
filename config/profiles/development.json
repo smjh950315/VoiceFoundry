@@ -1,0 +1,21 @@
+{
+  "VoiceFoundry": {
+    "Pipeline": {
+      "MaximumAutomaticStage": "Diarize",
+      "Stages": {
+        "Separation": {
+          "Enabled": false
+        },
+        "Diarization": {
+          "Backend": "single_speaker",
+          "SpeakerCount": {
+            "Expected": 1,
+            "Minimum": 1,
+            "Maximum": 1
+          },
+          "DefaultExecutionProfile": "deployment"
+        }
+      }
+    }
+  }
+}

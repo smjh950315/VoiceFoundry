@@ -24,6 +24,7 @@ using VoiceFoundry.Processing.Quality.Rules;
 using VoiceFoundry.Processing.Shared.Audio;
 using VoiceFoundry.Validation.M7;
 using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Configuration;
 using VoiceFoundry.Hosting.Pipeline;
 
 internal static class Program
@@ -441,7 +442,8 @@ internal static class Program
             return 1;
         }
 
-        var configurationBuilder = new ConfigurationBuilder();
+        var configurationBuilder = new ConfigurationBuilder()
+            .AddVoiceFoundryBaseConfiguration();
         if (!string.IsNullOrWhiteSpace(configurationPath))
         {
             var fullConfigurationPath = Path.GetFullPath(configurationPath);
@@ -451,14 +453,15 @@ internal static class Program
         }
         configurationBuilder.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["VoiceFoundry:DatabasePath"] = Path.GetFullPath(databasePathArgument),
-            ["VoiceFoundry:Pipeline:OutputPath"] = Path.GetFullPath(outputRootArgument),
+            ["VoiceFoundry:Storage:DatabasePath"] = Path.GetFullPath(databasePathArgument),
+            ["VoiceFoundry:Storage:PipelineOutputPath"] = Path.GetFullPath(outputRootArgument),
         });
         var configuration = configurationBuilder.Build();
+        var voiceFoundry = ResolvedVoiceFoundryConfiguration.Resolve(configuration);
 
         var services = new ServiceCollection();
-        RegisterManagedPipelineProviders(services, configuration, configurationPath);
-        services.AddVoiceFoundryManagement(configuration);
+        RegisterManagedPipelineProviders(services, voiceFoundry.Pipeline);
+        services.AddVoiceFoundryManagement(voiceFoundry);
         await using var provider = services.BuildServiceProvider();
 
         var contentHash = await HashFileAsync(sourcePath, cancellationToken).ConfigureAwait(false);
@@ -487,21 +490,21 @@ internal static class Program
 
     static void RegisterManagedPipelineProviders(
         IServiceCollection services,
-        IConfiguration configuration,
-        string? configurationPath)
+        VoiceFoundryPipelineOptions options)
     {
         services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
 
-        if (bool.TryParse(configuration["VoiceFoundry:Processing:EnableSeparation"], out var separationEnabled) && separationEnabled)
+        if (options.EnableSeparation)
         {
-            var backend = configuration["VoiceFoundry:Processing:SeparationBackend"] ?? "cyh_ort";
+            var backend = options.SeparationBackend;
             if (backend.Equals("python", StringComparison.OrdinalIgnoreCase))
             {
-                var executable = ResolveConfiguredPath(
-                    configuration["VoiceFoundry:Processing:Separation:ExecutablePath"],
-                    configurationPath,
-                    fallback: null);
-                services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(executable));
+                if (string.IsNullOrWhiteSpace(options.SeparationExecutablePath))
+                    throw new InvalidOperationException("A separation executable path is required for the Python backend.");
+                services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(
+                    options.SeparationExecutablePath,
+                    options.SeparationWorkingDirectory,
+                    TimeSpan.FromSeconds(options.SeparationTimeoutSeconds)));
             }
             else if (backend.Equals("cyh_ort", StringComparison.OrdinalIgnoreCase))
             {
@@ -513,14 +516,15 @@ internal static class Program
             }
         }
 
-        var vadBackend = configuration["VoiceFoundry:Processing:VadBackend"] ?? "energy";
+        var vadBackend = options.VadBackend;
         if (vadBackend.Equals("silero_python", StringComparison.OrdinalIgnoreCase))
         {
-            var executable = ResolveConfiguredPath(
-                configuration["VoiceFoundry:Processing:SileroVadPython:ExecutablePath"],
-                configurationPath,
-                fallback: null);
-            services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(executable));
+            if (string.IsNullOrWhiteSpace(options.VadExecutablePath))
+                throw new InvalidOperationException("A Silero VAD executable path is required for the Python backend.");
+            services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(
+                options.VadExecutablePath,
+                options.VadWorkingDirectory,
+                TimeSpan.FromSeconds(options.VadTimeoutSeconds)));
         }
         else if (vadBackend.Equals("energy", StringComparison.OrdinalIgnoreCase))
         {
@@ -531,7 +535,7 @@ internal static class Program
             throw new InvalidOperationException($"Unsupported VAD backend '{vadBackend}'.");
         }
 
-        var diarizationBackend = configuration["VoiceFoundry:Processing:DiarizationBackend"] ?? "single_speaker";
+        var diarizationBackend = options.DiarizationBackend;
         if (diarizationBackend.Equals("community1_onnx", StringComparison.OrdinalIgnoreCase))
             services.AddScoped<IDiarizationWorker, CommunityOnnxDiarizationWorker>();
         else if (diarizationBackend.Equals("single_speaker", StringComparison.OrdinalIgnoreCase))

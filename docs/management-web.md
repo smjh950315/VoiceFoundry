@@ -13,14 +13,14 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ```
 
-The development environment serves the pages without login. The database defaults to `App_Data\voicefoundry.db` beside the Web host output. Uploads are configured under `App_Data\uploads`, and pipeline artifacts under `App_Data\pipeline`, with a default 2 GiB request limit. Override them with `VoiceFoundry__DatabasePath` / `VoiceFoundry__UploadPath` / `VoiceFoundry__Pipeline__OutputPath` / `VoiceFoundry__MaxUploadBytes` or the corresponding `VoiceFoundry:DatabasePath` / `VoiceFoundry:UploadPath` / `VoiceFoundry:Pipeline:OutputPath` / `VoiceFoundry:MaxUploadBytes` configuration keys.
+The development environment serves the pages without login. The database defaults to `App_Data\voicefoundry.db` beside the Web host output. Uploads are configured under `App_Data\uploads`, and pipeline artifacts under `App_Data\pipeline`, with a default 2 GiB request limit. Override them with `VoiceFoundry__Storage__DatabasePath` / `VoiceFoundry__Storage__UploadPath` / `VoiceFoundry__Storage__PipelineOutputPath` / `VoiceFoundry__Web__MaxUploadBytes`, or use the corresponding colon-delimited JSON keys.
 
 ## Production access
 
 Outside Development, Razor pages require the management cookie. Configure the administrator password through an environment variable; do not commit it to JSON configuration:
 
 ```powershell
-$env:VoiceFoundry__AdminPassword = "change-this-before-use"
+$env:VoiceFoundry__Web__AdminPassword = "change-this-before-use"
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ```
 
@@ -40,14 +40,14 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 
-Load a complete local or deployment profile from one JSON file with `--voicefoundry-config`. Environment variables and explicit command-line configuration keys retain higher precedence than values in that file:
+Load a local or deployment overlay from one JSON file with `--voicefoundry-config`. It is merged over the portable base; environment variables and explicit command-line configuration keys retain higher precedence:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
   --voicefoundry-config .dotnet\representative-validation\voicefoundry.representative.local.json
 ```
 
-Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Processing:VadBackend` (`energy` or `silero_python`), `VoiceFoundry:Processing:DiarizationBackend` (`single_speaker` or `community1_onnx`), and optionally enable separation with `VoiceFoundry:Processing:EnableSeparation`. Continuing through quality additionally requires a compatible ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration, and use the verified sources and ECAPA tensor contract in the [local model guide](../models/README.md). The readiness endpoint loads ECAPA metadata once per model file revision and rejects graphs whose input or embedding-output contract is incompatible.
+Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Pipeline:Stages:Vad:Backend` (`energy` or `silero_python`), `VoiceFoundry:Pipeline:Stages:Diarization:Backend` (`single_speaker` or `community1_onnx`), and `VoiceFoundry:Pipeline:Stages:Separation:Enabled` for optional separation. Continuing through quality additionally requires a compatible ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration, and use the verified sources and ECAPA tensor contract in the [local model guide](../models/README.md). The readiness endpoint loads ECAPA metadata once per model file revision and rejects graphs whose input or embedding-output contract is incompatible.
 
 Each available stage can be rerun independently, and a completed stage job exposes `Run next stage`. That action consumes the selected job's persisted result rather than silently switching to the newest result for the source. Completed, failed, and cancelled job history can be removed. Related segment deletion is an explicit, unchecked-by-default option and matches only segments whose origin job/run ID is the deleted job; the job and segment rows are removed atomically. Persisted stage metadata, processing artifacts, source media, and already exported datasets are retained. Queued and running jobs are protected.
 
@@ -66,7 +66,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
   --VoiceFoundry:Validation:LatestM7ReportPath=<m7-report.json>
 ```
 
-The Datasets page exports the current enrollment selections to `VoiceFoundry:Export:OutputPath`. A dataset name identifies one immutable request path: retrying identical inputs verifies and reuses the existing manifest and audio hashes, while different inputs at the same name are rejected instead of overwritten. Export uses a private staging directory and publishes it atomically only after every interval and manifest has been written. The manifest records source/segment IDs, source-relative intervals, text, target speaker, input/output hashes, configuration hash, run ID, requester, and creation time.
+The Datasets page exports the current enrollment selections to `VoiceFoundry:Storage:DatasetOutputPath`. A dataset name identifies one immutable request path: retrying identical inputs verifies and reuses the existing manifest and audio hashes, while different inputs at the same name are rejected instead of overwritten. Export uses a private staging directory and publishes it atomically only after every interval and manifest has been written. The manifest records source/segment IDs, source-relative intervals, text, target speaker, input/output hashes, configuration hash, run ID, requester, and creation time.
 
 The CLI can run the same configured executor:
 

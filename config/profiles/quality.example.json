@@ -1,0 +1,71 @@
+{
+  "VoiceFoundry": {
+    "Storage": {
+      "DatabasePath": "D:\\VoiceFoundryData\\voicefoundry.db",
+      "UploadPath": "D:\\VoiceFoundryData\\uploads",
+      "PipelineOutputPath": "D:\\VoiceFoundryData\\pipeline",
+      "DatasetOutputPath": "D:\\VoiceFoundryData\\datasets"
+    },
+    "Web": {
+      "RequireAuthentication": true
+    },
+    "Execution": {
+      "Roles": {
+        "Separation": "cpu",
+        "DiarizationSegmentation": "cpu",
+        "DiarizationEmbedding": "cpu",
+        "SpeakerIdentification": "cpu",
+        "TranscriptionEncoder": "cpu",
+        "TranscriptionDecoder": "cpu"
+      }
+    },
+    "Pipeline": {
+      "MaximumAutomaticStage": "Quality",
+      "Stages": {
+        "Separation": {
+          "Enabled": true,
+          "Backend": "cyh_ort",
+          "ModelPath": "D:\\VoiceFoundryAssets\\models\\separation\\htdemucs\\htdemucs.onnx",
+          "Target": "vocals"
+        },
+        "Diarization": {
+          "Backend": "community1_onnx",
+          "SegmentationModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\segmentation-community-1.onnx",
+          "EmbeddingModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\embedding_model.onnx",
+          "EmbeddingDistanceThreshold": 0.7046,
+          "SpeakerCount": {
+            "Expected": 2,
+            "Minimum": 1,
+            "Maximum": 12
+          },
+          "DefaultExecutionProfile": "cpu",
+          "ExecutionProfiles": {
+            "cpu": {
+              "DisplayName": "CPU baseline",
+              "Preset": "cpu"
+            }
+          }
+        },
+        "SpeakerIdentification": {
+          "ModelPath": "D:\\VoiceFoundryAssets\\models\\speaker-identification\\ecapa\\ecapa-speaker-v1.onnx",
+          "EnrollmentAudioPaths": [
+            "D:\\VoiceFoundryAssets\\enrollment\\target-01.wav",
+            "D:\\VoiceFoundryAssets\\enrollment\\target-02.wav"
+          ],
+          "TargetSpeaker": "target",
+          "Threshold": 0.25
+        },
+        "Transcription": {
+          "ModelPath": "D:\\VoiceFoundryAssets\\models\\transcription\\whisper-large-v3-turbo",
+          "Language": "ja",
+          "BatchSize": 4,
+          "MaxTokens": 128,
+          "CheckpointDirectory": "D:\\VoiceFoundryData\\pipeline\\.checkpoints\\transcription"
+        }
+      }
+    },
+    "Validation": {
+      "LatestM7ReportPath": "D:\\VoiceFoundryEvidence\\m7-report.json"
+    }
+  }
+}

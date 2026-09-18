@@ -1,0 +1,25 @@
+{
+  "VoiceFoundry": {
+    "Pipeline": {
+      "Stages": {
+        "Diarization": {
+          "Backend": "community1_onnx",
+          "SegmentationModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\segmentation-community-1.onnx",
+          "EmbeddingModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\embedding_model.onnx",
+          "SpeakerCount": {
+            "Expected": 2,
+            "Minimum": 1,
+            "Maximum": 12
+          },
+          "DefaultExecutionProfile": "cpu",
+          "ExecutionProfiles": {
+            "cpu": {
+              "DisplayName": "CPU baseline",
+              "Preset": "cpu"
+            }
+          }
+        }
+      }
+    }
+  }
+}

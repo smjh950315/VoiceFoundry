@@ -10,17 +10,19 @@ VoiceFoundry has two configuration shapes. They are intentionally separate.
 
 | Use case | JSON shape | Example |
 | --- | --- | --- |
-| Web management host and `--run-pipeline` | Settings nested below a top-level `VoiceFoundry` object | [`voicefoundry-development.json`](examples/voicefoundry-development.json), [`voicefoundry-quality.example.json`](examples/voicefoundry-quality.example.json) |
+| Web management host and `--run-pipeline` | Structured overlay below a top-level `VoiceFoundry` object | [`development.json`](../config/profiles/development.json), [`quality.example.json`](../config/profiles/quality.example.json) |
 | Direct single-stage App commands such as `--vad-audio` and `--diarize-smoke` | Flat `VoiceFoundryHostOptions` JSON | [`python-backends.json`](examples/python-backends.json), [`m3-diarization.json`](examples/m3-diarization.json) |
 
-The ONNX provider section always uses the shared `VoiceFoundry:Onnx` shape.
-Direct ONNX commands that accept a configuration path can read this section
-from the same file while their model paths remain command-line arguments.
+The durable hosts use reusable presets below `VoiceFoundry:Execution`. Direct
+single-stage commands continue to accept the legacy `VoiceFoundry:Onnx` shape
+during the configuration migration.
 
 ## Loading Web configuration
 
-`VoiceFoundry.Web` loads its checked-in `appsettings.json` by default. Load a
-complete local or deployment profile with `--voicefoundry-config`:
+`VoiceFoundry.Web` and `VoiceFoundry.App --run-pipeline` load [`config/voicefoundry.base.json`](../config/voicefoundry.base.json)
+as the portable baseline. `VoiceFoundry.Web/appsettings.json` is reserved for
+ASP.NET host concerns. Load a local or deployment overlay with
+`--voicefoundry-config`:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
@@ -29,17 +31,23 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
 
 The effective precedence, from lowest to highest, is:
 
-1. `VoiceFoundry.Web/appsettings.json` and the ordinary ASP.NET defaults.
-2. The JSON file passed through `--voicefoundry-config`.
-3. Environment variables.
-4. Explicit command-line configuration keys.
+1. Ordinary ASP.NET host settings from `VoiceFoundry.Web/appsettings.json`.
+2. `config/voicefoundry.base.json`.
+3. The JSON overlay passed through `--voicefoundry-config`.
+4. Environment variables.
+5. Explicit command-line configuration keys.
+
+Existing private profiles using `VoiceFoundry:Processing`, `VoiceFoundry:Onnx`,
+and the former top-level storage keys remain readable during migration. Do not
+mix legacy and structured keys in one overlay; new profiles should use the
+structure documented below.
 
 ASP.NET environment variables replace each `:` with `__`. For example:
 
 ```powershell
 $env:VoiceFoundry__Pipeline__MaximumAutomaticStage = "Quality"
-$env:VoiceFoundry__Processing__Transcription__Language = "ja"
-$env:VoiceFoundry__Processing__SpeakerIdentification__EnrollmentAudioPaths__0 = "D:\VoiceFoundryAssets\enrollment\target-01.wav"
+$env:VoiceFoundry__Pipeline__Stages__Transcription__Language = "ja"
+$env:VoiceFoundry__Pipeline__Stages__SpeakerIdentification__EnrollmentAudioPaths__0 = "D:\VoiceFoundryAssets\enrollment\target-01.wav"
 ```
 
 Use absolute paths for databases, output roots, models, packaged executables,
@@ -49,12 +57,12 @@ which changes between `dotnet run`, Visual Studio, test, and published output.
 
 ### Checked-in profile caveat
 
-The current `VoiceFoundry.Web/appsettings.json` enables `cyh_ort` separation and
-selects OpenVINO GPU for that role, but intentionally does not commit a
+The portable base enables `cyh_ort` separation and assigns its role to the
+`openvino-gpu` execution preset, but intentionally does not commit a
 machine-specific HT-Demucs model path. To make that profile ready, either set
-`VoiceFoundry:Processing:Separation:ModelPath` to the provisioned model or
-override `VoiceFoundry:Processing:EnableSeparation` to `false`. The development
-example below takes the second approach.
+`VoiceFoundry:Pipeline:Stages:Separation:ModelPath` to the provisioned model or
+override `VoiceFoundry:Pipeline:Stages:Separation:Enabled` to `false`. The
+development overlay takes the second approach.
 
 ## Development profile
 
@@ -63,7 +71,7 @@ single-speaker diarization:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
-  --voicefoundry-config docs\examples\voicefoundry-development.json
+  --voicefoundry-config config\profiles\development.json
 ```
 
 This profile is suitable for exercising upload, extraction, energy VAD, the
@@ -72,7 +80,7 @@ development provider, not a real multi-speaker diarization model.
 
 ## Complete Quality profile
 
-Copy [`voicefoundry-quality.example.json`](examples/voicefoundry-quality.example.json)
+Copy [`quality.example.json`](../config/profiles/quality.example.json)
 to a private, ignored location and replace every `D:\VoiceFoundry...` example
 path. The complete automatic pipeline is:
 
@@ -96,8 +104,8 @@ Invoke-RestMethod http://localhost:61660/health/ready
 ```
 
 The same profile can drive the CLI durable executor. Its positional database
-and output arguments override `VoiceFoundry:DatabasePath` and
-`VoiceFoundry:Pipeline:OutputPath` from JSON:
+and output arguments override `VoiceFoundry:Storage:DatabasePath` and
+`VoiceFoundry:Storage:PipelineOutputPath` from JSON:
 
 ```powershell
 dotnet run --project VoiceFoundry.App -- `
@@ -109,22 +117,22 @@ dotnet run --project VoiceFoundry.App -- `
 
 | Key below `VoiceFoundry` | Default | Requirement and meaning |
 | --- | --- | --- |
-| `DatabasePath` | `App_Data/voicefoundry.db` beside the application output | SQLite catalog and durable job database. Use a stable, writable absolute path in deployment. |
-| `UploadPath` | `App_Data/uploads` | Uploaded source-media root. The process creates it and needs read/write access. |
-| `MaxUploadBytes` | `2147483648` (2 GiB) | Positive maximum multipart upload size. Supported extensions are `.aac`, `.flac`, `.m4a`, `.mkv`, `.mp3`, `.mp4`, `.ogg`, `.wav`, and `.webm`. |
-| `Pipeline:OutputPath` | `App_Data/pipeline` | Processing artifacts and default transcription checkpoints. Must be writable. |
+| `Storage:DatabasePath` | `App_Data/voicefoundry.db` beside the application output | SQLite catalog and durable job database. Use a stable, writable absolute path in deployment. |
+| `Storage:UploadPath` | `App_Data/uploads` | Uploaded source-media root. The process creates it and needs read/write access. |
+| `Web:MaxUploadBytes` | `2147483648` (2 GiB) | Positive maximum multipart upload size. Supported extensions are `.aac`, `.flac`, `.m4a`, `.mkv`, `.mp3`, `.mp4`, `.ogg`, `.wav`, and `.webm`. |
+| `Storage:PipelineOutputPath` | `App_Data/pipeline` | Processing artifacts and default transcription checkpoints. Must be writable. |
 | `Pipeline:MaximumAutomaticStage` | `Diarize` | One of `Extract`, `Separate`, `Vad`, `Diarize`, `SpeakerIdentification`, `Transcribe`, `Align`, or `Quality`. |
-| `Export:OutputPath` | `App_Data/datasets` | Authorized dataset packages. The directory or its parent must be writable. |
+| `Storage:DatasetOutputPath` | `App_Data/datasets` | Authorized dataset packages. The directory or its parent must be writable. |
 | `Validation:LatestM7ReportPath` | unset | Optional M7 JSON report shown by the Readiness and Validation pages. It does not make runtime readiness pass or fail. |
-| `RequireAuthentication` | `false` in Development | Forces authentication in Development when `true`. Non-Development environments always require authentication. |
-| `AdminPassword` | unset | Required for an interactive production login. Supply it as the `VoiceFoundry__AdminPassword` environment variable, never in committed JSON. |
+| `Web:RequireAuthentication` | `false` in Development | Forces authentication in Development when `true`. Non-Development environments always require authentication. |
+| `Web:AdminPassword` | unset | Required for an interactive production login. Supply it as the `VoiceFoundry__Web__AdminPassword` environment variable, never in committed JSON. |
 
 Production example:
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = "Production"
 $env:ASPNETCORE_URLS = "http://127.0.0.1:8080"
-$env:VoiceFoundry__AdminPassword = "use-a-secret-from-the-deployment-secret-store"
+$env:VoiceFoundry__Web__AdminPassword = "use-a-secret-from-the-deployment-secret-store"
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
   --voicefoundry-config D:\VoiceFoundryConfig\voicefoundry.quality.json
 ```
@@ -134,8 +142,9 @@ pages require the management cookie outside Development.
 
 ## ONNX execution providers
 
-The default is CPU. Override any of the six independent model roles below
-`VoiceFoundry:Onnx:Profiles`:
+Execution providers are declared once below `VoiceFoundry:Execution:Presets`.
+`DefaultPreset` selects the fallback and `Roles` maps any of the six independent
+model roles to a preset:
 
 - `Separation`
 - `DiarizationSegmentation`
@@ -144,59 +153,66 @@ The default is CPU. Override any of the six independent model roles below
 - `TranscriptionEncoder`
 - `TranscriptionDecoder`
 
-Each provider object accepts:
+Each preset object accepts:
 
 | Key | Allowed values | Rule |
 | --- | --- | --- |
 | `Provider` | `cpu`, `openvino` | Omitted defaults to `cpu`. |
 | `Device` | `CPU`, `GPU` | Required for `openvino`; invalid for `cpu`. |
 
-There is no provider fallback. A requested unavailable provider or device makes
+Omitted roles use `DefaultPreset`. There is no provider fallback. A requested unavailable provider or device makes
 the affected stage unavailable. CPU is the portable baseline. A common hybrid
 profile puts the Whisper encoder on OpenVINO GPU and keeps its token-by-token
 decoder on CPU. See [`onnx-execution-providers.json`](examples/onnx-execution-providers.json).
 
-## Separation settings
+## Pipeline stage settings
 
-| Key below `VoiceFoundry:Processing` | Default | Requirement and meaning |
+Every durable-pipeline provider now lives below
+`VoiceFoundry:Pipeline:Stages:<StageName>`. This keeps backend selection beside
+its backend-specific settings and prevents top-level `Processing` switches from
+drifting away from their stage objects.
+
+### Separation
+
+| Key below `VoiceFoundry:Pipeline:Stages` | Default | Requirement and meaning |
 | --- | --- | --- |
-| `EnableSeparation` | `false` | Enables the optional stage between extraction and VAD. |
-| `SeparationBackend` | `cyh_ort` | `cyh_ort` or `python`. |
+| `Separation:Enabled` | `true` in the portable base | Enables the optional stage between extraction and VAD. |
+| `Separation:Backend` | `cyh_ort` | `cyh_ort` or `python`. |
 | `Separation:ModelPath` | unset | Required by `cyh_ort`; path to the compatible HT-Demucs ONNX file. |
-| `Separation:ExecutablePath` | unset | Required by `python`; path to packaged `Demucs.Python.exe`. |
-| `Separation:WorkingDirectory` | unset | Optional working directory for the Python executable. |
-| `Separation:TimeoutSeconds` | `7200` | Positive Python process timeout. |
+| `Separation:Python:ExecutablePath` | unset | Required by `python`; path to packaged `Demucs.Python.exe`. |
+| `Separation:Python:WorkingDirectory` | unset | Optional working directory for the Python executable. |
+| `Separation:Python:TimeoutSeconds` | `7200` | Positive Python process timeout. |
 | `Separation:Target` | `vocals` | Stem written by the separator. |
 
 The checked-in model location is
 `models/separation/htdemucs/htdemucs.onnx`, but model binaries are ignored by
 Git and must be provisioned separately.
 
-## VAD settings
+### VAD
 
-| Key below `VoiceFoundry:Processing` | Default | Requirement and meaning |
+| Key below `VoiceFoundry:Pipeline:Stages` | Default | Requirement and meaning |
 | --- | --- | --- |
-| `VadBackend` | `energy` | `energy` or `silero_python`. |
-| `VadSampleRate` | `44100` for Energy; `16000` for Silero when omitted | Positive processing sample rate. |
-| `VadThreshold` | `0.02` | Number from `0` through `1`; calibrate on representative audio. |
-| `SileroVadPython:ExecutablePath` | unset | Required for `silero_python`; path to packaged `SileroVAD.Python.exe`. |
-| `SileroVadPython:WorkingDirectory` | unset | Optional process working directory. |
-| `SileroVadPython:TimeoutSeconds` | `1800` | Positive process timeout. |
+| `Vad:Backend` | `energy` | `energy` or `silero_python`. |
+| `Vad:SampleRate` | `44100` for Energy; `16000` for Silero when omitted | Positive processing sample rate. |
+| `Vad:Energy:Threshold` | `0.02` | Number from `0` through `1`; calibrate on representative audio. |
+| `Vad:SileroPython:ExecutablePath` | unset | Required for `silero_python`; path to packaged `SileroVAD.Python.exe`. |
+| `Vad:SileroPython:WorkingDirectory` | unset | Optional process working directory. |
+| `Vad:SileroPython:TimeoutSeconds` | `1800` | Positive process timeout. |
 
 Backend selection is explicit. The host never selects Silero merely because
 Python packages or an executable happen to be installed.
 
-## Diarization settings
+### Diarization
 
-| Key below `VoiceFoundry:Processing` | Default | Requirement and meaning |
+| Key below `VoiceFoundry:Pipeline:Stages` | Default | Requirement and meaning |
 | --- | --- | --- |
-| `DiarizationBackend` | `single_speaker` | `single_speaker` or `community1_onnx`. |
+| `Diarization:Backend` | `single_speaker` | `single_speaker` or `community1_onnx`. |
 | `Diarization:SegmentationModelPath` | unset | Required for `community1_onnx`. |
 | `Diarization:EmbeddingModelPath` | unset | Required for `community1_onnx`. |
 | `Diarization:EmbeddingDistanceThreshold` | `0.7046` | Must be greater than `0` and less than `2`; calibrate rather than assuming the default fits every domain. |
-| `Diarization:ExpectedSpeakerCount` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. A mismatch is non-fatal. |
-| `Diarization:MinimumSpeakerCount` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. |
-| `Diarization:MaximumSpeakerCount` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. |
+| `Diarization:SpeakerCount:Expected` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. A mismatch is non-fatal. |
+| `Diarization:SpeakerCount:Minimum` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. |
+| `Diarization:SpeakerCount:Maximum` | `1` for `single_speaker`, otherwise unset | Optional positive review expectation. |
 
 Keep `MinimumSpeakerCount <= ExpectedSpeakerCount <= MaximumSpeakerCount` when
 all three are supplied. These values guide review; detected results are
@@ -204,20 +220,21 @@ preserved when the expectation is not met.
 
 ### Named M4 execution profiles
 
-`Diarization:ExecutionProfile` selects the default Web profile. Its default
+`Diarization:DefaultExecutionProfile` selects the default Web profile. Its default
 value, `deployment`, is a built-in reserved profile derived from the two global
-ONNX diarization roles. Additional allowlisted choices go under
+execution-role mappings. Additional allowlisted choices go under
 `Diarization:ExecutionProfiles:<id>`.
 
 An ID may contain ASCII letters, digits, `-`, and `_`, up to 64 characters.
-Configure either a common `Provider`/`Device` or both nested
-`Segmentation` and `Embedding` provider objects. `DisplayName` is optional.
+Set `Preset` for both model roles or map `Roles:Segmentation` and
+`Roles:Embedding` independently to IDs declared in `Execution:Presets`.
+`DisplayName` is optional.
 Every named profile is preflighted and unavailable choices are disabled in the
 Web UI; the selected default profile determines M4 readiness.
 
 ## Speaker-identification settings
 
-All settings below `VoiceFoundry:Processing:SpeakerIdentification` are required
+All settings below `VoiceFoundry:Pipeline:Stages:SpeakerIdentification` are required
 when the automatic profile advances beyond diarization:
 
 | Key | Default | Requirement and meaning |
@@ -233,17 +250,17 @@ compatibility; readiness validates the graph contract.
 
 ## Transcription settings
 
-| Key below `VoiceFoundry:Processing:Transcription` | Default | Requirement and meaning |
+| Key below `VoiceFoundry:Pipeline:Stages:Transcription` | Default | Requirement and meaning |
 | --- | --- | --- |
 | `ModelPath` | unset | Whisper model directory containing `onnx/encoder_model.onnx`, `onnx/decoder_model.onnx`, `vocab.json`, and `generation_config.json`. |
 | `Language` | `en` | Whisper language code, for example `ja` or `en`. |
 | `BatchSize` | `4` | Positive value; the current worker accepts `1..16`. |
 | `MaxTokens` | `128` | Positive maximum generated tokens per turn. |
-| `CheckpointDirectory` | `<Pipeline.OutputPath>/.checkpoints/transcription` | Optional durable checkpoint root used to resume compatible interrupted work. |
+| `CheckpointDirectory` | `<Storage.PipelineOutputPath>/.checkpoints/transcription` | Optional durable checkpoint root used to resume compatible interrupted work. |
 
 ## Alignment and quality settings
 
-| Key below `VoiceFoundry:Processing` | Default | Requirement and meaning |
+| Key below `VoiceFoundry:Pipeline:Stages` | Default | Requirement and meaning |
 | --- | --- | --- |
 | `Alignment:Backend` | `proportional` | Current implemented alignment backend. It is deterministic timing distribution, not acoustic alignment. |
 | `Quality:MinimumDurationSeconds` | `0.5` | Non-negative minimum accepted segment duration. |
