@@ -30,6 +30,7 @@ internal static class Program
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             await VerifyDatabaseSchemaVersionAsync(root);
+            await VerifySourceRemovalAsync(root);
             var assets = CreateAssets(root);
             await VerifyReadinessProbeGatingAsync(root, assets);
             await VerifyDiarizationProfileQueueGatingAsync(root, assets);
@@ -258,6 +259,115 @@ internal static class Program
                 FileName = "future-source.wav",
             }),
             "A database from a newer schema version was not rejected.");
+    }
+
+    private static async Task VerifySourceRemovalAsync(string root)
+    {
+        var databasePath = Path.Combine(root, "source-removal.sqlite");
+        const string sourceId = "source-removal";
+        var source = new SourceMedia
+        {
+            Id = sourceId,
+            Path = Path.Combine(root, "source-removal.wav"),
+            FileName = "source-removal.wav",
+        };
+        var sourceCatalog = new SqliteSourceCatalog(databasePath);
+        var segmentCatalog = new SqliteSegmentCatalog(databasePath);
+        await sourceCatalog.UpsertAsync(source);
+        await segmentCatalog.UpsertAsync(new VoiceSegment
+        {
+            Id = "source-removal-segment",
+            SourceId = sourceId,
+            PipelineRunId = "source-removal-job",
+            StartSeconds = 0,
+            EndSeconds = 1,
+        });
+
+        await using (var connection = new SqliteConnection($"Data Source={databasePath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO audio_extractions(run_id, source_id, completed_at, payload_json)
+                VALUES ('source-removal-extract', $source_id, $completed_at, '{}');
+                INSERT INTO vad_runs(run_id, source_id, completed_at, payload_json)
+                VALUES ('source-removal-vad', $source_id, $completed_at, '{}');
+                INSERT INTO audio_separations(run_id, source_id, target, completed_at, payload_json)
+                VALUES ('source-removal-separate', $source_id, 'vocals', $completed_at, '{}');
+                INSERT INTO diarization_runs(run_id, source_id, completed_at, payload_json)
+                VALUES ('source-removal-diarize', $source_id, $completed_at, '{}');
+                INSERT INTO speaker_identification_runs(run_id, source_id, completed_at, payload_json)
+                VALUES ('source-removal-identify', $source_id, $completed_at, '{}');
+                INSERT INTO transcription_runs(run_id, source_id, completed_at, payload_json)
+                VALUES ('source-removal-transcribe', $source_id, $completed_at, '{}');
+                INSERT INTO alignment_runs(run_id, source_id, input_run_id, completed_at, payload_json)
+                VALUES ('source-removal-align', $source_id, 'source-removal-transcribe', $completed_at, '{}');
+                INSERT INTO quality_runs(run_id, source_id, input_run_id, completed_at, payload_json)
+                VALUES ('source-removal-quality', $source_id, 'source-removal-align', $completed_at, '{}');
+                INSERT INTO pipeline_jobs(job_id, source_id, status, queued_at, updated_at, payload_json)
+                VALUES ('source-removal-job', $source_id, 'Completed', $completed_at, $completed_at, '{}');
+                """;
+            command.Parameters.AddWithValue("$source_id", sourceId);
+            command.Parameters.AddWithValue("$completed_at", DateTimeOffset.UtcNow.UtcDateTime.ToString("O"));
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var sourceOnlyResult = await sourceCatalog.DeleteAsync(sourceId, removeRelatedData: false);
+        Assert(
+            sourceOnlyResult is { SourceRemoved: true, RemovedSegmentCount: 0, RemovedMetadataCount: 0 } &&
+            await segmentCatalog.GetAsync(sourceId, "source-removal-segment") is not null &&
+            await CountRelatedSourceRowsAsync(databasePath, sourceId) == 10,
+            "Source-only removal did not retain related segments and processing metadata.");
+
+        await sourceCatalog.UpsertAsync(source);
+        await SetJobStatusAsync(databasePath, "source-removal-job", PipelineJobStatus.Queued);
+        await ExpectAsync<InvalidOperationException>(
+            () => sourceCatalog.DeleteAsync(sourceId, removeRelatedData: true),
+            "Source removal was not blocked while a related job was active.");
+        Assert(await sourceCatalog.GetAsync(sourceId) is not null, "Blocked source removal changed the source catalog.");
+
+        await SetJobStatusAsync(databasePath, "source-removal-job", PipelineJobStatus.Completed);
+        var cascadingResult = await sourceCatalog.DeleteAsync(sourceId, removeRelatedData: true);
+        Assert(
+            cascadingResult is { SourceRemoved: true, RemovedSegmentCount: 1, RemovedMetadataCount: 9 } &&
+            await CountRelatedSourceRowsAsync(databasePath, sourceId) == 0,
+            "Cascading source removal did not remove all related segments and processing metadata.");
+    }
+
+    private static async Task<int> CountRelatedSourceRowsAsync(string databasePath, string sourceId)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+                (SELECT COUNT(*) FROM segments WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM audio_extractions WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM vad_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM audio_separations WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM diarization_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM speaker_identification_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM transcription_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM alignment_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM quality_runs WHERE source_id = $source_id) +
+                (SELECT COUNT(*) FROM pipeline_jobs WHERE source_id = $source_id);
+            """;
+        command.Parameters.AddWithValue("$source_id", sourceId);
+        return Convert.ToInt32(await command.ExecuteScalarAsync());
+    }
+
+    private static async Task SetJobStatusAsync(
+        string databasePath,
+        string jobId,
+        PipelineJobStatus status)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE pipeline_jobs SET status = $status WHERE job_id = $job_id;";
+        command.Parameters.AddWithValue("$status", status.ToString());
+        command.Parameters.AddWithValue("$job_id", jobId);
+        Assert(await command.ExecuteNonQueryAsync() == 1, "Source-removal validation job status was not updated.");
     }
 
     private static async Task VerifySuccessfulPipelineAndRerunsAsync(string root, FixtureAssets assets)

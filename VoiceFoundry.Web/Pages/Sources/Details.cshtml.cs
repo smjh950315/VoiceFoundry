@@ -11,6 +11,7 @@ namespace VoiceFoundry.Web.Pages.Sources;
 public sealed class DetailsModel : PageModel
 {
     private readonly IManagementQueryService _queryService;
+    private readonly ISourceManagementService _sourceManagementService;
     private readonly IPipelineJobService _pipelineJobService;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
     private readonly DiarizationExecutionProfileCatalog _executionProfiles;
@@ -19,6 +20,7 @@ public sealed class DetailsModel : PageModel
 
     public DetailsModel(
         IManagementQueryService queryService,
+        ISourceManagementService sourceManagementService,
         IPipelineJobService pipelineJobService,
         PipelineJobDiarizationConfigurationFactory configurationFactory,
         DiarizationExecutionProfileCatalog executionProfiles,
@@ -26,6 +28,7 @@ public sealed class DetailsModel : PageModel
         VoiceFoundryPipelineOptions pipelineOptions)
     {
         _queryService = queryService;
+        _sourceManagementService = sourceManagementService;
         _pipelineJobService = pipelineJobService;
         _configurationFactory = configurationFactory;
         _executionProfiles = executionProfiles;
@@ -95,6 +98,32 @@ public sealed class DetailsModel : PageModel
         {
             ModelState.AddModelError(string.Empty, exception.Message);
             return Page();
+        }
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync(
+        string id,
+        bool removeRelatedData,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _sourceManagementService.DeleteAsync(
+                id,
+                removeRelatedData,
+                cancellationToken).ConfigureAwait(false);
+            if (!result.SourceRemoved)
+                return NotFound();
+
+            TempData["SourceMessage"] = removeRelatedData
+                ? $"Source, {result.RemovedSegmentCount} related segment(s), and {result.RemovedMetadataCount} processing metadata record(s) removed. Media, artifacts, and exported datasets were retained."
+                : "Source removed from the catalog. Related segments, processing metadata, media, artifacts, and exported datasets were retained.";
+            return RedirectToPage("/Sources/Index");
+        }
+        catch (InvalidOperationException exception)
+        {
+            TempData["SourceError"] = exception.Message;
+            return RedirectToPage(new { id });
         }
     }
 

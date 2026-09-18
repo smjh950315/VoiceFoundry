@@ -9,6 +9,15 @@
     <div class="heading-actions"><span class="count-badge">@Model.Sources.Count sources</span><a asp-page="/Sources/Upload" class="button">Upload source</a></div>
 </div>
 
+@if (TempData["SourceMessage"] is string sourceMessage)
+{
+    <div class="success-banner">@sourceMessage</div>
+}
+@if (TempData["SourceError"] is string sourceError)
+{
+    <div class="error-banner">@sourceError</div>
+}
+
 <section class="panel">
     @if (Model.Sources.Count == 0)
     {
@@ -26,7 +35,17 @@
                         <td><strong>@(source.FileName ?? source.Id)</strong><small class="subtle">@source.Id</small></td>
                         <td class="path-cell">@source.Path</td>
                         <td class="mono">@(source.ContentHash ?? "—")</td>
-                        <td><a asp-page="/Sources/Details" asp-route-id="@source.Id" class="text-link">Details</a></td>
+                        <td class="source-actions">
+                            <a asp-page="/Sources/Details" asp-route-id="@source.Id" class="text-link">Details</a>
+                            <form method="post" asp-page-handler="Delete" class="inline-form source-delete-inline" onsubmit="return confirm(this.elements.removeRelatedData.checked ? 'Remove this source, its related segments, and all processing metadata? This cannot be undone. Media, artifacts, and exported datasets will remain.' : 'Remove this source from the catalog? Related segments, processing metadata, media, artifacts, and exported datasets will remain.');">
+                                <input type="hidden" name="id" value="@source.Id" />
+                                <label class="inline-delete-option">
+                                    <input type="checkbox" name="removeRelatedData" value="true" />
+                                    Remove segments and metadata
+                                </label>
+                                <button type="submit" class="link-button danger-link">Remove</button>
+                            </form>
+                        </td>
                     </tr>
                 }
                 </tbody>

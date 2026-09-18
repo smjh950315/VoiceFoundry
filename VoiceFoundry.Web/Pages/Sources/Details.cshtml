@@ -13,6 +13,10 @@
 {
     <div class="success-banner">@uploadMessage</div>
 }
+@if (TempData["SourceError"] is string sourceError)
+{
+    <div class="error-banner">@sourceError</div>
+}
 
 <section class="detail-grid">
     <article class="panel detail-card">
@@ -30,6 +34,13 @@
             </dl>
         </details>
         <a asp-page="/Segments/Index" asp-route-SourceId="@Model.Source?.Id" class="button secondary full-width">Open existing segments</a>
+        <form method="post" asp-page-handler="Delete" class="delete-form" onsubmit="return confirm(this.elements.removeRelatedData.checked ? 'Remove this source, its related segments, and all processing metadata? This cannot be undone. Media, artifacts, and exported datasets will remain.' : 'Remove this source from the catalog? Related segments, processing metadata, media, artifacts, and exported datasets will remain.');">
+            <label class="source-delete-option">
+                <input type="checkbox" name="removeRelatedData" value="true" />
+                Also remove related segments and processing metadata
+            </label>
+            <button type="submit" class="button danger">Remove source</button>
+        </form>
     </article>
     <article class="panel run-card">
         <p class="eyebrow">Next step</p>

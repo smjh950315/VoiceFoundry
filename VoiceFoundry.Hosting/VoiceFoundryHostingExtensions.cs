@@ -69,6 +69,7 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton<IQualityAssessmentCatalog>(_ => new SqliteQualityAssessmentCatalog(databasePath));
         services.AddSingleton<IPipelineJobCatalog>(_ => new SqlitePipelineJobCatalog(databasePath));
         services.AddSingleton<IManagementQueryService, ManagementQueryService>();
+        services.AddSingleton<ISourceManagementService, SourceManagementService>();
         services.AddSingleton<ISegmentManagementService, SegmentManagementService>();
         services.AddScoped<IDatasetExportService, DatasetExportService>();
         services.AddSingleton(new VoiceFoundryUploadOptions(uploadPath, maxUploadBytes));
