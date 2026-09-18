@@ -662,7 +662,53 @@ internal static class Program
         Assert(recoveredJob.Status == PipelineJobStatus.Failed, "An orphaned running job was not marked failed after restart.");
         Assert(recoveredJob.FinishedAt is not null && recoveredJob.CurrentStage is null, "Recovered job lifecycle fields are incomplete.");
         Assert(recoveredJob.Message?.Contains("interrupted", StringComparison.OrdinalIgnoreCase) == true, "Recovered job does not explain the interruption.");
-        Assert(await manager.DeleteAsync(interruptedJob.JobId), "A recovered job could not be removed after reaching a terminal state.");
+
+        var segmentCatalog = services.GetRequiredService<ISegmentCatalog>();
+        var retainedSegment = new VoiceSegment
+        {
+            Id = "retained-segment",
+            SourceId = interruptedJob.SourceId,
+            PipelineRunId = interruptedJob.JobId,
+            StartSeconds = 0,
+            EndSeconds = 1,
+        };
+        await segmentCatalog.UpsertAsync(retainedSegment);
+        var historyOnlyResult = await manager.DeleteAsync(interruptedJob.JobId, removeRelatedSegments: false);
+        Assert(
+            historyOnlyResult is { JobRemoved: true, RemovedSegmentCount: 0 } &&
+            await segmentCatalog.GetAsync(retainedSegment.SourceId, retainedSegment.Id) is not null,
+            "History-only job removal did not retain its related segment.");
+
+        var cascadingJob = recoveredJob with
+        {
+            JobId = "cascade-job",
+            Status = PipelineJobStatus.Failed,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await catalog.UpsertAsync(cascadingJob);
+        var cascadingSegment = retainedSegment with { Id = "cascade-segment", PipelineRunId = cascadingJob.JobId };
+        var unrelatedSegment = retainedSegment with
+        {
+            Id = "unrelated-segment",
+            PipelineRunId = $"{cascadingJob.JobId}-suffix",
+        };
+        await segmentCatalog.UpsertAsync(cascadingSegment);
+        await segmentCatalog.UpsertAsync(unrelatedSegment);
+        var exactMatches = await segmentCatalog.QueryAsync(new SegmentQuery
+        {
+            JobId = cascadingJob.JobId,
+            ExactJobId = true,
+            Limit = 1,
+        });
+        Assert(
+            exactMatches.TotalCount == 1 && exactMatches.Items.Single().Id == cascadingSegment.Id,
+            "Exact job segment lookup included a partial job-ID match.");
+        var cascadingResult = await manager.DeleteAsync(cascadingJob.JobId, removeRelatedSegments: true);
+        Assert(
+            cascadingResult is { JobRemoved: true, RemovedSegmentCount: 1 } &&
+            await segmentCatalog.GetAsync(cascadingSegment.SourceId, cascadingSegment.Id) is null &&
+            await segmentCatalog.GetAsync(unrelatedSegment.SourceId, unrelatedSegment.Id) is not null,
+            "Job removal did not delete exactly its directly related segments.");
     }
 
     private static ServiceProvider BuildServices(

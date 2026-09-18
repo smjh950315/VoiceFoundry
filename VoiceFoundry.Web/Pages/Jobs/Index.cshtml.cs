@@ -39,15 +39,18 @@ public sealed class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostDeleteAsync(
         string jobId,
+        bool removeRelatedSegments,
         CancellationToken cancellationToken)
     {
         try
         {
-            var removed = await _jobService.DeleteAsync(jobId, cancellationToken);
-            if (!removed)
+            var result = await _jobService.DeleteAsync(jobId, removeRelatedSegments, cancellationToken);
+            if (!result.JobRemoved)
                 return NotFound();
 
-            TempData["JobMessage"] = "Job history removed. Persisted stage metadata was retained.";
+            TempData["JobMessage"] = removeRelatedSegments
+                ? $"Job history and {result.RemovedSegmentCount} related segment(s) removed. Persisted stage metadata and artifacts were retained."
+                : "Job history removed. Related segments and persisted stage metadata were retained.";
             return RedirectToPage();
         }
         catch (InvalidOperationException exception)

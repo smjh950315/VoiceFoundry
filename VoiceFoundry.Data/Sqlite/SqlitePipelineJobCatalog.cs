@@ -88,16 +88,41 @@ public sealed class SqlitePipelineJobCatalog : IPipelineJobCatalog
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<bool> DeleteAsync(
+    public async Task<PipelineJobDeletionResult> DeleteAsync(
         string jobId,
+        bool removeRelatedSegments,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 
         await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM pipeline_jobs WHERE job_id = $job_id;";
-        command.Parameters.AddWithValue("$job_id", jobId);
-        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0;
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        await using var deleteJob = connection.CreateCommand();
+        deleteJob.Transaction = transaction;
+        deleteJob.CommandText = "DELETE FROM pipeline_jobs WHERE job_id = $job_id;";
+        deleteJob.Parameters.AddWithValue("$job_id", jobId);
+        var jobRemoved = await deleteJob.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+        if (!jobRemoved)
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            return new PipelineJobDeletionResult();
+        }
+
+        var removedSegmentCount = 0;
+        if (removeRelatedSegments)
+        {
+            await using var deleteSegments = connection.CreateCommand();
+            deleteSegments.Transaction = transaction;
+            deleteSegments.CommandText = "DELETE FROM segments WHERE pipeline_run_id = $job_id;";
+            deleteSegments.Parameters.AddWithValue("$job_id", jobId);
+            removedSegmentCount = await deleteSegments.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return new PipelineJobDeletionResult
+        {
+            JobRemoved = true,
+            RemovedSegmentCount = removedSegmentCount,
+        };
     }
 }

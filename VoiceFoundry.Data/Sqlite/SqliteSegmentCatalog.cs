@@ -72,7 +72,11 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         if (!string.IsNullOrWhiteSpace(query.SourceId))
             filters.Add("source_id = $source_id");
         if (!string.IsNullOrWhiteSpace(query.JobId))
-            filters.Add("lower(COALESCE(pipeline_run_id, '')) LIKE $job_id");
+        {
+            filters.Add(query.ExactJobId
+                ? "lower(COALESCE(pipeline_run_id, '')) = $job_id"
+                : "lower(COALESCE(pipeline_run_id, '')) LIKE $job_id");
+        }
         if (!string.IsNullOrWhiteSpace(query.Search))
             filters.Add("lower(COALESCE(json_extract(payload_json, '$.text'), '')) LIKE $search");
         if (query.ReviewStatus is not null)
@@ -188,7 +192,10 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         if (!string.IsNullOrWhiteSpace(query.SourceId))
             command.Parameters.AddWithValue("$source_id", query.SourceId);
         if (!string.IsNullOrWhiteSpace(query.JobId))
-            command.Parameters.AddWithValue("$job_id", $"%{query.JobId.Trim().ToLowerInvariant()}%");
+        {
+            var jobId = query.JobId.Trim().ToLowerInvariant();
+            command.Parameters.AddWithValue("$job_id", query.ExactJobId ? jobId : $"%{jobId}%");
+        }
         if (!string.IsNullOrWhiteSpace(query.Search))
             command.Parameters.AddWithValue("$search", $"%{query.Search.Trim().ToLowerInvariant()}%");
         if (query.ReviewStatus is { } reviewStatus)

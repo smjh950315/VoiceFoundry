@@ -219,14 +219,15 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         return job;
     }
 
-    public async Task<bool> DeleteAsync(
+    public async Task<PipelineJobDeletionResult> DeleteAsync(
         string jobId,
+        bool removeRelatedSegments = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
         var job = await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
         if (job is null)
-            return false;
+            return new PipelineJobDeletionResult();
 
         if (job.Status is PipelineJobStatus.Queued or PipelineJobStatus.Running)
         {
@@ -234,7 +235,7 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
                 "Queued or running jobs cannot be removed. Cancel the job and remove it after it reaches a terminal state.");
         }
 
-        return await _jobCatalog.DeleteAsync(jobId, cancellationToken).ConfigureAwait(false);
+        return await _jobCatalog.DeleteAsync(jobId, removeRelatedSegments, cancellationToken).ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

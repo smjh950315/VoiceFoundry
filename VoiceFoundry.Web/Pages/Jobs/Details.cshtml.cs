@@ -10,15 +10,18 @@ public sealed class DetailsModel : PageModel
 {
     private readonly IManagementQueryService _queryService;
     private readonly IPipelineJobService _jobService;
+    private readonly ISegmentManagementService _segmentService;
     private readonly AvailablePipelineExecutor _executor;
 
     public DetailsModel(
         IManagementQueryService queryService,
         IPipelineJobService jobService,
+        ISegmentManagementService segmentService,
         AvailablePipelineExecutor executor)
     {
         _queryService = queryService;
         _jobService = jobService;
+        _segmentService = segmentService;
         _executor = executor;
     }
 
@@ -26,6 +29,7 @@ public sealed class DetailsModel : PageModel
     public IReadOnlySet<PipelineStage> AvailableStages { get; private set; } = new HashSet<PipelineStage>();
     public PipelineStage? NextStage { get; private set; }
     public PipelineStage? CompletedThrough { get; private set; }
+    public int RelatedSegmentCount { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
@@ -34,6 +38,12 @@ public sealed class DetailsModel : PageModel
             return NotFound();
 
         await LoadAvailableStagesAsync(Job.SourceId, cancellationToken);
+        RelatedSegmentCount = (await _segmentService.QueryAsync(new SegmentQuery
+        {
+            JobId = Job.JobId,
+            ExactJobId = true,
+            Limit = 1,
+        }, cancellationToken)).TotalCount;
         CompletedThrough = _executor.GetCompletedStageForContinuation(Job);
         NextStage = ResolveNextStage(Job);
         return Page();
@@ -88,15 +98,18 @@ public sealed class DetailsModel : PageModel
 
     public async Task<IActionResult> OnPostDeleteAsync(
         string id,
+        bool removeRelatedSegments,
         CancellationToken cancellationToken)
     {
         try
         {
-            var removed = await _jobService.DeleteAsync(id, cancellationToken);
-            if (!removed)
+            var result = await _jobService.DeleteAsync(id, removeRelatedSegments, cancellationToken);
+            if (!result.JobRemoved)
                 return NotFound();
 
-            TempData["JobMessage"] = "Job history removed. Persisted stage metadata was retained.";
+            TempData["JobMessage"] = removeRelatedSegments
+                ? $"Job history and {result.RemovedSegmentCount} related segment(s) removed. Persisted stage metadata and artifacts were retained."
+                : "Job history removed. Related segments and persisted stage metadata were retained.";
             return RedirectToPage("/Jobs/Index");
         }
         catch (InvalidOperationException exception)

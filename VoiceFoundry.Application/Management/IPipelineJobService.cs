@@ -29,6 +29,9 @@ public interface IPipelineJobService
     /// <summary>Requests cancellation of one queued or running job.</summary>
     Task<PipelineJobRecord?> CancelAsync(string jobId, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes one terminal job from the management history.</summary>
-    Task<bool> DeleteAsync(string jobId, CancellationToken cancellationToken = default);
+    /// <summary>Removes one terminal job and optionally segments materialized by that job.</summary>
+    Task<PipelineJobDeletionResult> DeleteAsync(
+        string jobId,
+        bool removeRelatedSegments = false,
+        CancellationToken cancellationToken = default);
 }

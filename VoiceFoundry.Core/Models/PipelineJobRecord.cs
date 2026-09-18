@@ -23,3 +23,10 @@ public sealed record PipelineJobRecord
     public string? Message { get; init; }
     public PipelineRunResult? Result { get; init; }
 }
+
+/// <summary>Outcome of removing one terminal management job.</summary>
+public sealed record PipelineJobDeletionResult
+{
+    public bool JobRemoved { get; init; }
+    public int RemovedSegmentCount { get; init; }
+}

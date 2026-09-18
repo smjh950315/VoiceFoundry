@@ -84,7 +84,11 @@
         }
         @if (canDelete)
         {
-            <form method="post" asp-page-handler="Delete" class="delete-form" onsubmit="return confirm('Remove this job from history? Its persisted stage metadata will be retained.');">
+            <form method="post" asp-page-handler="Delete" class="delete-form" onsubmit="return confirm(this.elements.removeRelatedSegments.checked ? 'Remove this job and every segment created by it? This cannot be undone. Persisted stage metadata, artifacts, and exported datasets will remain.' : 'Remove this job from history? Related segments, persisted stage metadata, and artifacts will remain.');">
+                <label class="job-delete-option">
+                    <input type="checkbox" name="removeRelatedSegments" value="true" disabled="@(Model.RelatedSegmentCount == 0)" />
+                    Also remove @Model.RelatedSegmentCount related segment(s)
+                </label>
                 <button type="submit" class="button danger">Remove job history</button>
             </form>
         }
