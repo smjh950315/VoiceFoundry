@@ -327,6 +327,7 @@ regression, and full solution build also run in `.github/workflows/validation.ym
 
 ## Documentation
 
+- [Configuration reference](docs/configuration.md) lists every Web/durable-pipeline setting, precedence and path rules, backend/provider choices, production secrets, readiness checks, and copyable development and complete-Quality examples.
 - [Architecture](docs/architecture.md) describes ownership, dependencies, data flow, and extension boundaries.
 - [Implementation status](docs/implementation-status.md) distinguishes implemented contracts from planned adapters and application features.
 - [Representative validation handoff](docs/representative-validation-handoff.md) lists the external assets, commands, evidence, and acceptance boundary for the remaining real-data work.

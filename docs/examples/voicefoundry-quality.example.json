@@ -1,0 +1,98 @@
+{
+  "VoiceFoundry": {
+    "DatabasePath": "D:\\VoiceFoundryData\\voicefoundry.db",
+    "UploadPath": "D:\\VoiceFoundryData\\uploads",
+    "MaxUploadBytes": 2147483648,
+    "RequireAuthentication": true,
+    "Onnx": {
+      "Default": {
+        "Provider": "cpu"
+      },
+      "Profiles": {
+        "Separation": {
+          "Provider": "cpu"
+        },
+        "DiarizationSegmentation": {
+          "Provider": "cpu"
+        },
+        "DiarizationEmbedding": {
+          "Provider": "cpu"
+        },
+        "SpeakerIdentification": {
+          "Provider": "cpu"
+        },
+        "TranscriptionEncoder": {
+          "Provider": "cpu"
+        },
+        "TranscriptionDecoder": {
+          "Provider": "cpu"
+        }
+      }
+    },
+    "Processing": {
+      "EnableSeparation": true,
+      "SeparationBackend": "cyh_ort",
+      "Separation": {
+        "ModelPath": "D:\\VoiceFoundryAssets\\models\\separation\\htdemucs\\htdemucs.onnx",
+        "TimeoutSeconds": 7200,
+        "Target": "vocals"
+      },
+      "VadBackend": "energy",
+      "VadSampleRate": 44100,
+      "VadThreshold": 0.02,
+      "DiarizationBackend": "community1_onnx",
+      "Diarization": {
+        "SegmentationModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\segmentation-community-1.onnx",
+        "EmbeddingModelPath": "D:\\VoiceFoundryAssets\\models\\diarization\\community-1\\embedding_model.onnx",
+        "EmbeddingDistanceThreshold": 0.7046,
+        "ExpectedSpeakerCount": 2,
+        "MinimumSpeakerCount": 1,
+        "MaximumSpeakerCount": 12,
+        "ExecutionProfile": "cpu",
+        "ExecutionProfiles": {
+          "cpu": {
+            "DisplayName": "CPU baseline",
+            "Provider": "cpu"
+          }
+        }
+      },
+      "SpeakerIdentification": {
+        "ModelPath": "D:\\VoiceFoundryAssets\\models\\speaker-identification\\ecapa\\ecapa-speaker-v1.onnx",
+        "EnrollmentAudioPaths": [
+          "D:\\VoiceFoundryAssets\\enrollment\\target-01.wav",
+          "D:\\VoiceFoundryAssets\\enrollment\\target-02.wav"
+        ],
+        "TargetSpeaker": "target",
+        "Threshold": 0.25
+      },
+      "Transcription": {
+        "ModelPath": "D:\\VoiceFoundryAssets\\models\\transcription\\whisper-large-v3-turbo",
+        "Language": "ja",
+        "BatchSize": 4,
+        "MaxTokens": 128,
+        "CheckpointDirectory": "D:\\VoiceFoundryData\\pipeline\\.checkpoints\\transcription"
+      },
+      "Alignment": {
+        "Backend": "proportional"
+      },
+      "Quality": {
+        "MinimumDurationSeconds": 0.5,
+        "MaximumDurationSeconds": 20.0,
+        "MinimumSnrDb": null,
+        "RequireTranscript": true,
+        "RejectOverlap": true,
+        "RequireSpeakerMatch": true
+      }
+    },
+    "Pipeline": {
+      "OutputPath": "D:\\VoiceFoundryData\\pipeline",
+      "MaximumAutomaticStage": "Quality"
+    },
+    "Validation": {
+      "LatestM7ReportPath": "D:\\VoiceFoundryEvidence\\m7-report.json"
+    },
+    "Export": {
+      "OutputPath": "D:\\VoiceFoundryData\\datasets"
+    }
+  }
+}

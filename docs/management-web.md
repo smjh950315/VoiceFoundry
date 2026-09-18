@@ -2,6 +2,10 @@
 
 `VoiceFoundry.Web` is the management host for source media, pipeline jobs, and dataset readiness.
 
+See the [configuration reference](configuration.md) for the complete key list,
+source precedence, path rules, provider profiles, and copyable development and
+Quality-stage examples.
+
 ## Run locally
 
 ```powershell
@@ -34,7 +38,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Health and readiness endpoints
 - Development bypass and production cookie authentication
 
-The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The default Web profile deliberately stops automatic jobs after development single-speaker diarization, preserving the current no-model setup. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
+The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 
 Load a complete local or deployment profile from one JSON file with `--voicefoundry-config`. Environment variables and explicit command-line configuration keys retain higher precedence than values in that file:
 

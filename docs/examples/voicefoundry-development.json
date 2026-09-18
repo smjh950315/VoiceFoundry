@@ -1,0 +1,45 @@
+{
+  "VoiceFoundry": {
+    "DatabasePath": "App_Data/voicefoundry.db",
+    "UploadPath": "App_Data/uploads",
+    "MaxUploadBytes": 2147483648,
+    "Onnx": {
+      "Default": {
+        "Provider": "cpu"
+      },
+      "Profiles": {}
+    },
+    "Processing": {
+      "EnableSeparation": false,
+      "VadBackend": "energy",
+      "VadSampleRate": 44100,
+      "VadThreshold": 0.02,
+      "DiarizationBackend": "single_speaker",
+      "Diarization": {
+        "ExpectedSpeakerCount": 1,
+        "MinimumSpeakerCount": 1,
+        "MaximumSpeakerCount": 1
+      },
+      "Alignment": {
+        "Backend": "proportional"
+      },
+      "Quality": {
+        "MinimumDurationSeconds": 0.5,
+        "MaximumDurationSeconds": 20.0,
+        "RequireTranscript": true,
+        "RejectOverlap": true,
+        "RequireSpeakerMatch": true
+      }
+    },
+    "Pipeline": {
+      "OutputPath": "App_Data/pipeline",
+      "MaximumAutomaticStage": "Diarize"
+    },
+    "Validation": {
+      "LatestM7ReportPath": ""
+    },
+    "Export": {
+      "OutputPath": "App_Data/datasets"
+    }
+  }
+}
