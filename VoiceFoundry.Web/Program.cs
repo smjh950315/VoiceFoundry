@@ -127,7 +127,7 @@ public static class Program
     }
 
     internal static bool IsAuthenticationRequired(IWebHostEnvironment environment, IConfiguration configuration) =>
-        !environment.IsDevelopment() ||
+        (!environment.IsDevelopment() && !environment.IsEnvironment("local")) ||
         bool.TryParse(
             configuration["VoiceFoundry:RequireAuthentication"] ?? configuration["VoiceFoundry:Web:RequireAuthentication"],
             out var required) && required;

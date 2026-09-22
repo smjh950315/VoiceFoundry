@@ -10,7 +10,7 @@ VoiceFoundry has two configuration shapes. They are intentionally separate.
 
 | Use case | JSON shape | Example |
 | --- | --- | --- |
-| Web management host | Standard `appsettings.json`, environment-specific appsettings, and optional structured overlays | [`VoiceFoundry.Web/appsettings.json`](../VoiceFoundry.Web/appsettings.json), [`VoiceFoundry.Web/appsettings.Development.json`](../VoiceFoundry.Web/appsettings.Development.json) |
+| Web management host | Standard `appsettings.json`, environment-specific appsettings, and optional structured overlays | [`VoiceFoundry.Web/appsettings.json`](../VoiceFoundry.Web/appsettings.json), [`VoiceFoundry.Web/appsettings.Development.json`](../VoiceFoundry.Web/appsettings.Development.json), [`VoiceFoundry.Web/appsettings.local.json`](../VoiceFoundry.Web/appsettings.local.json) |
 | `--run-pipeline` | Portable base plus an optional structured overlay below `VoiceFoundry` | [`voicefoundry.base.json`](../config/voicefoundry.base.json), [`quality.example.json`](../config/profiles/quality.example.json) |
 | Direct single-stage App commands such as `--vad-audio` and `--diarize-smoke` | Flat `VoiceFoundryHostOptions` JSON | [`python-backends.json`](examples/python-backends.json), [`m3-diarization.json`](examples/m3-diarization.json) |
 
@@ -82,6 +82,27 @@ This profile is suitable for exercising upload, extraction, energy VAD, the
 durable job queue, and management pages. `single_speaker` is a deterministic
 development provider, not a real multi-speaker diarization model.
 
+## Local all-properties profile
+
+`appsettings.local.json` lists every supported structured Web setting so local
+backend, model, execution-provider, stage, and quality experiments can be made
+in one place. Its checked-in defaults remain model-free, keep authentication
+off, use CPU, and write below `App_Data/local`. Empty model, executable,
+enrollment, password, and validation-report values are intentional placeholders.
+Do not put secrets in this file.
+
+Use the dedicated launch profile:
+
+```powershell
+dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj `
+  --launch-profile VoiceFoundry.Web.Local
+```
+
+Equivalently, set `$env:ASPNETCORE_ENVIRONMENT = "local"`. The lowercase
+environment name intentionally matches the lowercase filename on
+case-sensitive systems. The Local environment is for workstation testing only;
+do not use it for deployment.
+
 ## Complete Quality profile for App or private overlays
 
 The Web production appsettings already selects this pipeline. For
@@ -131,7 +152,7 @@ dotnet run --project VoiceFoundry.App -- `
 | `Pipeline:MaximumAutomaticStage` | `Diarize` | One of `Extract`, `Separate`, `Vad`, `Diarize`, `SpeakerIdentification`, `Transcribe`, `Align`, or `Quality`. |
 | `Storage:DatasetOutputPath` | `App_Data/datasets` | Authorized dataset packages. The directory or its parent must be writable. |
 | `Validation:LatestM7ReportPath` | unset | Optional M7 JSON report shown by the Readiness and Validation pages. It does not make runtime readiness pass or fail. |
-| `Web:RequireAuthentication` | `false` in Development | Forces authentication in Development when `true`. Non-Development environments always require authentication. |
+| `Web:RequireAuthentication` | `false` in Development and Local | Forces authentication in Development or Local when `true`. Other environments always require authentication. |
 | `Web:AdminPassword` | unset | Required for an interactive production login. Supply it as the `VoiceFoundry__Web__AdminPassword` environment variable, never in committed JSON. |
 
 Production example:
@@ -145,7 +166,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
 ```
 
 `/health/live` and `/health/ready` remain anonymous. All catalog and management
-pages require the management cookie outside Development.
+pages require the management cookie outside Development and Local.
 
 ## ONNX execution providers
 

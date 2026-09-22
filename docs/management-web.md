@@ -9,15 +9,20 @@ Quality-stage examples.
 ## Run locally
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = "Development"
-dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
+dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj `
+  --launch-profile VoiceFoundry.Web.Local
 ```
 
-The development environment serves the pages without login. The database defaults to `App_Data\voicefoundry.db` beside the Web host output. Uploads are configured under `App_Data\uploads`, and pipeline artifacts under `App_Data\pipeline`, with a default 2 GiB request limit. Override them with `VoiceFoundry__Storage__DatabasePath` / `VoiceFoundry__Storage__UploadPath` / `VoiceFoundry__Storage__PipelineOutputPath` / `VoiceFoundry__Web__MaxUploadBytes`, or use the corresponding colon-delimited JSON keys.
+The Local environment loads `VoiceFoundry.Web/appsettings.local.json`, serves
+the pages without login, and exposes every supported structured Web setting in
+one editable file. Its database, uploads, pipeline artifacts, and datasets are
+isolated below `App_Data\local`, with a default 2 GiB request limit. Keep empty
+model and executable paths until the related backend is selected, and never
+commit passwords or other secrets.
 
 ## Production access
 
-Outside Development, Razor pages require the management cookie. Configure the administrator password through an environment variable; do not commit it to JSON configuration:
+Outside Development and Local, Razor pages require the management cookie. Configure the administrator password through an environment variable; do not commit it to JSON configuration:
 
 ```powershell
 $env:VoiceFoundry__Web__AdminPassword = "change-this-before-use"
@@ -36,11 +41,14 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Authorized idempotent WAV dataset export and exported-dataset catalog
 - Representative-validation review with exact-interval playback, M4 error decomposition, and recognized/reference transcript comparison
 - Health and readiness endpoints
-- Development bypass and production cookie authentication
+- Development/Local bypass and production cookie authentication
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 
-Load a local or deployment overlay from one JSON file with `--voicefoundry-config`. It is merged over the portable base; environment variables and explicit command-line configuration keys retain higher precedence:
+Load an additional local or deployment overlay from one JSON file with
+`--voicefoundry-config`. It is merged over the active appsettings profile;
+environment variables and explicit command-line configuration keys retain
+higher precedence:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
