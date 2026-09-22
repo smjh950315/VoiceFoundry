@@ -151,7 +151,7 @@ dotnet run --project VoiceFoundry.App -- --diarize-smoke <database-path> <worksp
 
 The optional JSON configuration selects the diarization backend/model and speaker-count expectations. For Community-1, a mismatch is recorded as a non-fatal review diagnostic and processing continues with the detected speakers. `single_speaker` is intentionally not a real diarization model.
 
-M4 adds an explicit `community1_onnx` backend for the two-model Community-1 ONNX conversion: `segmentation-community-1.onnx` detects powerset speaker activity and `embedding_model.onnx` produces 256-value speaker embeddings. The adapter runs overlapping 10-second segmentation windows at a one-second stride, clusters and refines normalized embeddings, then reconstructs one frame-level global timeline using the averaged active-speaker count before it emits overlap labels. It also owns audio normalization, 80-bin filter-bank extraction, JSON output, and the existing SQLite persistence path. Model files are never discovered implicitly:
+M4 adds an explicit `community1_onnx` backend for the two-model Community-1 ONNX conversion: `segmentation-community-1.onnx` detects powerset speaker activity and `embedding_model.onnx` produces 256-value speaker embeddings. The adapter runs overlapping 10-second segmentation windows at a one-second stride, computes each window's full 80-bin filter bank once, selects non-overlapping speaker frames with the segmentation mask, sends the resulting dynamic-length features to the embedding model, clusters the normalized embeddings, and reconstructs one frame-level global timeline using the averaged active-speaker count before it emits overlap labels. Community-1 segmentation owns M4 speech activity; upstream M2 VAD intervals remain persisted pipeline evidence but do not hard-trim M4 output, matching the official pipeline boundary and avoiding irreversible missed speech. The adapter also owns audio normalization, JSON output, and the existing SQLite persistence path. Model files are never discovered implicitly:
 
 ```powershell
 dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-audio <source-media> <output-directory> <database-path> <segmentation-model-path> <embedding-model-path>
@@ -248,8 +248,11 @@ Use `scripts/Run-Community1Reference.ps1` to generate an official pyannote Commu
   -PipelineDirectory D:\models\pyannote-speaker-diarization-community-1 `
   -AudioPath D:\cases\meeting.wav `
   -OutputDirectory D:\cases\meeting-community1-reference `
-  -Device cpu
+  -Device cpu `
+  -TrustPipelineCheckpoints
 ```
+
+`-TrustPipelineCheckpoints` opts this one process into legacy pickle-backed loading for the explicitly supplied local pipeline, which current PyTorch requires for the official Community-1 checkpoints. Use it only for assets obtained from the trusted official repository. The reference runner loads audio into a waveform with `soundfile`, avoiding a deployment dependency on TorchCodec-compatible full-shared FFmpeg DLLs, and records both choices in provenance.
 
 After producing schema-v3 M7 reports for two or more transcription variants, use `scripts/Compare-M7TranscriptionReports.ps1` for model/configuration selection. It compares only `calibration` cases, requires the validation set/profile and all non-transcription artifact hashes to match, ranks time-constrained CER before boundary-independent CER and empty-transcript rate, and records that locked-test cases were not used for selection. Run the selected variant once on the locked-test split only after the choice is frozen.
 

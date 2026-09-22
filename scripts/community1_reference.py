@@ -29,6 +29,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-speakers", type=int)
     parser.add_argument("--min-speakers", type=int)
     parser.add_argument("--max-speakers", type=int)
+    parser.add_argument(
+        "--trust-pipeline-checkpoints",
+        action="store_true",
+        help=(
+            "Allow legacy pickle-backed checkpoint loading for an explicitly trusted "
+            "local pipeline. Required by current PyTorch for official Community-1 files."
+        ),
+    )
     parser.add_argument("--force", action="store_true")
     return parser.parse_args()
 
@@ -176,6 +184,8 @@ def main() -> int:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["PYANNOTE_METRICS_ENABLED"] = "0"
+    if args.trust_pipeline_checkpoints:
+        os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"] = "1"
 
     pyannote_version = package_version("pyannote.audio")
     if pyannote_version is None or parse_major(pyannote_version) < 4:
@@ -184,6 +194,7 @@ def main() -> int:
             "in the explicitly selected Python environment."
         )
 
+    import soundfile
     import torch
     from pyannote.audio import Pipeline
 
@@ -204,7 +215,13 @@ def main() -> int:
         )
         if value is not None
     }
-    result = pipeline(str(audio_path), **call_options)
+    samples, sample_rate = soundfile.read(
+        str(audio_path), dtype="float32", always_2d=True
+    )
+    waveform = torch.from_numpy(samples.T.copy())
+    result = pipeline(
+        {"waveform": waveform, "sample_rate": int(sample_rate)}, **call_options
+    )
     elapsed_seconds = time.perf_counter() - started
     if not hasattr(result, "speaker_diarization") or not hasattr(
         result, "exclusive_speaker_diarization"
@@ -241,6 +258,8 @@ def main() -> int:
             "pyannote_audio": pyannote_version,
             "torch": package_version("torch"),
             "device": args.device,
+            "audio_loader": "soundfile-waveform",
+            "trusted_checkpoint_loading": args.trust_pipeline_checkpoints,
         },
         "speaker_constraints": call_options,
         "speaker_mapping": speaker_map,

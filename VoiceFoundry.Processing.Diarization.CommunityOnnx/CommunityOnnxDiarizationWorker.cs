@@ -17,8 +17,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private const int SegmentationStride = 16_000;
     private const int SegmentationFrames = 589;
     private const int PowersetClasses = 7;
-    private const int EmbeddingFrames = 500;
-    private const int EmbeddingSamples = 80_240;
+    private const int EmbeddingFeatureFrames = 998;
     private const int EmbeddingSize = 256;
     private const int MinimumEmbeddingSamples = SampleRate * 2;
     private const double MergeGapSeconds = 0.001;
@@ -71,24 +70,16 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             ValidateSegmentationModel(segmentation);
             ValidateEmbeddingModel(embedding);
 
-            if (arguments.SpeechIntervals.Count == 0)
-            {
-                var emptyTurns = Array.Empty<SpeakerTurn>();
-                return await WriteResultAsync(
-                    arguments,
-                    emptyTurns,
-                    AssessSpeakerCount(emptyTurns, arguments),
-                    cancellationToken).ConfigureAwait(false);
-            }
-
-            var detection = DetectTracks(segmentation, samples, arguments.SpeechIntervals, cancellationToken);
-            var embeddedTracks = EmbedTracks(embedding, detection.Tracks, cancellationToken);
+            // Community-1 segmentation is the M4 speech-activity authority. Upstream
+            // VAD remains a persisted M2 artifact, but using it as a hard gate here
+            // irreversibly removes speech that the diarization model can detect.
+            var detection = DetectTracks(segmentation, samples, cancellationToken);
+            var embeddedTracks = EmbedTracks(embedding, detection.Tracks, samples, cancellationToken);
             Cluster(embeddedTracks, arguments.EmbeddingDistanceThreshold);
             var turns = BuildTurns(
                 embeddedTracks,
                 detection.Frames,
-                samples.Length / (double)SampleRate,
-                arguments.SpeechIntervals);
+                samples.Length / (double)SampleRate);
             return await WriteResultAsync(
                 arguments,
                 turns,
@@ -171,7 +162,6 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static DetectionResult DetectTracks(
         CyhOrtModelSession session,
         float[] samples,
-        IReadOnlyList<SpeechInterval> speechIntervals,
         CancellationToken cancellationToken)
     {
         var tracks = new List<LocalTrack>();
@@ -197,7 +187,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 throw new InvalidDataException("The segmentation output has an unexpected element count.");
 
             var windowTracks = Enumerable.Range(0, 3)
-                .Select(_ => new LocalTrack(windowIndex))
+                .Select(_ => new LocalTrack(windowIndex, frames))
                 .ToArray();
             for (var frame = 0; frame < frames; frame++)
             {
@@ -205,30 +195,23 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 var activeSpeakers = PowersetSpeakers[classIndex];
                 var frameStart = start / (double)SampleRate + frame * (SegmentationSamples / (double)SampleRate) / frames;
                 var frameEnd = start / (double)SampleRate + (frame + 1) * (SegmentationSamples / (double)SampleRate) / frames;
-                if (!OverlapsSpeech(frameStart, frameEnd, speechIntervals))
-                    continue;
-
                 detectedFrames.Add(new DetectedFrame(windowIndex, frame, activeSpeakers.Length));
                 if (activeSpeakers.Length == 0)
                     continue;
 
-                var audioStart = Math.Clamp(start + (int)Math.Round(frame * SegmentationSamples / (double)frames), 0, samples.Length);
-                var audioEnd = Math.Clamp(start + (int)Math.Round((frame + 1) * SegmentationSamples / (double)frames), audioStart, samples.Length);
                 foreach (var localSpeaker in activeSpeakers)
                 {
                     var track = windowTracks[localSpeaker];
                     track.Segments.Add(new TrackSegment(frame, frameStart, frameEnd));
                     if (activeSpeakers.Length == 1)
-                    {
-                        for (var sample = audioStart; sample < audioEnd; sample++)
-                            track.SoloAudio.Add(samples[sample]);
-                    }
+                        track.CleanActivity[frame] = true;
                 }
             }
 
             foreach (var track in windowTracks)
             {
-                if (track.SoloAudio.Count >= MinimumEmbeddingSamples && track.Segments.Count > 0)
+                var cleanSamples = track.CleanActivity.Count(active => active) * SegmentationSamples / frames;
+                if (cleanSamples >= MinimumEmbeddingSamples && track.Segments.Count > 0)
                     tracks.Add(track);
             }
         }
@@ -239,20 +222,29 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static IReadOnlyList<EmbeddedTrack> EmbedTracks(
         CyhOrtModelSession session,
         IReadOnlyList<LocalTrack> tracks,
+        float[] samples,
         CancellationToken cancellationToken)
     {
         var embedded = new List<EmbeddedTrack>(tracks.Count);
-        var inputShape = new long[] { 1, EmbeddingFrames, 80 };
+        var cachedWindowIndex = -1;
+        float[]? windowFeatures = null;
         foreach (var track in tracks)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var audio = new float[EmbeddingSamples];
-            var copyLength = Math.Min(audio.Length, track.SoloAudio.Count);
-            var copyStart = Math.Max(0, (track.SoloAudio.Count - copyLength) / 2);
-            for (var index = 0; index < copyLength; index++)
-                audio[index] = track.SoloAudio[copyStart + index];
+            if (windowFeatures is null || cachedWindowIndex != track.WindowIndex)
+            {
+                var window = new float[SegmentationSamples];
+                var start = track.WindowIndex * SegmentationStride;
+                Array.Copy(samples, start, window, 0, Math.Min(window.Length, samples.Length - start));
+                windowFeatures = KaldiFilterBank.Compute(window, EmbeddingFeatureFrames);
+                cachedWindowIndex = track.WindowIndex;
+            }
 
-            var features = KaldiFilterBank.Compute(audio, EmbeddingFrames);
+            var features = SelectMaskedFeatureFrames(
+                windowFeatures,
+                EmbeddingFeatureFrames,
+                track.CleanActivity);
+            var inputShape = new long[] { 1, features.Length / 80, 80 };
             var result = session.RunFloat32(features, inputShape);
             if (result.Data.Length < EmbeddingSize)
                 throw new InvalidDataException("The embedding output has fewer than 256 values.");
@@ -262,6 +254,37 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             embedded.Add(new EmbeddedTrack(track.WindowIndex, track.Segments, vector));
         }
         return embedded;
+    }
+
+    internal static float[] SelectMaskedFeatureFrames(
+        float[] features,
+        int featureFrameCount,
+        IReadOnlyList<bool> activity)
+    {
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(activity);
+        if (featureFrameCount <= 0 || features.Length != featureFrameCount * 80)
+            throw new ArgumentException("Feature data must contain exactly 80 values per frame.", nameof(features));
+        if (activity.Count == 0)
+            throw new ArgumentException("At least one activity frame is required.", nameof(activity));
+
+        var selectedFrameCount = Enumerable.Range(0, featureFrameCount)
+            .Count(frame => activity[Math.Min(activity.Count - 1, frame * activity.Count / featureFrameCount)]);
+        if (selectedFrameCount == 0)
+            throw new InvalidDataException("The speaker mask did not select any embedding feature frames.");
+
+        var selected = new float[selectedFrameCount * 80];
+        var destination = 0;
+        for (var frame = 0; frame < featureFrameCount; frame++)
+        {
+            var activityFrame = Math.Min(activity.Count - 1, frame * activity.Count / featureFrameCount);
+            if (!activity[activityFrame])
+                continue;
+
+            Array.Copy(features, frame * 80, selected, destination, 80);
+            destination += 80;
+        }
+        return selected;
     }
 
     private static List<SpeakerCluster> Cluster(IReadOnlyList<EmbeddedTrack> tracks, double distanceThreshold)
@@ -366,8 +389,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static IReadOnlyList<SpeakerTurn> BuildTurns(
         IReadOnlyList<EmbeddedTrack> tracks,
         IReadOnlyList<DetectedFrame> detectedFrames,
-        double audioDuration,
-        IReadOnlyList<SpeechInterval> speechIntervals)
+        double audioDuration)
     {
         if (tracks.Count == 0 || detectedFrames.Count == 0)
             return Array.Empty<SpeakerTurn>();
@@ -425,7 +447,6 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
 
         var raw = reconstructed
             .SelectMany(pair => MergeSegments(pair.Value, pair.Key))
-            .Where(turn => OverlapsSpeech(turn.StartSeconds, turn.EndSeconds, speechIntervals))
             .OrderBy(turn => turn.StartSeconds)
             .ThenBy(turn => turn.Speaker, StringComparer.Ordinal)
             .ToList();
@@ -530,9 +551,6 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         };
     }
 
-    private static bool OverlapsSpeech(double start, double end, IReadOnlyList<SpeechInterval> intervals) =>
-        intervals.Any(interval => Math.Min(end, interval.EndSeconds) - Math.Max(start, interval.StartSeconds) > 0.01);
-
     private static int ArgMax(float[] values, int offset, int length)
     {
         var best = offset;
@@ -561,11 +579,11 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         return result;
     }
 
-    private sealed class LocalTrack(int windowIndex)
+    private sealed class LocalTrack(int windowIndex, int frameCount)
     {
         public int WindowIndex { get; } = windowIndex;
         public List<TrackSegment> Segments { get; } = new();
-        public List<float> SoloAudio { get; } = new();
+        public bool[] CleanActivity { get; } = new bool[frameCount];
     }
 
     private sealed class EmbeddedTrack(

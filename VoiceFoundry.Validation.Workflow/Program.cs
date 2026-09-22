@@ -27,6 +27,7 @@ internal static class Program
         {
             VerifyOnnxSessionPolicy();
             VerifySharedAudioResampling();
+            VerifyMaskedEmbeddingFeatures();
             VerifySpeakerCountAdvisory();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
@@ -225,6 +226,26 @@ internal static class Program
             turns,
             arguments with { ExpectedSpeakerCount = 2, MaximumSpeakerCount = 2 });
         Assert(matchingDiagnostics.Count == 0, "A matching speaker count produced an advisory.");
+    }
+
+    private static void VerifyMaskedEmbeddingFeatures()
+    {
+        var features = new float[4 * 80];
+        for (var frame = 0; frame < 4; frame++)
+        {
+            for (var mel = 0; mel < 80; mel++)
+                features[frame * 80 + mel] = frame;
+        }
+
+        var selected = CommunityOnnxDiarizationWorker.SelectMaskedFeatureFrames(
+            features,
+            featureFrameCount: 4,
+            activity: new[] { true, false });
+
+        Assert(selected.Length == 2 * 80, "Masked embedding feature selection returned the wrong frame count.");
+        Assert(
+            selected.Take(80).All(value => value == 0f) && selected.Skip(80).All(value => value == 1f),
+            "Masked embedding feature selection did not use nearest-neighbor activity expansion.");
     }
 
     private static async Task VerifyDatabaseSchemaVersionAsync(string root)

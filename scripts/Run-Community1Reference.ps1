@@ -24,6 +24,8 @@ param(
     [ValidateRange(1, 128)]
     [Nullable[int]] $MaxSpeakers,
 
+    [switch] $TrustPipelineCheckpoints,
+
     [switch] $Force
 )
 
@@ -79,6 +81,9 @@ if ($null -ne $MaxSpeakers) {
 }
 if ($Force) {
     $arguments += '--force'
+}
+if ($TrustPipelineCheckpoints) {
+    $arguments += '--trust-pipeline-checkpoints'
 }
 
 Write-Host 'Running the official Community-1 reference entirely from the selected local environment.' -ForegroundColor Cyan
