@@ -12,6 +12,8 @@ param(
     [Parameter(Mandatory)]
     [string] $OutputDirectory,
 
+    [string] $DiagnosticsPath = '',
+
     [ValidateSet('cpu', 'cuda')]
     [string] $Device = 'cpu',
 
@@ -78,6 +80,9 @@ if ($null -ne $MinSpeakers) {
 }
 if ($null -ne $MaxSpeakers) {
     $arguments += @('--max-speakers', [string]$MaxSpeakers)
+}
+if (-not [string]::IsNullOrWhiteSpace($DiagnosticsPath)) {
+    $arguments += @('--diagnostics-path', [IO.Path]::GetFullPath($DiagnosticsPath))
 }
 if ($Force) {
     $arguments += '--force'

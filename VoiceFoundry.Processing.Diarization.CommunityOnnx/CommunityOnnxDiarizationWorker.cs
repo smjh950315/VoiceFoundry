@@ -34,15 +34,24 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOnnxSessionFactory _sessionFactory;
+    private readonly CommunityOnnxDiagnosticOptions _diagnostics;
 
     public CommunityOnnxDiarizationWorker()
-        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly), null)
     {
     }
 
     public CommunityOnnxDiarizationWorker(IOnnxSessionFactory sessionFactory)
+        : this(sessionFactory, null)
+    {
+    }
+
+    public CommunityOnnxDiarizationWorker(
+        IOnnxSessionFactory sessionFactory,
+        CommunityOnnxDiagnosticOptions? diagnostics)
     {
         _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+        _diagnostics = diagnostics ?? new CommunityOnnxDiagnosticOptions();
     }
 
     public string Name => "diarization.community1-onnx";
@@ -58,28 +67,70 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
         try
         {
             ValidateArguments(arguments);
-            var samples = Load16KMono(arguments.InputAudio.Path);
-            using var segmentation = _sessionFactory.Create(
-                arguments.SegmentationModelPath!,
-                OnnxSessionProfiles.DiarizationSegmentation,
-                "VoiceFoundry.DiarizationSegmentation");
-            using var embedding = _sessionFactory.Create(
-                arguments.EmbeddingModelPath!,
-                OnnxSessionProfiles.DiarizationEmbedding,
-                "VoiceFoundry.DiarizationEmbedding");
-            ValidateSegmentationModel(segmentation);
-            ValidateEmbeddingModel(embedding);
+            DetectionResult detection;
+            IReadOnlyList<EmbeddedTrack> embeddedTracks;
+            double audioDuration;
+            if (!string.IsNullOrWhiteSpace(_diagnostics.ReplayEmbeddingCachePath))
+            {
+                var cache = await CommunityOnnxEmbeddingCache.LoadAsync(
+                    _diagnostics.ReplayEmbeddingCachePath,
+                    arguments.InputAudio.Path,
+                    cancellationToken).ConfigureAwait(false);
+                (detection, embeddedTracks) = RestoreCache(cache);
+                audioDuration = cache.AudioDurationSeconds;
+            }
+            else
+            {
+                var samples = Load16KMono(arguments.InputAudio.Path);
+                using var segmentation = _sessionFactory.Create(
+                    arguments.SegmentationModelPath!,
+                    OnnxSessionProfiles.DiarizationSegmentation,
+                    "VoiceFoundry.DiarizationSegmentation");
+                using var embedding = _sessionFactory.Create(
+                    arguments.EmbeddingModelPath!,
+                    OnnxSessionProfiles.DiarizationEmbedding,
+                    "VoiceFoundry.DiarizationEmbedding");
+                ValidateSegmentationModel(segmentation);
+                ValidateEmbeddingModel(embedding);
 
-            // Community-1 segmentation is the M4 speech-activity authority. Upstream
-            // VAD remains a persisted M2 artifact, but using it as a hard gate here
-            // irreversibly removes speech that the diarization model can detect.
-            var detection = DetectTracks(segmentation, samples, cancellationToken);
-            var embeddedTracks = EmbedTracks(embedding, detection.Tracks, samples, cancellationToken);
-            Cluster(embeddedTracks, arguments.EmbeddingDistanceThreshold);
+                // Community-1 segmentation is the M4 speech-activity authority. Upstream
+                // VAD remains a persisted M2 artifact, but using it as a hard gate here
+                // irreversibly removes speech that the diarization model can detect.
+                detection = DetectTracks(segmentation, samples, cancellationToken);
+                embeddedTracks = EmbedTracks(embedding, detection.Tracks, samples, cancellationToken);
+                audioDuration = samples.Length / (double)SampleRate;
+                if (!string.IsNullOrWhiteSpace(_diagnostics.WriteEmbeddingCachePath))
+                {
+                    var cache = await CreateCacheAsync(
+                        arguments,
+                        detection,
+                        embeddedTracks,
+                        audioDuration,
+                        cancellationToken).ConfigureAwait(false);
+                    await cache.WriteAsync(_diagnostics.WriteEmbeddingCachePath, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(_diagnostics.ClusterAssignmentsPath))
+            {
+                if (string.IsNullOrWhiteSpace(_diagnostics.ReplayEmbeddingCachePath))
+                    throw new InvalidOperationException("External cluster assignments require ReplayEmbeddingCachePath.");
+                var assignments = await CommunityOnnxClusterAssignments.LoadAsync(
+                    _diagnostics.ClusterAssignmentsPath,
+                    _diagnostics.ReplayEmbeddingCachePath,
+                    embeddedTracks.Count,
+                    cancellationToken).ConfigureAwait(false);
+                for (var index = 0; index < embeddedTracks.Count; index++)
+                    embeddedTracks[index].ClusterIndex = assignments.Assignments[index];
+            }
+            else
+            {
+                Cluster(embeddedTracks, arguments.EmbeddingDistanceThreshold);
+            }
             var turns = BuildTurns(
                 embeddedTracks,
                 detection.Frames,
-                samples.Length / (double)SampleRate);
+                audioDuration);
             return await WriteResultAsync(
                 arguments,
                 turns,
@@ -254,6 +305,69 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             embedded.Add(new EmbeddedTrack(track.WindowIndex, track.Segments, vector));
         }
         return embedded;
+    }
+
+    private static async Task<CommunityOnnxEmbeddingCache> CreateCacheAsync(
+        DiarizationArguments arguments,
+        DetectionResult detection,
+        IReadOnlyList<EmbeddedTrack> embeddedTracks,
+        double audioDuration,
+        CancellationToken cancellationToken)
+    {
+        var hashTasks = new[]
+        {
+            CommunityOnnxEmbeddingCache.HashFileAsync(arguments.InputAudio.Path, cancellationToken),
+            CommunityOnnxEmbeddingCache.HashFileAsync(arguments.SegmentationModelPath!, cancellationToken),
+            CommunityOnnxEmbeddingCache.HashFileAsync(arguments.EmbeddingModelPath!, cancellationToken),
+        };
+        await Task.WhenAll(hashTasks).ConfigureAwait(false);
+
+        var windowCount = detection.Frames.Count == 0 ? 0 : detection.Frames.Max(frame => frame.WindowIndex) + 1;
+        var countsByWindow = new byte[windowCount][];
+        foreach (var window in detection.Frames.GroupBy(frame => frame.WindowIndex))
+        {
+            var frameCount = window.Max(frame => frame.FrameIndex) + 1;
+            var counts = new byte[frameCount];
+            foreach (var frame in window)
+                counts[frame.FrameIndex] = checked((byte)frame.ActiveSpeakerCount);
+            countsByWindow[window.Key] = counts;
+        }
+
+        return new CommunityOnnxEmbeddingCache
+        {
+            AudioSha256 = hashTasks[0].Result,
+            SegmentationModelSha256 = hashTasks[1].Result,
+            EmbeddingModelSha256 = hashTasks[2].Result,
+            AudioDurationSeconds = audioDuration,
+            ActiveSpeakerCountsByWindow = countsByWindow,
+            Tracks = embeddedTracks.Select(track => new CommunityOnnxCachedTrack
+            {
+                WindowIndex = track.WindowIndex,
+                SegmentFrameIndices = track.Segments.Select(segment => segment.FrameIndex).ToArray(),
+                Embedding = track.Embedding.ToArray(),
+            }).ToArray(),
+        };
+    }
+
+    private static (DetectionResult Detection, IReadOnlyList<EmbeddedTrack> Tracks) RestoreCache(
+        CommunityOnnxEmbeddingCache cache)
+    {
+        var frames = cache.ActiveSpeakerCountsByWindow
+            .SelectMany((window, windowIndex) => window.Select((count, frameIndex) =>
+                new DetectedFrame(windowIndex, frameIndex, count)))
+            .ToArray();
+        var tracks = cache.Tracks.Select(track =>
+        {
+            var frameDuration = SegmentationSamples / (double)SampleRate /
+                cache.ActiveSpeakerCountsByWindow[track.WindowIndex].Length;
+            var windowStart = track.WindowIndex * SegmentationStride / (double)SampleRate;
+            var segments = track.SegmentFrameIndices.Select(frame => new TrackSegment(
+                frame,
+                windowStart + frame * frameDuration,
+                windowStart + (frame + 1) * frameDuration)).ToArray();
+            return new EmbeddedTrack(track.WindowIndex, segments, track.Embedding.ToArray());
+        }).ToArray();
+        return (new DetectionResult(Array.Empty<LocalTrack>(), frames), tracks);
     }
 
     internal static float[] SelectMaskedFeatureFrames(

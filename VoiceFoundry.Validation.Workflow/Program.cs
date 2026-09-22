@@ -27,6 +27,7 @@ internal static class Program
         {
             VerifyOnnxSessionPolicy();
             VerifySharedAudioResampling();
+            VerifyKaldiFilterBankParity();
             VerifyMaskedEmbeddingFeatures();
             VerifySpeakerCountAdvisory();
             var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
@@ -195,6 +196,43 @@ internal static class Program
         var resampled = WaveAudioReader.ResampleLinear(source, sourceRate, targetRate);
         Assert(resampled.Length == targetRate * seconds, "Long-audio resampling produced an incorrect sample count.");
         Assert(Math.Abs(resampled[^1] - source[^1]) < 0.001, "Long-audio resampling did not preserve the end of the waveform.");
+    }
+
+    private static void VerifyKaldiFilterBankParity()
+    {
+        var samples = new float[160_000];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            samples[index] = (float)(
+                0.2 * Math.Sin(2 * Math.PI * 440 * index / 16_000.0) +
+                0.05 * Math.Cos(2 * Math.PI * 997 * index / 16_000.0) +
+                0.00001 * (index % 101));
+        }
+
+        var features = KaldiFilterBank.Compute(samples, 998);
+        var probes = new (int Frame, int Mel, double Expected)[]
+        {
+            (0, 0, -2.893674850463867),
+            (0, 10, -2.9457597732543945),
+            (1, 79, -0.2016582489013672),
+            (123, 45, -1.3505420684814453),
+            (439, 9, -2.2222771644592285),
+            (700, 20, 0.3560018539428711),
+            (997, 0, 0.6567831039428711),
+            (997, 79, -0.7543306350708008),
+        };
+        foreach (var probe in probes)
+        {
+            var actual = features[probe.Frame * 80 + probe.Mel];
+            Assert(
+                Math.Abs(actual - probe.Expected) <= 0.0003,
+                $"Kaldi fbank parity failed at frame {probe.Frame}, mel {probe.Mel}: expected {probe.Expected:R}, got {actual:R}.");
+        }
+
+        var sumOfSquares = features.Sum(value => (double)value * value);
+        Assert(
+            Math.Abs(sumOfSquares - 45_875.95447070862) <= 0.1,
+            $"Kaldi fbank parity energy drifted: {sumOfSquares:R}.");
     }
 
     private static void VerifySpeakerCountAdvisory()

@@ -15,6 +15,9 @@ public sealed record VoiceFoundryHostOptions
     public string DiarizationBackend { get; init; } = "single_speaker";
     public string DiarizationModel { get; init; } = "development.single_speaker";
     public double DiarizationEmbeddingDistanceThreshold { get; init; } = 0.7046;
+    public string? DiarizationWriteEmbeddingCachePath { get; init; }
+    public string? DiarizationReplayEmbeddingCachePath { get; init; }
+    public string? DiarizationClusterAssignmentsPath { get; init; }
     public int? ExpectedSpeakerCount { get; init; } = 1;
     public int? MinimumSpeakerCount { get; init; } = 1;
     public int? MaximumSpeakerCount { get; init; } = 1;
@@ -48,6 +51,16 @@ public sealed record VoiceFoundryHostOptions
             throw new InvalidDataException("VAD duration settings cannot be negative.");
         if (DiarizationEmbeddingDistanceThreshold is <= 0 or >= 2)
             throw new InvalidDataException("Diarization embedding-distance threshold must be greater than 0 and less than 2.");
+        if (!string.IsNullOrWhiteSpace(DiarizationWriteEmbeddingCachePath) &&
+            !string.IsNullOrWhiteSpace(DiarizationReplayEmbeddingCachePath))
+        {
+            throw new InvalidDataException("Diarization cache capture and replay cannot be enabled together.");
+        }
+        if (!string.IsNullOrWhiteSpace(DiarizationClusterAssignmentsPath) &&
+            string.IsNullOrWhiteSpace(DiarizationReplayEmbeddingCachePath))
+        {
+            throw new InvalidDataException("Diarization cluster assignments require an explicit replay cache path.");
+        }
         if (SpeakerIdentificationThreshold is < -1 or > 1)
             throw new InvalidDataException("Speaker-identification threshold must be between -1 and 1.");
         if (!string.Equals(SpeakerIdentificationScoringMode, "turn", StringComparison.OrdinalIgnoreCase) &&

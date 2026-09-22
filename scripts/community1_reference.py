@@ -30,6 +30,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-speakers", type=int)
     parser.add_argument("--max-speakers", type=int)
     parser.add_argument(
+        "--diagnostics-path",
+        type=Path,
+        help="Optional NPZ output containing full segmentation and per-window embeddings.",
+    )
+    parser.add_argument(
         "--trust-pipeline-checkpoints",
         action="store_true",
         help=(
@@ -172,6 +177,8 @@ def main() -> int:
         "exclusive": output_directory / "exclusive-diarization.json",
         "provenance": output_directory / "provenance.json",
     }
+    if args.diagnostics_path is not None:
+        outputs["diagnostics"] = args.diagnostics_path.resolve()
     existing = [str(path) for path in outputs.values() if path.exists()]
     if existing and not args.force:
         raise FileExistsError(
@@ -196,6 +203,7 @@ def main() -> int:
 
     import soundfile
     import torch
+    import numpy as np
     from pyannote.audio import Pipeline
 
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -219,8 +227,25 @@ def main() -> int:
         str(audio_path), dtype="float32", always_2d=True
     )
     waveform = torch.from_numpy(samples.T.copy())
+    captured: dict[str, Any] = {}
+
+    def diagnostic_hook(step_name: str, artifact: Any, **kwargs: Any) -> None:
+        if args.diagnostics_path is None or artifact is None:
+            return
+        if step_name == "segmentation" and hasattr(artifact, "data"):
+            data = np.asarray(artifact.data)
+            if data.ndim == 3:
+                captured["segmentations"] = data.copy()
+                captured["segmentation_window"] = artifact.sliding_window
+        elif step_name == "embeddings":
+            data = np.asarray(artifact)
+            if data.ndim == 3:
+                captured["embeddings"] = data.copy()
+
     result = pipeline(
-        {"waveform": waveform, "sample_rate": int(sample_rate)}, **call_options
+        {"waveform": waveform, "sample_rate": int(sample_rate)},
+        hook=diagnostic_hook if args.diagnostics_path is not None else None,
+        **call_options,
     )
     elapsed_seconds = time.perf_counter() - started
     if not hasattr(result, "speaker_diarization") or not hasattr(
@@ -272,6 +297,28 @@ def main() -> int:
         },
     }
     write_json(outputs["provenance"], provenance)
+    if args.diagnostics_path is not None:
+        if "segmentations" not in captured or "embeddings" not in captured:
+            raise RuntimeError("The official pipeline did not expose segmentation and embedding diagnostics.")
+        diagnostics_path = outputs["diagnostics"]
+        diagnostics_path.parent.mkdir(parents=True, exist_ok=True)
+        window = captured["segmentation_window"]
+        np.savez_compressed(
+            diagnostics_path,
+            schema_version=np.asarray([1], dtype=np.int32),
+            audio_sha256=np.asarray([audio_hash]),
+            segmentations=captured["segmentations"],
+            embeddings=captured["embeddings"],
+            sliding_window_start=np.asarray([window.start], dtype=np.float64),
+            sliding_window_duration=np.asarray([window.duration], dtype=np.float64),
+            sliding_window_step=np.asarray([window.step], dtype=np.float64),
+        )
+        provenance["outputs"]["diagnostics"] = str(diagnostics_path)
+        provenance["diagnostics"] = {
+            "segmentation_shape": list(captured["segmentations"].shape),
+            "embedding_shape": list(captured["embeddings"].shape),
+        }
+        write_json(outputs["provenance"], provenance)
     print(json.dumps(provenance, ensure_ascii=False))
     return 0
 

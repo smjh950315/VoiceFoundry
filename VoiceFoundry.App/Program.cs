@@ -891,7 +891,19 @@ internal static class Program
         await vadCatalog.UpsertAsync(detection, cancellationToken);
 
         var result = await new CommunityOnnxDiarizationWorker(
-            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new DiarizationArguments
+            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath)),
+            new CommunityOnnxDiagnosticOptions
+            {
+                WriteEmbeddingCachePath = ResolveOptionalConfiguredPath(
+                    options.DiarizationWriteEmbeddingCachePath,
+                    configurationPath),
+                ReplayEmbeddingCachePath = ResolveOptionalConfiguredPath(
+                    options.DiarizationReplayEmbeddingCachePath,
+                    configurationPath),
+                ClusterAssignmentsPath = ResolveOptionalConfiguredPath(
+                    options.DiarizationClusterAssignmentsPath,
+                    configurationPath),
+            }).RunAsync(new DiarizationArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,

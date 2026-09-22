@@ -7,6 +7,9 @@ public static class KaldiFilterBank
     private const int FrameLength = 400;
     private const int FrameShift = 160;
     private const int FftSize = 512;
+    private const double PreEmphasis = 0.97;
+    private const double FloatMachineEpsilon = 1.1920928955078125e-07;
+    private static readonly Filter[] MelFilters = BuildMelFilters();
 
     public static float[] Compute(float[] samples, int frameCount)
     {
@@ -17,7 +20,6 @@ public static class KaldiFilterBank
         var requiredSamples = FrameLength + (frameCount - 1) * FrameShift;
         var input = new float[requiredSamples];
         Array.Copy(samples, input, Math.Min(samples.Length, input.Length));
-        var filters = BuildMelFilters();
         var features = new float[frameCount * MelBins];
         var real = new double[FftSize];
         var imaginary = new double[FftSize];
@@ -29,26 +31,33 @@ public static class KaldiFilterBank
             Array.Clear(imaginary);
             Array.Clear(power);
             var start = frame * FrameShift;
-            var previous = start > 0 ? input[start - 1] : 0f;
+            var mean = 0.0;
+            for (var sample = 0; sample < FrameLength; sample++)
+                mean += input[start + sample] * 32_768.0;
+            mean /= FrameLength;
+
+            var previous = input[start] * 32_768.0 - mean;
             for (var sample = 0; sample < FrameLength; sample++)
             {
-                var current = input[start + sample] * 32_768f;
-                var emphasized = current - 0.97f * previous * 32_768f;
-                previous = input[start + sample];
+                var current = input[start + sample] * 32_768.0 - mean;
+                var emphasized = sample == 0
+                    ? (1.0 - PreEmphasis) * current
+                    : current - PreEmphasis * previous;
+                previous = current;
                 var window = 0.54 - 0.46 * Math.Cos(2 * Math.PI * sample / (FrameLength - 1));
                 real[sample] = emphasized * window;
             }
 
             Fft(real, imaginary);
             for (var bin = 0; bin < power.Length; bin++)
-                power[bin] = (real[bin] * real[bin] + imaginary[bin] * imaginary[bin]) / FftSize;
+                power[bin] = real[bin] * real[bin] + imaginary[bin] * imaginary[bin];
 
             for (var mel = 0; mel < MelBins; mel++)
             {
                 var energy = 0.0;
-                for (var bin = filters[mel].Start; bin <= filters[mel].End; bin++)
-                    energy += power[bin] * filters[mel].Weights[bin - filters[mel].Start];
-                features[frame * MelBins + mel] = (float)Math.Log(Math.Max(energy, 1e-10));
+                for (var bin = 0; bin < MelFilters[mel].Weights.Length; bin++)
+                    energy += power[bin] * MelFilters[mel].Weights[bin];
+                features[frame * MelBins + mel] = (float)Math.Log(Math.Max(energy, FloatMachineEpsilon));
             }
         }
 
@@ -69,30 +78,27 @@ public static class KaldiFilterBank
     {
         var lowMel = HertzToMel(20);
         var highMel = HertzToMel(SampleRate / 2);
-        var points = new int[MelBins + 2];
-        for (var index = 0; index < points.Length; index++)
-        {
-            var mel = lowMel + (highMel - lowMel) * index / (MelBins + 1);
-            var hertz = MelToHertz(mel);
-            points[index] = Math.Clamp((int)Math.Floor((FftSize + 1) * hertz / SampleRate), 0, FftSize / 2);
-        }
-
         var filters = new Filter[MelBins];
+        var melStep = (highMel - lowMel) / (MelBins + 1);
+        var fftBinWidth = SampleRate / (double)FftSize;
+        var fftBinCount = FftSize / 2;
         for (var mel = 0; mel < MelBins; mel++)
         {
-            var left = points[mel];
-            var center = Math.Max(points[mel + 1], left + 1);
-            var right = Math.Max(points[mel + 2], center + 1);
-            right = Math.Min(right, FftSize / 2);
-            var weights = new float[right - left + 1];
-            for (var bin = left; bin <= right; bin++)
+            var left = lowMel + mel * melStep;
+            var center = lowMel + (mel + 1) * melStep;
+            var right = lowMel + (mel + 2) * melStep;
+            var weights = new float[fftBinCount];
+            for (var bin = 0; bin < fftBinCount; bin++)
             {
-                var weight = bin < center
-                    ? (bin - left) / (double)(center - left)
-                    : (right - bin) / (double)Math.Max(1, right - center);
-                weights[bin - left] = (float)Math.Max(0, weight);
+                var frequency = HertzToMel(bin * fftBinWidth);
+                if (frequency > left && frequency < right)
+                {
+                    weights[bin] = (float)(frequency <= center
+                        ? (frequency - left) / (center - left)
+                        : (right - frequency) / (right - center));
+                }
             }
-            filters[mel] = new Filter(left, right, weights);
+            filters[mel] = new Filter(weights);
         }
         return filters;
     }
@@ -148,7 +154,5 @@ public static class KaldiFilterBank
 
     private static double HertzToMel(double hertz) => 1127.0 * Math.Log(1 + hertz / 700.0);
 
-    private static double MelToHertz(double mel) => 700.0 * (Math.Exp(mel / 1127.0) - 1);
-
-    private sealed record Filter(int Start, int End, float[] Weights);
+    private sealed record Filter(float[] Weights);
 }
