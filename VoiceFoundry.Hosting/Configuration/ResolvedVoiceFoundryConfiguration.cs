@@ -121,6 +121,12 @@ public sealed record ResolvedVoiceFoundryConfiguration
             SpeakerIdentificationThreshold = ParseDouble(Value(configuration,
                 $"{stages}:SpeakerIdentification:Threshold", $"{legacy}:SpeakerIdentification:Threshold"),
                 0.25, "Speaker-identification threshold", -1, 1),
+            SpeakerIdentificationScoringMode = ParseSpeakerIdentificationScoringMode(Value(configuration,
+                $"{stages}:SpeakerIdentification:ScoringMode", $"{legacy}:SpeakerIdentification:ScoringMode")),
+            SpeakerIdentificationMinimumScoringDurationSeconds = ParseDouble(Value(configuration,
+                $"{stages}:SpeakerIdentification:MinimumScoringDurationSeconds",
+                $"{legacy}:SpeakerIdentification:MinimumScoringDurationSeconds"),
+                1.0, "Speaker-identification minimum scoring duration", double.Epsilon, 60),
             TranscriptionModelPath = ResolveOptionalPath(Value(configuration,
                 $"{stages}:Transcription:ModelPath", $"{legacy}:Transcription:ModelPath")),
             TranscriptionLanguage = Value(configuration,
@@ -269,6 +275,14 @@ public sealed record ResolvedVoiceFoundryConfiguration
 
     private static double? ParseNullableDouble(string? value, string name) =>
         string.IsNullOrWhiteSpace(value) ? null : ParseDouble(value, 0, name, double.MinValue, double.MaxValue);
+
+    private static string ParseSpeakerIdentificationScoringMode(string? value)
+    {
+        var mode = string.IsNullOrWhiteSpace(value) ? "turn" : value.Trim().ToLowerInvariant();
+        return mode is "turn" or "cluster_mean"
+            ? mode
+            : throw new InvalidDataException("Speaker-identification scoring mode must be 'turn' or 'cluster_mean'.");
+    }
 
     private static PipelineStage ParseStage(string? value, PipelineStage defaultValue)
     {

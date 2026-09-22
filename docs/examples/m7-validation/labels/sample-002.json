@@ -3,6 +3,7 @@
   "case_id": "sample-002",
   "duration_seconds": 8.0,
   "target_speaker": "target",
+  "label_scope": "full_speakers",
   "speech_intervals": [
     {
       "id": "speech-001",

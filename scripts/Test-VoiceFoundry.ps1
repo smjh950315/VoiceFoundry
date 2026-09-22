@@ -248,7 +248,19 @@ function Test-M5 {
         '--identify-onnx-smoke', $database, $workspace, $model
     )
     Assert-PathExists -Path (Join-Path $workspace 'speaker-matches.json') -Description 'M5 speaker-match JSON'
-    Write-Host 'M5 passed: ECAPA ONNX embedding and speaker-match persistence.' -ForegroundColor Green
+
+    $clusterWorkspace = Join-Path $directory 'cluster-workspace'
+    $clusterDatabase = Join-Path $directory 'cluster-identification.sqlite'
+    $clusterConfiguration = Join-Path $directory 'cluster-config.json'
+    [ordered]@{
+        SpeakerIdentificationScoringMode = 'cluster_mean'
+        SpeakerIdentificationMinimumScoringDurationSeconds = 1.0
+    } | ConvertTo-Json | Set-Content -LiteralPath $clusterConfiguration -Encoding utf8
+    Invoke-AppSmoke -Description 'M5 ECAPA ONNX cluster-mean identification smoke' -CommandArguments @(
+        '--identify-onnx-smoke', $clusterDatabase, $clusterWorkspace, $model, $clusterConfiguration
+    )
+    Assert-PathExists -Path (Join-Path $clusterWorkspace 'speaker-matches.json') -Description 'M5 cluster-mean speaker-match JSON'
+    Write-Host 'M5 passed: ECAPA ONNX turn and cluster-mean scoring plus speaker-match persistence.' -ForegroundColor Green
 }
 
 function Test-M6 {

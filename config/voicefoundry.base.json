@@ -66,7 +66,9 @@
         },
         "SpeakerIdentification": {
           "EnrollmentAudioPaths": [],
-          "Threshold": 0.25
+          "Threshold": 0.25,
+          "ScoringMode": "turn",
+          "MinimumScoringDurationSeconds": 1.0
         },
         "Transcription": {
           "Language": "ja",

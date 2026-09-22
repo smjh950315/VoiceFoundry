@@ -271,6 +271,8 @@ when the automatic profile advances beyond diarization:
 | `EnrollmentAudioPaths` | empty | One or more authorized enrollment WAV files. |
 | `TargetSpeaker` | unset | Stable label assigned to the enrolled target. |
 | `Threshold` | `0.25` | Cosine-similarity threshold from `-1` through `1`; calibrate on representative data. |
+| `ScoringMode` | `turn` | `turn` preserves independent turn scoring; `cluster_mean` pools eligible embeddings by diarization speaker before applying one score to the whole cluster. |
+| `MinimumScoringDurationSeconds` | `1.0` | Positive minimum turn duration used for `cluster_mean` pooling. If a cluster has no eligible turn, all its turns are used rather than dropping the cluster. |
 
 The worker requires Float32 inputs shaped `[batch,frames,80]` and `[batch]`
 plus a 192-value embedding output. File presence alone does not prove model
@@ -319,6 +321,8 @@ Commands such as `--vad-audio`, `--vad-smoke`, `--diarize-smoke`, and
 | `MinimumSpeakerCount` | `1` | Optional positive count. |
 | `MaximumSpeakerCount` | `1` | Optional positive count. |
 | `SpeakerIdentificationThreshold` | `0.25` | Value from `-1` through `1`. |
+| `SpeakerIdentificationScoringMode` | `turn` | Direct M5 command scoring: `turn` or `cluster_mean`. Managed pipeline configuration uses the nested stage key below. |
+| `SpeakerIdentificationMinimumScoringDurationSeconds` | `1.0` | Minimum turn duration included in direct M5 cluster pooling. Managed pipeline configuration uses the nested stage key below. |
 
 Relative packaged-Python paths in this flat configuration are resolved from the
 configuration file's directory. This differs from shared-host path handling;

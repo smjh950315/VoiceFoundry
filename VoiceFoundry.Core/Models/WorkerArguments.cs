@@ -65,6 +65,10 @@ public sealed record SpeakerIdentificationArguments : WorkerArguments
     public string Model { get; init; } = "speechbrain/spkrec-ecapa-voxceleb";
     public string? ModelPath { get; init; }
     public double Threshold { get; init; } = 0.25;
+    /// <summary>Scores each turn independently or pools embeddings by diarization speaker cluster.</summary>
+    public string ScoringMode { get; init; } = "turn";
+    /// <summary>Minimum turn duration admitted to cluster-level embedding pooling.</summary>
+    public double MinimumScoringDurationSeconds { get; init; } = 1.0;
 }
 
 public sealed record TranscriptionArguments : WorkerArguments

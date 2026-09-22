@@ -54,21 +54,53 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
             }
 
             var enrollment = AverageEmbeddings(enrollmentEmbeddings);
-            var matches = new List<SpeakerMatch>(arguments.SpeakerTurns.Count);
             var inputSamples = LoadAudio(arguments.InputAudio.Path, audioCache);
+            var embeddedTurns = new List<(SpeakerTurn Turn, float[] Embedding)>(arguments.SpeakerTurns.Count);
             foreach (var turn in arguments.SpeakerTurns)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var turnSamples = Slice(inputSamples, turn.StartSeconds, turn.EndSeconds);
                 var turnEmbedding = Embed(session, turnSamples, outputSize);
-                var similarity = Cosine(enrollment, turnEmbedding);
-                matches.Add(new SpeakerMatch
+                embeddedTurns.Add((turn, turnEmbedding));
+            }
+
+            IReadOnlyList<SpeakerMatch> matches;
+            if (string.Equals(arguments.ScoringMode, "cluster_mean", StringComparison.OrdinalIgnoreCase))
+            {
+                matches = embeddedTurns
+                    .GroupBy(item => item.Turn.Speaker, StringComparer.OrdinalIgnoreCase)
+                    .SelectMany(cluster =>
+                    {
+                        var eligible = cluster.Where(item =>
+                                item.Turn.EndSeconds - item.Turn.StartSeconds >= arguments.MinimumScoringDurationSeconds)
+                            .ToArray();
+                        if (eligible.Length == 0)
+                            eligible = cluster.ToArray();
+                        var clusterEmbedding = AverageEmbeddings(eligible.Select(item => item.Embedding).ToArray());
+                        var similarity = Cosine(enrollment, clusterEmbedding);
+                        return cluster.Select(item => new SpeakerMatch
+                        {
+                            SegmentId = item.Turn.Id,
+                            TargetSpeaker = arguments.TargetSpeaker,
+                            IsMatch = similarity >= arguments.Threshold,
+                            Confidence = similarity,
+                        });
+                    })
+                    .ToArray();
+            }
+            else
+            {
+                matches = embeddedTurns.Select(item =>
                 {
-                    SegmentId = turn.Id,
-                    TargetSpeaker = arguments.TargetSpeaker,
-                    IsMatch = similarity >= arguments.Threshold,
-                    Confidence = similarity,
-                });
+                    var similarity = Cosine(enrollment, item.Embedding);
+                    return new SpeakerMatch
+                    {
+                        SegmentId = item.Turn.Id,
+                        TargetSpeaker = arguments.TargetSpeaker,
+                        IsMatch = similarity >= arguments.Threshold,
+                        Confidence = similarity,
+                    };
+                }).ToArray();
             }
 
             return await WriteResultAsync(arguments, matches, cancellationToken).ConfigureAwait(false);
@@ -106,6 +138,22 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
             throw new ArgumentException("A speaker-identification output path is required.", nameof(arguments));
         if (arguments.Threshold is < -1 or > 1)
             throw new ArgumentOutOfRangeException(nameof(arguments.Threshold));
+        if (!string.Equals(arguments.ScoringMode, "turn", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(arguments.ScoringMode, "cluster_mean", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Speaker scoring mode must be 'turn' or 'cluster_mean'.", nameof(arguments));
+        }
+        if (arguments.MinimumScoringDurationSeconds <= 0 ||
+            double.IsNaN(arguments.MinimumScoringDurationSeconds) ||
+            double.IsInfinity(arguments.MinimumScoringDurationSeconds))
+        {
+            throw new ArgumentOutOfRangeException(nameof(arguments.MinimumScoringDurationSeconds));
+        }
+        if (string.Equals(arguments.ScoringMode, "cluster_mean", StringComparison.OrdinalIgnoreCase) &&
+            arguments.SpeakerTurns.Any(turn => string.IsNullOrWhiteSpace(turn.Speaker)))
+        {
+            throw new ArgumentException("Cluster-mean scoring requires every speaker turn to have a speaker label.", nameof(arguments));
+        }
     }
 
     internal static int ValidateModel(CyhOrtModelSession session)

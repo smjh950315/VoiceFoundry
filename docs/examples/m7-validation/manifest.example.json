@@ -10,6 +10,7 @@
       "split": "calibration",
       "source_audio": "audio/sample-001.wav",
       "label_file": "labels/sample-001.json",
+      "evaluation_mode": "full_diarization",
       "language": "ja",
       "enrollment_audio": [
         "enrollment/target-speaker.wav"
@@ -20,6 +21,7 @@
       "split": "locked-test",
       "source_audio": "audio/sample-002.wav",
       "label_file": "labels/sample-002.json",
+      "evaluation_mode": "full_diarization",
       "language": "ja",
       "enrollment_audio": [
         "enrollment/target-speaker.wav"

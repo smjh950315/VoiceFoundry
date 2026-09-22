@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [switch] $NoBuild
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -25,10 +27,12 @@ function Invoke-M7Cli {
 
 $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("VoiceFoundry-M7-" + [guid]::NewGuid().ToString('N'))
 try {
-    $appProject = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\VoiceFoundry.App.csproj')).Path
-    & dotnet build $appProject --nologo -m:1 --no-restore
-    if ($LASTEXITCODE -ne 0) {
-        throw 'The App host must build before the M7 fixture can run.'
+    if (-not $NoBuild) {
+        $appProject = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\VoiceFoundry.App.csproj')).Path
+        & dotnet build $appProject --nologo -m:1 --no-restore
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The App host must build before the M7 fixture can run.'
+        }
     }
 
     $null = New-Item -ItemType Directory -Path $fixtureRoot -Force
@@ -47,7 +51,10 @@ try {
     $transcript = [pscustomobject]@{ id = 'turn-001'; start_seconds = 1.0; end_seconds = 3.0; text = 'hello' }
     $persistedInterval = [pscustomobject]@{ id = 'speech-001'; startSeconds = 1.0; endSeconds = 3.0; speechProbability = 1.0 }
     $persistedTurn = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; speaker = 'target'; overlap = $false }
-    $persistedTranscript = [pscustomobject]@{ id = 'turn-001'; startSeconds = 1.0; endSeconds = 3.0; text = 'hello' }
+    $persistedTranscripts = @(
+        [pscustomobject]@{ id = 'turn-001-a'; startSeconds = 1.0; endSeconds = 2.0; text = 'he' },
+        [pscustomobject]@{ id = 'turn-001-b'; startSeconds = 2.0; endSeconds = 3.0; text = 'llo' }
+    )
     $excludedInterval = [pscustomobject]@{ id = 'opening'; start_seconds = 3.0; end_seconds = 4.0; reason = 'Unlabeled opening theme' }
     $excludedSpeech = [pscustomobject]@{ id = 'speech-opening'; startSeconds = 3.2; endSeconds = 3.8; speechProbability = 1.0 }
     $excludedTurn = [pscustomobject]@{ id = 'turn-opening'; startSeconds = 3.2; endSeconds = 3.8; speaker = 'singer'; overlap = $false }
@@ -58,6 +65,7 @@ try {
         case_id = 'case-001'
         duration_seconds = 4.0
         target_speaker = 'target'
+        label_scope = 'full_speakers'
         excluded_intervals = @($excludedInterval)
         speech_intervals = @($interval)
         speaker_turns = @($overlapTurn, $turn)
@@ -69,11 +77,14 @@ try {
         profile_id = 'm7-test'
         version = 1
         interval_iou_match_threshold = 0.5
+        speaker_time_tolerance_seconds = 0.25
         vad = [pscustomobject]@{ speech_recall_min = 1.0; speech_precision_min = 1.0 }
         diarization = [pscustomobject]@{ der_max = 0.0; speaker_count_must_match = $true; exclude_overlapping_speech = $true }
         speaker_identification = [pscustomobject]@{ precision_min = 1.0; recall_min = 1.0 }
-        transcription = [pscustomobject]@{ character_error_rate_max = 0.0; empty_transcript_rate_max = 0.0; ignore_whitespace = $true; ignore_punctuation = $false }
+        transcription = [pscustomobject]@{ character_error_rate_max = 0.0; time_constrained_character_error_rate_max = 0.0; empty_transcript_rate_max = 0.0; ignore_whitespace = $true; ignore_punctuation = $false }
         persistence = [pscustomobject]@{ require_source_audio = $true; require_extracted_audio = $true; require_database = $true }
+        target_extraction = [pscustomobject]@{ activity_precision_min = 1.0; activity_recall_min = 1.0 }
+        artifact_lineage = [pscustomobject]@{ require_single_run = $true; hash_artifacts = $true }
     })
 
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\vad.json') @($persistedInterval, $excludedSpeech)
@@ -82,7 +93,7 @@ try {
         [pscustomobject]@{ segmentId = 'turn-001'; targetSpeaker = 'target'; isMatch = $true; confidence = 1.0 },
         [pscustomobject]@{ segmentId = 'turn-opening'; targetSpeaker = 'target'; isMatch = $true; confidence = 1.0 }
     )
-    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($persistedTranscript, $excludedTranscript)
+    Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @($persistedTranscripts[0], $persistedTranscripts[1], $excludedTranscript)
 
     $manifest = [pscustomobject]@{
         schema_version = 1
@@ -95,6 +106,7 @@ try {
             split = 'locked-test'
             source_audio = 'audio/case-001.wav'
             label_file = 'labels/case-001.json'
+            evaluation_mode = 'full_diarization'
             language = 'en'
             enrollment_audio = @('enrollment/target.wav')
         })
@@ -108,6 +120,12 @@ try {
         if (Test-Path -LiteralPath $passReport) {
             $passReportObject = Get-Content -Raw -LiteralPath $passReport | ConvertFrom-Json
             $passReportObject.cases[0].errors | ForEach-Object { Write-Host "M7 fixture error: $_" }
+            $passReportObject.cases[0].stages.PSObject.Properties | ForEach-Object {
+                $stageName = $_.Name
+                $_.Value.metrics | Where-Object { -not $_.passed } | ForEach-Object {
+                    Write-Host "M7 fixture metric: $stageName/$($_.name) value=$($_.value) limit=$($_.limit)"
+                }
+            }
         }
         throw 'The matching M7 fixture was expected to pass.'
     }
@@ -115,8 +133,8 @@ try {
         throw 'The passing M7 report was not written.'
     }
     $passReportObject = Get-Content -Raw -LiteralPath $passReport | ConvertFrom-Json
-    if ($passReportObject.schema_version -ne 2) {
-        throw 'The M7 report was expected to use schema version 2.'
+    if ($passReportObject.schema_version -ne 3) {
+        throw 'The M7 report was expected to use schema version 3.'
     }
     if ($passReportObject.cases[0].review.diarization.error_segments.Count -ne 0) {
         throw 'The matching M7 fixture was not expected to contain diarization errors.'
@@ -132,18 +150,113 @@ try {
     if ($passComparison.status -ne 'matched' -or $passComparison.predicted_text -ne 'hello' -or $passComparison.reference_text -ne 'hello') {
         throw 'The M7 report did not preserve the matched recognized/reference text pair.'
     }
+    if (@($passReportObject.cases[0].artifact_sha256.PSObject.Properties).Count -ne 6) {
+        throw 'The M7 report did not hash all six persisted run artifacts.'
+    }
+    $lineageMetric = $passReportObject.cases[0].stages.persistence.metrics | Where-Object name -eq 'single_run_artifact_lineage'
+    if (-not $lineageMetric.passed) {
+        throw 'The matching M7 fixture was expected to satisfy single-run lineage.'
+    }
+
+    $calibrationReportA = Join-Path $fixtureRoot 'reports\calibration-a.json'
+    $calibrationReportB = Join-Path $fixtureRoot 'reports\calibration-b.json'
+    $calibrationObject = $passReportObject | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+    $calibrationObject.cases[0].split = 'calibration'
+    Write-M7Json $calibrationReportA $calibrationObject
+    Write-M7Json $calibrationReportB $calibrationObject
+    $comparisonReport = Join-Path $fixtureRoot 'reports\transcription-ab.json'
+    & (Join-Path $PSScriptRoot 'Compare-M7TranscriptionReports.ps1') `
+        -ReportPaths @($calibrationReportA, $calibrationReportB) `
+        -VariantNames @('baseline', 'duplicate') `
+        -OutputPath $comparisonReport
+    $comparisonReportObject = Get-Content -Raw -LiteralPath $comparisonReport | ConvertFrom-Json
+    if ($comparisonReportObject.recommended_variant -ne 'baseline' -or
+        $comparisonReportObject.locked_test_used_for_selection -ne $false -or
+        $comparisonReportObject.variants.Count -ne 2) {
+        throw 'The M7 transcription A/B comparison did not preserve calibration-only deterministic ranking.'
+    }
+
+    $null = New-Item -ItemType Directory -Path (Join-Path $fixtureRoot 'runs\foreign') -Force
+    Write-M7Json (Join-Path $fixtureRoot 'runs\foreign\vad.json') @($persistedInterval)
+    $lineageManifest = $manifest | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $lineageManifest.validation_set_id = 'm7-lineage-negative'
+    $lineageManifest.cases[0] | Add-Member -NotePropertyName artifacts -NotePropertyValue ([pscustomobject]@{
+        vad = '..\foreign\vad.json'
+    })
+    $lineageManifestPath = Join-Path $fixtureRoot 'lineage-manifest.json'
+    Write-M7Json $lineageManifestPath $lineageManifest
+    $lineageReport = Join-Path $fixtureRoot 'reports\lineage-fail.json'
+    if ((Invoke-M7Cli $lineageManifestPath $lineageReport) -eq 0) {
+        throw 'The cross-run artifact fixture was expected to fail.'
+    }
+    $lineageReportObject = Get-Content -Raw -LiteralPath $lineageReport | ConvertFrom-Json
+    if (-not ($lineageReportObject.cases[0].errors -match 'outside the run directory')) {
+        throw 'The M7 report did not explain the cross-run artifact lineage failure.'
+    }
+
+    $oneToOneLabels = Get-Content -Raw -LiteralPath (Join-Path $fixtureRoot 'labels\case-001.json') | ConvertFrom-Json
+    $oneToOneLabels.speaker_turns = @($oneToOneLabels.speaker_turns) + @([pscustomobject]@{
+        id = 'turn-duplicate-reference'
+        start_seconds = 1.0
+        end_seconds = 3.0
+        speaker = 'target'
+        overlap = $false
+    })
+    Write-M7Json (Join-Path $fixtureRoot 'labels\case-001-one-to-one.json') $oneToOneLabels
+    $oneToOneManifest = $manifest | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $oneToOneManifest.validation_set_id = 'm7-speaker-one-to-one-negative'
+    $oneToOneManifest.cases[0].label_file = 'labels/case-001-one-to-one.json'
+    $oneToOneManifestPath = Join-Path $fixtureRoot 'one-to-one-manifest.json'
+    Write-M7Json $oneToOneManifestPath $oneToOneManifest
+    $oneToOneReport = Join-Path $fixtureRoot 'reports\one-to-one-fail.json'
+    if ((Invoke-M7Cli $oneToOneManifestPath $oneToOneReport) -eq 0) {
+        throw 'One predicted turn was incorrectly allowed to satisfy two reference speaker-identification turns.'
+    }
+    $oneToOneReportObject = Get-Content -Raw -LiteralPath $oneToOneReport | ConvertFrom-Json
+    $oneToOneRecall = $oneToOneReportObject.cases[0].stages.speaker_identification.metrics |
+        Where-Object name -eq 'speaker_match_recall'
+    if ([math]::Abs([double]$oneToOneRecall.value - 0.5) -gt 0.000001) {
+        throw 'Speaker-identification reference/prediction pairing was expected to be one-to-one.'
+    }
+
+    Write-M7Json (Join-Path $fixtureRoot 'labels\case-001-target.json') ([pscustomobject]@{
+        schema_version = 1
+        case_id = 'case-001'
+        duration_seconds = 4.0
+        target_speaker = 'target'
+        label_scope = 'target_speaker'
+        excluded_intervals = @($excludedInterval)
+        speech_intervals = @($interval)
+        speaker_turns = @($turn)
+        transcript_segments = @($transcript)
+    })
+    $targetManifest = $manifest | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $targetManifest.validation_set_id = 'm7-target-extraction'
+    $targetManifest.cases[0].evaluation_mode = 'target_extraction'
+    $targetManifest.cases[0].label_file = 'labels/case-001-target.json'
+    $targetManifestPath = Join-Path $fixtureRoot 'target-manifest.json'
+    Write-M7Json $targetManifestPath $targetManifest
+    $targetReport = Join-Path $fixtureRoot 'reports\target-pass.json'
+    if ((Invoke-M7Cli $targetManifestPath $targetReport) -ne 0) {
+        throw 'The coherent target-extraction fixture was expected to pass.'
+    }
+    $targetReportObject = Get-Content -Raw -LiteralPath $targetReport | ConvertFrom-Json
+    if (-not $targetReportObject.cases[0].stages.target_extraction.passed -or
+        $null -ne $targetReportObject.cases[0].stages.vad) {
+        throw 'Target-extraction mode did not use the dedicated target-activity stage.'
+    }
 
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\diarization.json') @([pscustomobject]@{
         id = 'turn-001'
         startSeconds = 0.0
-        endSeconds = 2.0
+        endSeconds = 1.4
         speaker = 'target'
         overlap = $false
     })
     Write-M7Json (Join-Path $fixtureRoot 'runs\case-001\transcription.json') @([pscustomobject]@{
         id = 'turn-001'
         startSeconds = 0.0
-        endSeconds = 2.0
+        endSeconds = 0.5
         text = 'world'
     })
 

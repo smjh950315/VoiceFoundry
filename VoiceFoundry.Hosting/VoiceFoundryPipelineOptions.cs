@@ -32,6 +32,8 @@ public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
     public IReadOnlyList<string> EnrollmentAudioPaths { get; init; } = Array.Empty<string>();
     public string? TargetSpeaker { get; init; }
     public double SpeakerIdentificationThreshold { get; init; } = 0.25;
+    public string SpeakerIdentificationScoringMode { get; init; } = "turn";
+    public double SpeakerIdentificationMinimumScoringDurationSeconds { get; init; } = 1.0;
     public string? TranscriptionModelPath { get; init; }
     public string TranscriptionLanguage { get; init; } = "en";
     public int TranscriptionBatchSize { get; init; } = 4;

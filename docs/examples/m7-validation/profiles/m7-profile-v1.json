@@ -19,6 +19,7 @@
   },
   "transcription": {
     "character_error_rate_max": 0.25,
+    "time_constrained_character_error_rate_max": 0.25,
     "empty_transcript_rate_max": 0.05,
     "ignore_whitespace": true,
     "ignore_punctuation": false
@@ -27,5 +28,13 @@
     "require_source_audio": true,
     "require_extracted_audio": true,
     "require_database": true
+  },
+  "target_extraction": {
+    "activity_precision_min": 0.90,
+    "activity_recall_min": 0.85
+  },
+  "artifact_lineage": {
+    "require_single_run": true,
+    "hash_artifacts": true
   }
 }

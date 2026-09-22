@@ -19,6 +19,8 @@ public sealed record VoiceFoundryHostOptions
     public int? MinimumSpeakerCount { get; init; } = 1;
     public int? MaximumSpeakerCount { get; init; } = 1;
     public double SpeakerIdentificationThreshold { get; init; } = 0.25;
+    public string SpeakerIdentificationScoringMode { get; init; } = "turn";
+    public double SpeakerIdentificationMinimumScoringDurationSeconds { get; init; } = 1.0;
 
     public static async Task<VoiceFoundryHostOptions> LoadAsync(
         string? configurationPath,
@@ -48,6 +50,17 @@ public sealed record VoiceFoundryHostOptions
             throw new InvalidDataException("Diarization embedding-distance threshold must be greater than 0 and less than 2.");
         if (SpeakerIdentificationThreshold is < -1 or > 1)
             throw new InvalidDataException("Speaker-identification threshold must be between -1 and 1.");
+        if (!string.Equals(SpeakerIdentificationScoringMode, "turn", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(SpeakerIdentificationScoringMode, "cluster_mean", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Speaker-identification scoring mode must be 'turn' or 'cluster_mean'.");
+        }
+        if (SpeakerIdentificationMinimumScoringDurationSeconds <= 0 ||
+            double.IsNaN(SpeakerIdentificationMinimumScoringDurationSeconds) ||
+            double.IsInfinity(SpeakerIdentificationMinimumScoringDurationSeconds))
+        {
+            throw new InvalidDataException("Speaker-identification minimum scoring duration must be finite and greater than zero.");
+        }
         if (ExpectedSpeakerCount is <= 0 || MinimumSpeakerCount is <= 0 || MaximumSpeakerCount is <= 0)
             throw new InvalidDataException("Configured speaker counts must be positive when specified.");
         if (MinimumSpeakerCount is { } minimum && MaximumSpeakerCount is { } maximum && minimum > maximum)

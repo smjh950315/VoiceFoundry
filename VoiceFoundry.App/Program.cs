@@ -964,14 +964,21 @@ internal static class Program
 
         var turns = new[]
         {
-        new SpeakerTurn
-        {
-            Id = "turn-0000",
-            StartSeconds = 3,
-            EndSeconds = 9,
-            Speaker = "speaker-1",
-        },
-    };
+            new SpeakerTurn
+            {
+                Id = "turn-0000",
+                StartSeconds = 1,
+                EndSeconds = 5,
+                Speaker = "speaker-1",
+            },
+            new SpeakerTurn
+            {
+                Id = "turn-0001",
+                StartSeconds = 7,
+                EndSeconds = 11,
+                Speaker = "speaker-1",
+            },
+        };
         var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
         return await ExecuteOnnxSpeakerIdentificationAsync(
             extraction,
@@ -982,6 +989,8 @@ internal static class Program
             turns,
             "speaker-1",
             options.SpeakerIdentificationThreshold,
+            options.SpeakerIdentificationScoringMode,
+            options.SpeakerIdentificationMinimumScoringDurationSeconds,
             configurationPath,
             cancellationToken);
     }
@@ -1051,6 +1060,8 @@ internal static class Program
             turns,
             targetSpeaker,
             options.SpeakerIdentificationThreshold,
+            options.SpeakerIdentificationScoringMode,
+            options.SpeakerIdentificationMinimumScoringDurationSeconds,
             configurationPath,
             cancellationToken);
     }
@@ -1064,6 +1075,8 @@ internal static class Program
         IReadOnlyList<SpeakerTurn> turns,
         string targetSpeaker,
         double threshold,
+        string scoringMode,
+        double minimumScoringDurationSeconds,
         string? configurationPath,
         CancellationToken cancellationToken)
     {
@@ -1084,6 +1097,8 @@ internal static class Program
             Model = "spkrec-ecapa-voxceleb-onnx",
             ModelPath = Path.GetFullPath(modelPathArgument),
             Threshold = threshold,
+            ScoringMode = scoringMode,
+            MinimumScoringDurationSeconds = minimumScoringDurationSeconds,
         }, cancellationToken);
         if (!result.IsSuccessful || result.Output is null)
         {
@@ -1119,7 +1134,7 @@ internal static class Program
         }
 
         var matched = result.Output.Count(match => match.IsMatch);
-        Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched at threshold {threshold:R}");
+        Console.WriteLine($"M5 ECAPA ONNX identification completed: {matched}/{result.Output.Count} turn(s) matched at threshold {threshold:R} using {scoringMode}");
         Console.WriteLine($"Speaker-match result persisted: {identification.OutputPath}");
         return 0;
     }

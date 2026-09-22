@@ -53,7 +53,9 @@
             "D:\\VoiceFoundryAssets\\enrollment\\target-02.wav"
           ],
           "TargetSpeaker": "target",
-          "Threshold": 0.25
+          "Threshold": 0.25,
+          "ScoringMode": "cluster_mean",
+          "MinimumScoringDurationSeconds": 1.0
         },
         "Transcription": {
           "ModelPath": "D:\\VoiceFoundryAssets\\models\\transcription\\whisper-large-v3-turbo",

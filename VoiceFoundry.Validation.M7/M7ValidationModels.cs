@@ -18,6 +18,7 @@ public sealed record M7ValidationCase
     public required string Split { get; init; }
     public required string SourceAudio { get; init; }
     public required string LabelFile { get; init; }
+    public string EvaluationMode { get; init; } = M7EvaluationModes.FullDiarization;
     public string Language { get; init; } = "en";
     public string? RunDirectory { get; init; }
     public IReadOnlyList<string> EnrollmentAudio { get; init; } = Array.Empty<string>();
@@ -40,6 +41,7 @@ public sealed record M7ReferenceLabels
     public required string CaseId { get; init; }
     public required double DurationSeconds { get; init; }
     public required string TargetSpeaker { get; init; }
+    public string LabelScope { get; init; } = M7LabelScopes.FullSpeakers;
     public IReadOnlyList<M7ExcludedInterval> ExcludedIntervals { get; init; } = Array.Empty<M7ExcludedInterval>();
     public IReadOnlyList<SpeechInterval> SpeechIntervals { get; init; } = Array.Empty<SpeechInterval>();
     public IReadOnlyList<SpeakerTurn> SpeakerTurns { get; init; } = Array.Empty<SpeakerTurn>();
@@ -67,6 +69,8 @@ public sealed record M7ValidationProfile
     public M7SpeakerIdentificationRules SpeakerIdentification { get; init; } = new();
     public M7TranscriptionRules Transcription { get; init; } = new();
     public M7PersistenceRules Persistence { get; init; } = new();
+    public M7TargetExtractionRules TargetExtraction { get; init; } = new();
+    public M7ArtifactLineageRules ArtifactLineage { get; init; } = new();
 }
 
 public sealed record M7VadRules
@@ -91,9 +95,22 @@ public sealed record M7SpeakerIdentificationRules
 public sealed record M7TranscriptionRules
 {
     public double CharacterErrorRateMax { get; init; } = 0.25;
+    public double TimeConstrainedCharacterErrorRateMax { get; init; } = 0.25;
     public double EmptyTranscriptRateMax { get; init; } = 0.05;
     public bool IgnoreWhitespace { get; init; } = true;
     public bool IgnorePunctuation { get; init; } = false;
+}
+
+public sealed record M7TargetExtractionRules
+{
+    public double ActivityPrecisionMin { get; init; } = 0.90;
+    public double ActivityRecallMin { get; init; } = 0.85;
+}
+
+public sealed record M7ArtifactLineageRules
+{
+    public bool RequireSingleRun { get; init; } = true;
+    public bool HashArtifacts { get; init; } = true;
 }
 
 public sealed record M7PersistenceRules
@@ -123,11 +140,14 @@ public sealed record M7CaseEvaluation
 {
     public required string CaseId { get; init; }
     public required string Split { get; init; }
+    public required string EvaluationMode { get; init; }
     public required bool Passed { get; init; }
     public string? RunDirectory { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
     public IReadOnlyDictionary<string, M7StageEvaluation> Stages { get; init; } =
         new Dictionary<string, M7StageEvaluation>(StringComparer.OrdinalIgnoreCase);
+    public IReadOnlyDictionary<string, string> ArtifactSha256 { get; init; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     public M7CaseReview? Review { get; init; }
 }
 
@@ -145,6 +165,7 @@ public sealed record M7DiarizationDiagnostics
 {
     public double ExcludedTimelineSeconds { get; init; }
     public double ExcludedOverlapTimelineSeconds { get; init; }
+    public double ExcludedBoundaryCollarTimelineSeconds { get; init; }
     public double ReferenceTimelineSeconds { get; init; }
     public double MissedSpeakerSeconds { get; init; }
     public double FalseAlarmSpeakerSeconds { get; init; }
@@ -196,7 +217,7 @@ public sealed record M7TranscriptionComparison
 
 public sealed record M7EvaluationReport
 {
-    public int SchemaVersion { get; init; } = 2;
+    public int SchemaVersion { get; init; } = 3;
     public required string ValidationSetId { get; init; }
     public required string ProfileId { get; init; }
     public int ProfileVersion { get; init; }
@@ -210,4 +231,16 @@ public sealed record M7EvaluationReport
     public int CaseCount { get; init; }
     public int PassedCaseCount { get; init; }
     public IReadOnlyList<M7CaseEvaluation> Cases { get; init; } = Array.Empty<M7CaseEvaluation>();
+}
+
+public static class M7EvaluationModes
+{
+    public const string FullDiarization = "full_diarization";
+    public const string TargetExtraction = "target_extraction";
+}
+
+public static class M7LabelScopes
+{
+    public const string FullSpeakers = "full_speakers";
+    public const string TargetSpeaker = "target_speaker";
 }

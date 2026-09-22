@@ -492,6 +492,8 @@ public sealed class AvailablePipelineExecutor
             RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = turns, EnrollmentAudio = enrollment,
             TargetSpeaker = _options.TargetSpeaker!, OutputPath = outputPath, Backend = "speechbrain_onnx",
             Model = "spkrec-ecapa-voxceleb-onnx", ModelPath = _options.SpeakerIdentificationModelPath, Threshold = _options.SpeakerIdentificationThreshold,
+            ScoringMode = _options.SpeakerIdentificationScoringMode,
+            MinimumScoringDurationSeconds = _options.SpeakerIdentificationMinimumScoringDurationSeconds,
         }, cancellationToken).ConfigureAwait(false);
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.SpeakerIdentification, result, started, finished);
@@ -502,7 +504,10 @@ public sealed class AvailablePipelineExecutor
             new
             {
                 _options.SpeakerIdentificationModelPath, _options.EnrollmentAudioPaths,
-                _options.TargetSpeaker, _options.SpeakerIdentificationThreshold, ExecutionProviders = executionProviders,
+                _options.TargetSpeaker, _options.SpeakerIdentificationThreshold,
+                _options.SpeakerIdentificationScoringMode,
+                _options.SpeakerIdentificationMinimumScoringDurationSeconds,
+                ExecutionProviders = executionProviders,
             }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerIdentificationRecord
         {
