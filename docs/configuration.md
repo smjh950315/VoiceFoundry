@@ -10,7 +10,8 @@ VoiceFoundry has two configuration shapes. They are intentionally separate.
 
 | Use case | JSON shape | Example |
 | --- | --- | --- |
-| Web management host and `--run-pipeline` | Structured overlay below a top-level `VoiceFoundry` object | [`development.json`](../config/profiles/development.json), [`quality.example.json`](../config/profiles/quality.example.json) |
+| Web management host | Standard `appsettings.json`, environment-specific appsettings, and optional structured overlays | [`VoiceFoundry.Web/appsettings.json`](../VoiceFoundry.Web/appsettings.json), [`VoiceFoundry.Web/appsettings.Development.json`](../VoiceFoundry.Web/appsettings.Development.json) |
+| `--run-pipeline` | Portable base plus an optional structured overlay below `VoiceFoundry` | [`voicefoundry.base.json`](../config/voicefoundry.base.json), [`quality.example.json`](../config/profiles/quality.example.json) |
 | Direct single-stage App commands such as `--vad-audio` and `--diarize-smoke` | Flat `VoiceFoundryHostOptions` JSON | [`python-backends.json`](examples/python-backends.json), [`m3-diarization.json`](examples/m3-diarization.json) |
 
 The durable hosts use reusable presets below `VoiceFoundry:Execution`. Direct
@@ -19,10 +20,11 @@ during the configuration migration.
 
 ## Loading Web configuration
 
-`VoiceFoundry.Web` and `VoiceFoundry.App --run-pipeline` load [`config/voicefoundry.base.json`](../config/voicefoundry.base.json)
-as the portable baseline. `VoiceFoundry.Web/appsettings.json` is reserved for
-ASP.NET host concerns. Load a local or deployment overlay with
-`--voicefoundry-config`:
+`VoiceFoundry.Web` uses the normal ASP.NET configuration convention.
+`appsettings.json` contains the complete production profile and
+`appsettings.<Environment>.json` replaces its environment-specific values for
+the active environment.
+Load an additional local or deployment overlay with `--voicefoundry-config`:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
@@ -31,9 +33,9 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
 
 The effective precedence, from lowest to highest, is:
 
-1. Ordinary ASP.NET host settings from `VoiceFoundry.Web/appsettings.json`.
-2. `config/voicefoundry.base.json`.
-3. The JSON overlay passed through `--voicefoundry-config`.
+1. `VoiceFoundry.Web/appsettings.json`.
+2. `VoiceFoundry.Web/appsettings.<Environment>.json`, when present.
+3. The JSON overlay passed through `--voicefoundry-config`, when supplied.
 4. Environment variables.
 5. Explicit command-line configuration keys.
 
@@ -55,41 +57,46 @@ enrollment audio, and validation reports in shared host configuration. Relative
 shared-host paths are resolved from the running application's base directory,
 which changes between `dotnet run`, Visual Studio, test, and published output.
 
-### Checked-in profile caveat
+### Production profile
 
-The portable base enables `cyh_ort` separation and assigns its role to the
-`openvino-gpu` execution preset, but intentionally does not commit a
-machine-specific HT-Demucs model path. To make that profile ready, either set
-`VoiceFoundry:Pipeline:Stages:Separation:ModelPath` to the provisioned model or
-override `VoiceFoundry:Pipeline:Stages:Separation:Enabled` to `false`. The
-development overlay takes the second approach.
+The default `appsettings.json` selects the complete pipeline through Quality,
+requires Web authentication, and uses CPU as the formal execution baseline.
+Its `D:\VoiceFoundry...` paths define the expected production layout. Provision
+those model, enrollment, storage, and validation-report paths or override them
+with environment variables or a private `--voicefoundry-config` overlay before
+deployment. A successful host start does not prove that this profile is ready;
+require `/health/ready` to return HTTP 200.
 
 ## Development profile
 
-The development example is model-free and intentionally stops after
-single-speaker diarization:
+The complete Development appsettings profile preserves the local settings: it
+uses project-local storage, disables authentication and separation, and stops
+after deterministic single-speaker diarization:
 
 ```powershell
-dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
-  --voicefoundry-config config\profiles\development.json
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 ```
 
 This profile is suitable for exercising upload, extraction, energy VAD, the
 durable job queue, and management pages. `single_speaker` is a deterministic
 development provider, not a real multi-speaker diarization model.
 
-## Complete Quality profile
+## Complete Quality profile for App or private overlays
 
-Copy [`quality.example.json`](../config/profiles/quality.example.json)
-to a private, ignored location and replace every `D:\VoiceFoundry...` example
-path. The complete automatic pipeline is:
+The Web production appsettings already selects this pipeline. For
+`VoiceFoundry.App --run-pipeline` or a private Web overlay, copy
+[`quality.example.json`](../config/profiles/quality.example.json) to a private,
+ignored location and replace every `D:\VoiceFoundry...` example path. The
+complete automatic pipeline is:
 
 ```text
 Extract -> [Separate] -> Vad -> Diarize -> SpeakerIdentification
         -> Transcribe -> Align -> Quality
 ```
 
-`Separate` is included only when `EnableSeparation` is `true`. Setting
+`Separate` is included only when
+`VoiceFoundry:Pipeline:Stages:Separation:Enabled` is `true`. Setting
 `MaximumAutomaticStage` to a later stage makes every preceding enabled stage a
 readiness requirement. Do not raise it to `Quality` until every required model,
 executable, enrollment file, provider, and output directory is available.

@@ -32,7 +32,6 @@ public static class Program
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
-        builder.Configuration.AddVoiceFoundryBaseConfiguration();
         var configurationPath = GetVoiceFoundryConfigurationPath(args);
         if (configurationPath is not null)
             builder.Configuration.AddJsonFile(configurationPath, optional: false, reloadOnChange: false);

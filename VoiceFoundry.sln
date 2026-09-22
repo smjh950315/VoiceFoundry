@@ -100,7 +100,6 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{7C57DE57-627C-405D-A57A-E00FBD7DB844}"
 	ProjectSection(SolutionItems) = preProject
 		config\voicefoundry.base.json = config\voicefoundry.base.json
-		config\profiles\development.json = config\profiles\development.json
 		config\profiles\community1.example.json = config\profiles\community1.example.json
 		config\profiles\quality.example.json = config\profiles\quality.example.json
 	EndProjectSection

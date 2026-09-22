@@ -26,8 +26,4 @@
     <ProjectReference Include="..\VoiceFoundry.Validation.M7\VoiceFoundry.Validation.M7.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Content Include="..\config\voicefoundry.base.json" Link="config\voicefoundry.base.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-
 </Project>
