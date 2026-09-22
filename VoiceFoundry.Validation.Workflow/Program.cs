@@ -27,6 +27,7 @@ internal static class Program
         {
             VerifyOnnxSessionPolicy();
             VerifySharedAudioResampling();
+            VerifyBandlimitedAudioResampling();
             VerifyKaldiFilterBankParity();
             VerifyMaskedEmbeddingFeatures();
             VerifySpeakerCountAdvisory();
@@ -233,6 +234,43 @@ internal static class Program
         Assert(
             Math.Abs(sumOfSquares - 45_875.95447070862) <= 0.1,
             $"Kaldi fbank parity energy drifted: {sumOfSquares:R}.");
+    }
+
+    private static void VerifyBandlimitedAudioResampling()
+    {
+        var samples = new float[44_100];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            samples[index] = (float)(
+                0.2 * Math.Sin(2 * Math.PI * 440 * index / 44_100.0) +
+                0.05 * Math.Cos(2 * Math.PI * 997 * index / 44_100.0) +
+                0.00001 * (index % 101));
+        }
+
+        var resampled = WaveAudioReader.ResampleSincHann(samples, 44_100, 16_000);
+        Assert(resampled.Length == 16_000, "Bandlimited resampling returned the wrong sample count.");
+        var probes = new (int Index, double Expected)[]
+        {
+            (0, 0.03722172975540161),
+            (1, 0.08390869945287704),
+            (2, 0.10182380676269531),
+            (10, 0.16210217773914337),
+            (123, 0.10939890146255493),
+            (7_999, -0.0802999883890152),
+            (15_998, -0.0335371233522892),
+            (15_999, 0.01648538187146187),
+        };
+        foreach (var probe in probes)
+        {
+            Assert(
+                Math.Abs(resampled[probe.Index] - probe.Expected) <= 2e-6,
+                $"Bandlimited resampling parity failed at sample {probe.Index}: expected {probe.Expected:R}, got {resampled[probe.Index]:R}.");
+        }
+
+        var sumOfSquares = resampled.Sum(value => (double)value * value);
+        Assert(
+            Math.Abs(sumOfSquares - 340.0929751540689) <= 0.002,
+            $"Bandlimited resampling energy drifted: {sumOfSquares:R}.");
     }
 
     private static void VerifySpeakerCountAdvisory()

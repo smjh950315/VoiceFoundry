@@ -17,7 +17,7 @@ public sealed record CommunityOnnxDiagnosticOptions
 internal sealed record CommunityOnnxEmbeddingCache
 {
     public const int CurrentSchemaVersion = 1;
-    public const string CurrentAlgorithm = "community1-onnx-masked-features-kaldi-v1";
+    public const string CurrentAlgorithm = "community1-onnx-sinc-kaldi-v1";
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public string Algorithm { get; init; } = CurrentAlgorithm;

@@ -33,7 +33,7 @@ def compare(cache_path: Path, official_path: Path) -> dict:
     cache = json.loads(cache_path.read_text(encoding="utf-8"))
     if cache.get("schemaVersion") != 1:
         raise ValueError("Only VoiceFoundry Community-1 embedding cache schema 1 is supported.")
-    if cache.get("algorithm") != "community1-onnx-masked-features-kaldi-v1":
+    if cache.get("algorithm") != "community1-onnx-sinc-kaldi-v1":
         raise ValueError("The embedding cache algorithm identifier is not supported.")
     with np.load(official_path) as official:
         schema_version = np.asarray(official["schema_version"], dtype=np.int32)

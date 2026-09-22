@@ -198,7 +198,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static float[] Load16KMono(string path)
     {
         var samples = WaveAudioReader.ReadMono(path, out var sampleRate);
-        var resampled = WaveAudioReader.ResampleLinear(samples, sampleRate, SampleRate);
+        var resampled = WaveAudioReader.ResampleSincHann(samples, sampleRate, SampleRate);
         var sourceDuration = samples.LongLength / (double)sampleRate;
         var resampledDuration = resampled.LongLength / (double)SampleRate;
         if (Math.Abs(sourceDuration - resampledDuration) > 1.0 / SampleRate)

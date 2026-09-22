@@ -93,6 +93,82 @@ public static class WaveAudioReader
         return output;
     }
 
+    /// <summary>
+    /// Resamples with the same width-6, 0.99-rolloff Hann-windowed sinc contract
+    /// used by torchaudio.functional.resample.
+    /// </summary>
+    public static float[] ResampleSincHann(float[] samples, int sourceRate, int targetRate)
+    {
+        ArgumentNullException.ThrowIfNull(samples);
+        if (sourceRate <= 0 || targetRate <= 0)
+            throw new ArgumentOutOfRangeException(nameof(sourceRate));
+        if (samples.Length == 0)
+            return Array.Empty<float>();
+        if (sourceRate == targetRate)
+            return samples;
+
+        var divisor = GreatestCommonDivisor(sourceRate, targetRate);
+        var original = sourceRate / divisor;
+        var resampled = targetRate / divisor;
+        const int lowpassFilterWidth = 6;
+        const double rolloff = 0.99;
+        var baseFrequency = Math.Min(original, resampled) * rolloff;
+        var width = (int)Math.Ceiling(lowpassFilterWidth * original / baseFrequency);
+        var phases = new SincPhase[resampled];
+        for (var phase = 0; phase < phases.Length; phase++)
+        {
+            var first = int.MaxValue;
+            var last = int.MinValue;
+            var kernel = new float[2 * width + original];
+            for (var index = 0; index < kernel.Length; index++)
+            {
+                var t = (-phase / (double)resampled + (index - width) / (double)original) * baseFrequency;
+                if (t < -lowpassFilterWidth || t > lowpassFilterWidth)
+                    continue;
+
+                var window = Math.Pow(Math.Cos(t * Math.PI / lowpassFilterWidth / 2), 2);
+                var radians = t * Math.PI;
+                var sinc = Math.Abs(radians) < 1e-15 ? 1.0 : Math.Sin(radians) / radians;
+                kernel[index] = (float)(sinc * window * baseFrequency / original);
+                first = Math.Min(first, index);
+                last = Math.Max(last, index);
+            }
+
+            var weights = kernel[first..(last + 1)];
+            phases[phase] = new SincPhase(first - width, weights);
+        }
+
+        var requestedLength = Math.Ceiling(samples.LongLength * (double)targetRate / sourceRate);
+        if (requestedLength > int.MaxValue)
+            throw new InvalidDataException("The resampled audio exceeds the supported in-memory sample count.");
+
+        var output = new float[Math.Max(1, checked((int)requestedLength))];
+        for (var outputIndex = 0; outputIndex < output.Length; outputIndex++)
+        {
+            var block = outputIndex / resampled;
+            var phase = phases[outputIndex % resampled];
+            var sourceStart = block * original + phase.SourceOffset;
+            var sum = 0f;
+            for (var tap = 0; tap < phase.Weights.Length; tap++)
+            {
+                var sourceIndex = sourceStart + tap;
+                if ((uint)sourceIndex < (uint)samples.Length)
+                    sum += samples[sourceIndex] * phase.Weights[tap];
+            }
+            output[outputIndex] = sum;
+        }
+        return output;
+    }
+
+    private static int GreatestCommonDivisor(int left, int right)
+    {
+        while (right != 0)
+        {
+            (left, right) = (right, left % right);
+        }
+        return left;
+    }
+
     private static float ReadSample(byte[] bytes, int offset, ushort format, ushort bitsPerSample) =>
         format == 3
             ? BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4)))
@@ -104,6 +180,8 @@ public static class WaveAudioReader
                 32 => BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4)) / 2_147_483_648f,
                 _ => throw new InvalidDataException("The PCM bit depth is unsupported."),
             };
+
+    private sealed record SincPhase(int SourceOffset, float[] Weights);
 
     private static int ReadInt24(byte[] bytes, int offset)
     {

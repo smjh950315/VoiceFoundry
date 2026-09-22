@@ -26,7 +26,7 @@ def _load_cache(path: Path) -> tuple[dict, np.ndarray, np.ndarray]:
     cache = json.loads(path.read_text(encoding="utf-8"))
     if cache.get("schemaVersion") != 1:
         raise ValueError("Only VoiceFoundry Community-1 embedding cache schema 1 is supported.")
-    if cache.get("algorithm") != "community1-onnx-masked-features-kaldi-v1":
+    if cache.get("algorithm") != "community1-onnx-sinc-kaldi-v1":
         raise ValueError("The embedding cache algorithm identifier is not supported.")
 
     tracks = cache.get("tracks", [])
