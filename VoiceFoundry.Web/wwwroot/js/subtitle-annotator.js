@@ -7,6 +7,7 @@ const subtitleInput = byId("annotation-subtitle-file");
 const projectInput = byId("annotation-project-file");
 const cueList = byId("annotation-cue-list");
 const speakerList = byId("annotation-speaker-list");
+const currentSpeakerSelect = byId("annotation-current-speaker");
 const exportButton = byId("annotation-export");
 let project = null;
 let videoUrl = null;
@@ -52,6 +53,26 @@ function addSpeakerOptions(select, chosenId) {
     select.value = chosenId === null ? "" : String(chosenId);
 }
 
+function setSpeaker(cue, speakerId) {
+    cue.speakerId = speakerId;
+    dirty = true;
+    const value = speakerId === null ? "" : String(speakerId);
+    const row = cueList.querySelector(`tr[data-cue-id="${cue.id}"]`);
+    if (row) row.querySelector("select").value = value;
+    if (activeCueId === cue.id) currentSpeakerSelect.value = value;
+    updateProgress();
+}
+
+function playOrPauseCue(cue) {
+    if (!video.src) { message("請先選擇影片。", "error"); return; }
+    if (!video.paused && cue.startSeconds <= video.currentTime && video.currentTime < cue.endSeconds) {
+        video.pause();
+        return;
+    }
+    video.currentTime = cue.startSeconds;
+    void video.play().catch(() => {});
+}
+
 function renderCues() {
     cueList.replaceChildren();
     if (!project) {
@@ -71,22 +92,23 @@ function renderCues() {
         seek.type = "button";
         seek.className = "annotation-time";
         seek.textContent = `${formatTime(cue.startSeconds)}–${formatTime(cue.endSeconds)}`;
-        seek.title = "跳到這句字幕";
-        seek.addEventListener("click", () => {
-            if (!video.src) { message("請先選擇影片。", "error"); return; }
-            video.currentTime = cue.startSeconds;
-            void video.play().catch(() => {});
-        });
+        seek.title = "跳到這句字幕；播放中再點擊可暫停";
+        seek.addEventListener("click", () => playOrPauseCue(cue));
         timeCell.append(seek);
-        row.insertCell().textContent = cue.text;
+        const textCell = row.insertCell();
+        const cueButton = document.createElement("button");
+        cueButton.type = "button";
+        cueButton.className = "annotation-cue-text";
+        cueButton.textContent = cue.text;
+        cueButton.title = "播放這句字幕；播放中再點擊可暫停";
+        cueButton.addEventListener("click", () => playOrPauseCue(cue));
+        textCell.append(cueButton);
         const speakerCell = row.insertCell();
         const select = document.createElement("select");
         select.setAttribute("aria-label", `${formatTime(cue.startSeconds)} 的角色`);
         addSpeakerOptions(select, cue.speakerId);
         select.addEventListener("change", () => {
-            cue.speakerId = select.value ? Number(select.value) : null;
-            dirty = true;
-            updateProgress();
+            setSpeaker(cue, select.value ? Number(select.value) : null);
         });
         speakerCell.append(select);
         fragment.append(row);
@@ -99,12 +121,22 @@ function renderCues() {
 function updateCurrentCue() {
     const time = video.currentTime;
     const current = project?.cues.find(cue => cue.startSeconds <= time && time < cue.endSeconds);
-    byId("annotation-current-cue").textContent = current?.text ?? "目前時間沒有字幕。";
+    byId("annotation-current-cue-text").textContent = current?.text ?? "目前時間沒有字幕。";
+    currentSpeakerSelect.disabled = !current;
+    if (!current) currentSpeakerSelect.value = "";
     if (activeCueId === (current?.id ?? null)) return;
     cueList.querySelector("tr.active")?.classList.remove("active");
     activeCueId = current?.id ?? null;
-    if (current) cueList.querySelector(`tr[data-cue-id="${current.id}"]`)?.classList.add("active");
+    if (current) {
+        cueList.querySelector(`tr[data-cue-id="${current.id}"]`)?.classList.add("active");
+        addSpeakerOptions(currentSpeakerSelect, current.speakerId);
+    }
 }
+
+currentSpeakerSelect.addEventListener("change", () => {
+    const cue = project?.cues.find(item => item.id === activeCueId);
+    if (cue) setSpeaker(cue, currentSpeakerSelect.value ? Number(currentSpeakerSelect.value) : null);
+});
 
 video.addEventListener("timeupdate", updateCurrentCue);
 video.addEventListener("seeked", updateCurrentCue);
@@ -184,6 +216,7 @@ byId("annotation-add-speaker").addEventListener("submit", event => {
     renderSpeakers();
     for (const select of cueList.querySelectorAll("select"))
         select.add(new Option(name, String(id)));
+    currentSpeakerSelect.add(new Option(name, String(id)));
     message(`已新增角色：${name}`, "success");
 });
 

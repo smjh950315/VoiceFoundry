@@ -32,7 +32,13 @@
         <h2>影片</h2>
         <video id="annotation-video" controls preload="metadata" playsinline aria-label="標註影片播放器"></video>
         <p id="annotation-video-name" class="field-help">尚未選擇影片。</p>
-        <p id="annotation-current-cue" class="annotation-current-cue">載入字幕後，這裡會顯示目前時間對應的字幕。</p>
+        <div class="annotation-current-cue">
+            <p id="annotation-current-cue-text">載入字幕後，這裡會顯示目前時間對應的字幕。</p>
+            <label for="annotation-current-speaker">目前字幕的角色標籤</label>
+            <select id="annotation-current-speaker" disabled>
+                <option value="">未標註</option>
+            </select>
+        </div>
     </section>
 
     <section class="panel annotation-speakers">
