@@ -67,6 +67,12 @@ and it never changes their decisions or DER. The confirmation is saved in the
 review JSON; legacy v1 review JSON can still be imported but cannot supply
 confirmation candidates omitted from its original export.
 
+A mixed-speaker M6 interval must not be confirmed merely because its tail
+has only one remaining speaker. Mark such an interval as
+`overlap_needs_isolation`, note each speaker's end time, and export the
+isolated-speaker review worklist for a separate audio-track workflow. The
+subtitle annotator does not generate or review isolated per-speaker tracks.
+
 For any M6 text difference, including a missing or unexpected prediction, the
 reviewer may mark `cross_cue_boundary` when the words are actually present in
 an adjacent ASR/subtitle segment but their boundaries differ. Note the related

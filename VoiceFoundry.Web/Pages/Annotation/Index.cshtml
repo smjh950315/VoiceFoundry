@@ -70,11 +70,12 @@
     <div class="annotation-review-heading">
         <div>
             <h2 id="annotation-review-heading">M7 錯誤覆核</h2>
-            <p class="field-help">先載入字幕標註，再選擇同一案例的 M7 schema-v3 報告。點選錯誤時間只播放精確片段；M4 可另選「播放前後文」。短於 0.1 秒的 M4 預設從清單隱藏，可將門檻設為 0 顯示全部。M4 說話者混淆可播放所屬 M6 全段，再由人工確認是否全段只有指定角色；確認後可隱藏已涵蓋的 M4，漏掉／誤判語音仍需覆核。無法辨別可選「短片段／句中停頓，無法判別」。M6 另可標記跨字幕、專名與表記差異。以上篩選與分類都不改原始錯誤或 M7 評分；檔案只在瀏覽器內讀取，不會上傳。</p>
+            <p class="field-help">先載入字幕標註，再選擇同一案例的 M7 schema-v3 報告。點選錯誤時間只播放精確片段；M4 可另選「播放前後文」。短於 0.1 秒的 M4 預設從清單隱藏，可將門檻設為 0 顯示全部。M4 說話者混淆可播放所屬 M6 全段，只有人工確認全段單人後才可隱藏已涵蓋的 M4；若多人同時說話但結束時間不同，請選「多人重疊／需個別音軌覆核」並記下各自結束時間，該段 M4 不會被隱藏。重疊工作單可獨立匯出，個別說話者音軌與聽辨覆核不在字幕標註器中執行。漏掉／誤判語音仍需覆核；無法辨別可選「短片段／句中停頓，無法判別」。M6 另可標記跨字幕、專名與表記差異。以上篩選與分類都不改原始錯誤或 M7 評分；檔案只在瀏覽器內讀取，不會上傳。</p>
         </div>
         <div class="annotation-review-actions">
             <button id="annotation-review-export-csv" type="button" disabled>匯出錯誤時間 CSV</button>
             <button id="annotation-review-export-json" type="button" disabled>匯出覆核 JSON</button>
+            <button id="annotation-review-export-isolation" type="button" disabled>匯出重疊音軌覆核工作單</button>
         </div>
     </div>
     <div class="annotation-review-controls">

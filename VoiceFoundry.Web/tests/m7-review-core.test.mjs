@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
+import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, isolatedSpeakerReviewWorklist, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
 
 function report() {
     return {
@@ -209,6 +209,29 @@ test("only manually confirmed matching M6 single-speaker spans cover M4 speaker 
     assert.deepEqual(coveringSpeakerChecks(crossingBoundary, queue.speakerChecks), []);
     check.decision = "not_confirmed";
     assert.deepEqual(coveringSpeakerChecks(confusion, queue.speakerChecks), []);
+});
+
+test("overlapping speakers with different end times remain visible and export to a separate worklist", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    const check = queue.speakerChecks[0];
+    const confusion = queue.items[0];
+    check.decision = "confirmed_single";
+    assert.equal(coveringSpeakerChecks(confusion, queue.speakerChecks).length, 1);
+    check.decision = "overlap_needs_isolation";
+    check.note = "yuko 到 10.4 秒，momo 到 10.7 秒；需要各自音軌";
+    assert.deepEqual(coveringSpeakerChecks(confusion, queue.speakerChecks), []);
+    assert.deepEqual(filterReviewItems([confusion], "all", false,
+        { hideSpeakerCovered: true, speakerChecks: queue.speakerChecks }), [confusion]);
+    const worklist = isolatedSpeakerReviewWorklist(queue);
+    assert.equal(worklist.kind, "voicefoundry-isolated-speaker-review-worklist");
+    assert.deepEqual(worklist.intervals, [{ id: check.id, startSeconds: check.startSeconds,
+        endSeconds: check.endSeconds, referenceSpeaker: check.speaker, note: check.note,
+        m4Errors: [{ id: confusion.id, type: confusion.type, startSeconds: confusion.startSeconds,
+            endSeconds: confusion.endSeconds, referenceSpeakers: confusion.referenceSpeakers }] }]);
+    assert.deepEqual(validateReviewQueue(JSON.parse(JSON.stringify(queue))), queue);
+    const oldV2 = structuredClone(queue);
+    delete oldV2.speakerChecks[0].note;
+    assert.equal(validateReviewQueue(oldV2).speakerChecks[0].note, "");
 });
 
 test("legacy v1 queues import without fabricated M6 human confirmations", () => {

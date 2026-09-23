@@ -71,7 +71,15 @@ M6-coverage filter. Missed speech and false alarms are never hidden by this
 evidence, because speaker identity does not establish speech presence at every
 instant. The review JSON stores the M6 confirmation with its source comparison
 ID and interval; the CSV records the covering M6 IDs. Neither changes the M4
-decision or DER. Older review JSON without full M6 comparisons still imports,
+decision or DER. If two speakers overlap but end at different times, mark the
+whole M6 interval `overlap_needs_isolation`, record their end times in the M6
+note, and leave the M4 confusion visible. A later single-speaker tail is not
+evidence that the whole M6 interval was single-speaker. The page can export
+only these marked intervals and notes as an isolated-speaker review worklist;
+it does not synthesize per-speaker audio, make a separation-based judgment, or
+change scoring. The audio-isolation review workflow belongs outside the
+subtitle annotator and requires separately supplied or generated per-speaker
+tracks. Older review JSON without full M6 comparisons still imports,
 but has no speaker-confirmation candidates; re-import the source M7 report to
 create them. If a short interval remains inaudible or ambiguous in context,
 choose the M4-only

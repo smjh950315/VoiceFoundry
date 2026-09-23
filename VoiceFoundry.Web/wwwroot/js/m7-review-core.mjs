@@ -1,7 +1,7 @@
 import { formatTime } from "./subtitle-annotator-core.mjs";
 
 const MAX_ITEMS = 20000;
-const SPEAKER_CHECK_DECISIONS = new Set(["pending", "confirmed_single", "not_confirmed"]);
+const SPEAKER_CHECK_DECISIONS = new Set(["pending", "confirmed_single", "overlap_needs_isolation", "not_confirmed"]);
 const BASE_DECISIONS = [
     ["pending", "未覆核"],
     ["annotation_confirmed", "標註正確／模型錯誤"],
@@ -122,7 +122,7 @@ export function createReviewQueue(report, caseId, reportSha256 = "") {
             seenSpeakerChecks.add(comparison.id);
             speakerChecks.push({
                 id: `m6:${comparison.id}`, startSeconds, endSeconds,
-                speaker: comparison.reference_speaker, decision: "pending",
+                speaker: comparison.reference_speaker, decision: "pending", note: "",
             });
             if (speakerChecks.length > MAX_ITEMS) throw new Error("M6 說話者確認候選超過 20,000 筆上限。");
         }
@@ -170,11 +170,12 @@ export function validateReviewQueue(value) {
         if (typeof check?.id !== "string" || !/^m6:reference-\d+$/u.test(check.id) || seenSpeakerChecks.has(check.id) ||
             !validInterval(check.startSeconds, check.endSeconds) ||
             typeof check.speaker !== "string" || !check.speaker.trim() || check.speaker.length > 200 ||
-            !SPEAKER_CHECK_DECISIONS.has(check.decision))
+            !SPEAKER_CHECK_DECISIONS.has(check.decision) ||
+            (check.note != null && (typeof check.note !== "string" || check.note.length > 1000)))
             throw new Error("覆核清單含無效的 M6 說話者確認資料。");
         seenSpeakerChecks.add(check.id);
         return { id: check.id, startSeconds: check.startSeconds, endSeconds: check.endSeconds,
-            speaker: check.speaker, decision: check.decision };
+            speaker: check.speaker, decision: check.decision, note: check.note ?? "" };
     });
     const items = value.items.map(item => {
         if (typeof item?.id !== "string" || !item.id || seen.has(item.id) ||
@@ -216,4 +217,21 @@ export function reviewQueueCsv(queue) {
         item.predictedText, item.decision, item.note,
         coveringSpeakerChecks(item, queue.speakerChecks ?? []).map(check => check.id).join("|")]);
     return `\uFEFF${[header, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
+}
+
+export function isolatedSpeakerReviewWorklist(queue) {
+    return {
+        schemaVersion: 1, kind: "voicefoundry-isolated-speaker-review-worklist",
+        caseId: queue.caseId, validationSetId: queue.validationSetId,
+        sourceReportSha256: queue.sourceReportSha256,
+        videoFileName: queue.videoFileName, subtitleFileName: queue.subtitleFileName,
+        intervals: (queue.speakerChecks ?? [])
+            .filter(check => check.decision === "overlap_needs_isolation")
+            .map(check => ({ id: check.id, startSeconds: check.startSeconds,
+                endSeconds: check.endSeconds, referenceSpeaker: check.speaker, note: check.note ?? "",
+                m4Errors: queue.items.filter(item => item.stage === "diarization" &&
+                    Math.min(item.endSeconds, check.endSeconds) > Math.max(item.startSeconds, check.startSeconds))
+                    .map(item => ({ id: item.id, type: item.type, startSeconds: item.startSeconds,
+                        endSeconds: item.endSeconds, referenceSpeakers: [...item.referenceSpeakers] })) })),
+    };
 }

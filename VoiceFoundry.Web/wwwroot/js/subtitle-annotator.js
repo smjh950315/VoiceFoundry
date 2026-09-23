@@ -1,5 +1,5 @@
 import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
-import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "./m7-review-core.mjs?v=6";
+import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, isolatedSpeakerReviewWorklist, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "./m7-review-core.mjs?v=7";
 import { createReviewPlaybackController, reviewPlaybackWindow } from "./m7-review-playback.mjs?v=2";
 
 const byId = id => document.getElementById(id);
@@ -27,6 +27,7 @@ const reviewPlayhead = byId("annotation-review-playhead");
 const reviewList = byId("annotation-review-list");
 const reviewCsv = byId("annotation-review-export-csv");
 const reviewJson = byId("annotation-review-export-json");
+const reviewIsolation = byId("annotation-review-export-isolation");
 const reviewPrev = byId("annotation-review-prev");
 const reviewNext = byId("annotation-review-next");
 const reviewPageLabel = byId("annotation-review-page");
@@ -316,6 +317,7 @@ function renderReview() {
     reviewHideSpeakerCovered.disabled = !reviewQueue || !reviewQueue.speakerChecks.length;
     reviewCsv.disabled = !reviewQueue;
     reviewJson.disabled = !reviewQueue;
+    reviewIsolation.disabled = !reviewQueue || !reviewQueue.speakerChecks.some(check => check.decision === "overlap_needs_isolation");
     if (!reviewQueue) return;
 
     const reviewed = items.filter(item => item.decision !== "pending").length;
@@ -386,7 +388,7 @@ function renderReview() {
         const checks = document.createElement("div");
         checks.className = "annotation-review-speaker-checks";
         if (candidates.length) {
-            checks.append("M6 全段單一說話者人工確認（僅用於篩選 M4 混淆，不改 DER）：");
+            checks.append("M6 全段說話者確認（僅『全段單人』可篩選 M4；有重疊時不可只憑未重疊的尾段確認）：");
             for (const check of candidates) {
                 const row = document.createElement("div");
                 row.className = "annotation-review-speaker-check";
@@ -401,6 +403,7 @@ function renderReview() {
                 decision.setAttribute("aria-label", `${check.id} 是否人工確認全段只有 ${check.speaker}`);
                 decision.add(new Option("未確認", "pending"));
                 decision.add(new Option(`已人工確認：全段只有 ${check.speaker}`, "confirmed_single"));
+                decision.add(new Option("多人重疊／需個別音軌覆核", "overlap_needs_isolation"));
                 decision.add(new Option("非單人／角色不符", "not_confirmed"));
                 decision.value = check.decision;
                 decision.addEventListener("change", () => {
@@ -408,7 +411,14 @@ function renderReview() {
                     reviewDirty = true;
                     renderReview();
                 });
-                row.append(label, play, decision);
+                const note = document.createElement("input");
+                note.type = "text";
+                note.maxLength = 1000;
+                note.value = check.note ?? "";
+                note.placeholder = "重疊者、各自結束時間；隔離音軌另行覆核";
+                note.setAttribute("aria-label", `${check.id} 說話者確認備註`);
+                note.addEventListener("input", () => { check.note = note.value; reviewDirty = true; });
+                row.append(label, play, decision, note);
                 checks.append(row);
             }
         }
@@ -606,6 +616,15 @@ reviewJson.addEventListener("click", () => {
     downloadText(`${reviewFileStem()}.m7-review.json`, JSON.stringify(reviewQueue, null, 2) + "\n", "application/json;charset=utf-8");
     reviewDirty = false;
     reviewMessage("覆核 JSON 已開始下載；請另行匯出修改後的字幕標註 JSON。", "success");
+});
+
+reviewIsolation.addEventListener("click", () => {
+    if (!reviewQueue) return;
+    const worklist = isolatedSpeakerReviewWorklist(reviewQueue);
+    if (!worklist.intervals.length) return;
+    downloadText(`${reviewFileStem()}.isolated-speaker-review.json`,
+        JSON.stringify(worklist, null, 2) + "\n", "application/json;charset=utf-8");
+    reviewMessage(`已匯出 ${worklist.intervals.length} 段重疊說話工作單；尚未產生個別說話者音軌或完成覆核。`, "success");
 });
 
 function updateCurrentCue() {
