@@ -175,6 +175,9 @@ public sealed record M7DiarizationDiagnostics
     public double ConfusionSpeakerRate { get; init; }
     public int ReferenceSpeakerCount { get; init; }
     public int PredictedSpeakerCount { get; init; }
+    public int MatchedSpeakerCount { get; init; }
+    public IReadOnlyList<string> UnmatchedReferenceSpeakers { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> UnmatchedPredictedSpeakers { get; init; } = Array.Empty<string>();
     public IReadOnlyList<M7SpeakerMapping> SpeakerMappings { get; init; } = Array.Empty<M7SpeakerMapping>();
     public IReadOnlyList<M7DiarizationErrorSegment> ErrorSegments { get; init; } =
         Array.Empty<M7DiarizationErrorSegment>();

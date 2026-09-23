@@ -15,6 +15,32 @@
 .annotation-current-cue .annotation-secondary-heading { color: var(--muted); font-size: .82rem; }
 .annotation-current-cue .annotation-current-flag { align-items: center; color: var(--text); display: flex; font-size: .9rem; gap: .4rem; }
 .annotation-current-flag:has(input:disabled) { opacity: .55; }
+.annotation-review { margin-bottom: 1rem; }
+.annotation-review-heading { align-items: start; display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
+.annotation-review-heading h2 { margin: 0; }
+.annotation-review-heading p { margin: .25rem 0 0; }
+.annotation-review-actions, .annotation-review-pages { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
+.annotation-review-controls { align-items: end; display: flex; flex-wrap: wrap; gap: .75rem 1rem; margin: 1rem 0; }
+.annotation-review-controls label { color: var(--muted); display: grid; font-size: .85rem; gap: .35rem; }
+.annotation-review-controls label:first-child { flex: 2 1 18rem; }
+.annotation-review-controls input[type="file"] { max-width: 100%; }
+.annotation-review-controls select { background: var(--bg); border: 1px solid var(--line); border-radius: .45rem; color: var(--text); min-width: 10rem; padding: .55rem; }
+.annotation-review-controls .annotation-review-pending { align-items: center; display: flex; min-height: 2.6rem; }
+.annotation-review-message { margin: 0 0 .75rem; }
+.annotation-review-message.error { color: #f2a4a4; }
+.annotation-review-list { display: grid; gap: .55rem; max-height: 34rem; overflow-y: auto; }
+.annotation-review-item { background: var(--bg); border: 1px solid var(--line); border-radius: .5rem; display: grid; gap: .4rem; padding: .7rem; }
+.annotation-review-item.active { border-color: var(--accent); }
+.annotation-review-item-main { align-items: center; display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
+.annotation-review-item-main button { background: transparent; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-align: left; }
+.annotation-review-item-main .annotation-review-kind { color: var(--muted); font-size: .84rem; }
+.annotation-review-item-detail { font-size: .85rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.annotation-review-item-cues { color: var(--muted); font-size: .82rem; }
+.annotation-review-item-edit { align-items: center; display: flex; flex-wrap: wrap; gap: .5rem; }
+.annotation-review-item-edit select, .annotation-review-item-edit input { background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; color: var(--text); padding: .4rem; }
+.annotation-review-item-edit input { flex: 1 1 12rem; min-width: 0; }
+.annotation-review-pages { justify-content: end; margin-top: .75rem; }
+.annotation-review-pages span { min-width: 4rem; text-align: center; }
 .annotation-speaker-form label { color: var(--muted); display: block; margin-bottom: .35rem; }
 .annotation-speaker-form > div { display: flex; gap: .5rem; }
 .annotation-speaker-form input, .annotation-cues select { background: var(--bg); border: 1px solid var(--line); border-radius: .45rem; color: var(--text); min-width: 0; padding: .55rem; }
@@ -31,11 +57,14 @@
 .annotation-cues-actions label:has(input:disabled) { cursor: default; opacity: .55; }
 .annotation-cues td { vertical-align: middle; }
 .annotation-cues td:nth-child(2) { white-space: pre-wrap; }
-.annotation-cues td:last-child { text-align: center; }
-.annotation-cues th:last-child { min-width: 10rem; }
+.annotation-cues td:nth-child(4), .annotation-cues td:last-child { text-align: center; }
+.annotation-cues th:nth-child(4) { min-width: 10rem; }
+.annotation-cues th:last-child { min-width: 5rem; }
+.annotation-cue-review { background: transparent; border: 1px solid var(--line); border-radius: .4rem; color: var(--accent); cursor: pointer; padding: .2rem .4rem; }
+.annotation-cues tr.review-focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .annotation-cues select { width: 100%; }
 .annotation-cues .annotation-time { background: transparent; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-align: left; white-space: nowrap; }
 .annotation-cues .annotation-cue-text { background: transparent; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; text-align: left; white-space: pre-wrap; }
 .annotation-cues .annotation-cue-text:hover { color: var(--accent); }
 .annotation-cues tr.active { background: rgba(92,201,166,.12); }
-@media (max-width: 800px) { .annotation-layout { grid-template-columns: 1fr; } .annotation-cues-heading { align-items: start; flex-direction: column; } }
+@media (max-width: 800px) { .annotation-layout { grid-template-columns: 1fr; } .annotation-cues-heading { align-items: start; flex-direction: column; } .annotation-review-controls label:first-child { flex-basis: 100%; } }

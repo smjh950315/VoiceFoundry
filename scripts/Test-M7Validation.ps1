@@ -139,6 +139,11 @@ try {
     if ($passReportObject.cases[0].review.diarization.error_segments.Count -ne 0) {
         throw 'The matching M7 fixture was not expected to contain diarization errors.'
     }
+    if ($passReportObject.cases[0].review.diarization.matched_speaker_count -ne 1 -or
+        @($passReportObject.cases[0].review.diarization.unmatched_reference_speakers).Count -ne 0 -or
+        @($passReportObject.cases[0].review.diarization.unmatched_predicted_speakers).Count -ne 0) {
+        throw 'The matching M7 fixture was expected to match its only scored speaker.'
+    }
     if ($passReportObject.cases[0].review.excluded_intervals.Count -ne 1 -or
         $passReportObject.cases[0].review.diarization.excluded_timeline_seconds -ne 1.0) {
         throw 'The M7 report did not preserve the excluded interval evidence.'
@@ -156,6 +161,44 @@ try {
     $lineageMetric = $passReportObject.cases[0].stages.persistence.metrics | Where-Object name -eq 'single_run_artifact_lineage'
     if (-not $lineageMetric.passed) {
         throw 'The matching M7 fixture was expected to satisfy single-run lineage.'
+    }
+
+    # Equal speaker counts do not prove that the same speakers were recovered.
+    Copy-Item -LiteralPath (Join-Path $fixtureRoot 'runs\case-001') -Destination (Join-Path $fixtureRoot 'runs\coverage') -Recurse
+    $coverageLabels = Get-Content -Raw -LiteralPath (Join-Path $fixtureRoot 'labels\case-001.json') | ConvertFrom-Json
+    $coverageLabels.speaker_turns = @(
+        [pscustomobject]@{ id = 'reference-target'; start_seconds = 1.0; end_seconds = 2.0; speaker = 'target'; overlap = $false },
+        [pscustomobject]@{ id = 'reference-other'; start_seconds = 2.0; end_seconds = 3.0; speaker = 'other'; overlap = $false }
+    )
+    Write-M7Json (Join-Path $fixtureRoot 'labels\case-001-coverage.json') $coverageLabels
+    Write-M7Json (Join-Path $fixtureRoot 'runs\coverage\diarization.json') @(
+        [pscustomobject]@{ id = 'predicted-target'; startSeconds = 1.0; endSeconds = 2.0; speaker = 'target'; overlap = $false },
+        [pscustomobject]@{ id = 'predicted-phantom'; startSeconds = 0.1; endSeconds = 0.9; speaker = 'phantom'; overlap = $false }
+    )
+    Write-M7Json (Join-Path $fixtureRoot 'runs\coverage\speaker-matches.json') @(
+        [pscustomobject]@{ segmentId = 'predicted-target'; targetSpeaker = 'target'; isMatch = $true; confidence = 1.0 },
+        [pscustomobject]@{ segmentId = 'predicted-phantom'; targetSpeaker = 'target'; isMatch = $false; confidence = 0.0 }
+    )
+    $coverageManifest = $manifest | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $coverageManifest.validation_set_id = 'm7-speaker-coverage-diagnostic'
+    $coverageManifest.cases[0].label_file = 'labels/case-001-coverage.json'
+    $coverageManifest.cases[0] | Add-Member -NotePropertyName run_directory -NotePropertyValue 'runs/coverage'
+    $coverageManifestPath = Join-Path $fixtureRoot 'coverage-manifest.json'
+    Write-M7Json $coverageManifestPath $coverageManifest
+    $coverageReport = Join-Path $fixtureRoot 'reports\coverage.json'
+    if ((Invoke-M7Cli $coverageManifestPath $coverageReport) -eq 0) {
+        throw 'The unmatched-speaker fixture was expected to fail DER despite equal speaker counts.'
+    }
+    $coverageCase = (Get-Content -Raw -LiteralPath $coverageReport | ConvertFrom-Json).cases[0]
+    $coverageCountMetric = $coverageCase.stages.diarization.metrics | Where-Object name -eq 'speaker_count_matches'
+    $coverageReview = $coverageCase.review.diarization
+    if (-not $coverageCountMetric.passed -or
+        $coverageReview.reference_speaker_count -ne 2 -or
+        $coverageReview.predicted_speaker_count -ne 2 -or
+        $coverageReview.matched_speaker_count -ne 1 -or
+        (@($coverageReview.unmatched_reference_speakers) -join ',') -ne 'other' -or
+        (@($coverageReview.unmatched_predicted_speakers) -join ',') -ne 'phantom') {
+        throw 'The M7 review must expose unmatched identities even when speaker counts agree.'
     }
 
     $calibrationReportA = Join-Path $fixtureRoot 'reports\calibration-a.json'
@@ -283,7 +326,7 @@ try {
         throw 'The M7 review evidence did not preserve unmatched reference and recognized transcript intervals.'
     }
 
-    Write-Host 'M7 validation fixture passed: exclusions, aggregate gates, error decomposition, and listenable transcript comparisons are persisted.'
+    Write-Host 'M7 validation fixture passed: exclusions, aggregate gates, identity diagnostics, error decomposition, and listenable transcript comparisons are persisted.'
     $global:LASTEXITCODE = 0
 }
 finally {

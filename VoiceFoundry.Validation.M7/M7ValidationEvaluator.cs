@@ -439,6 +439,17 @@ public sealed class M7ValidationEvaluator
         var der = referenceDuration == 0 ? 1 : (missed + falseAlarm + confusion) / referenceDuration;
         var referenceCount = reference.Select(item => item.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var actualCount = actual.Select(item => item.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var matchedReferenceSpeakers = mapping.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unmatchedReferenceSpeakers = reference.Select(item => item.Label)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(speaker => !matchedReferenceSpeakers.Contains(speaker))
+            .OrderBy(speaker => speaker, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var unmatchedPredictedSpeakers = actual.Select(item => item.Label)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(speaker => !mapping.ContainsKey(speaker))
+            .OrderBy(speaker => speaker, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         var metrics = new List<M7MetricResult>
         {
             AtMost("diarization_error_rate", der, profile.Diarization.DerMax),
@@ -470,6 +481,9 @@ public sealed class M7ValidationEvaluator
                 ConfusionSpeakerRate = Divide(confusion, referenceDuration),
                 ReferenceSpeakerCount = referenceCount,
                 PredictedSpeakerCount = actualCount,
+                MatchedSpeakerCount = matchedReferenceSpeakers.Count,
+                UnmatchedReferenceSpeakers = unmatchedReferenceSpeakers,
+                UnmatchedPredictedSpeakers = unmatchedPredictedSpeakers,
                 SpeakerMappings = CreateSpeakerMappings(reference, actual, mapping),
                 ErrorSegments = errorSegments,
             });

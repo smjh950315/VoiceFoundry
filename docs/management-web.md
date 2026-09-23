@@ -52,6 +52,19 @@ role ID (`null` when unassigned). The same JSON can be imported to resume work;
 the video must be selected again. The browser does not upload these files or
 write annotations into the segment catalog or M7 validation data. Browser
 playback depends on its supported video codecs; MP4 or WebM is recommended.
+After loading subtitles or an annotation JSON, the same page can import a local
+M7 schema-v3 report for the matching case. Its M4 diarization error intervals
+and timed M6 transcript differences form a paged review queue: each item shows
+the exact start/end time, reference and prediction, matching subtitle cues,
+and a seek/play action with surrounding context. Review decisions and notes can
+be exported as a separate JSON file and re-imported later; exact timepoints can
+also be exported as CSV. Neither import changes speaker labels automatically,
+and no report, annotation, or media is uploaded to the server. M5 aggregate
+speaker-identification metrics do not currently provide per-error intervals to
+this queue.
+Matched M6 text differences additionally offer human-confirmed same-reading,
+same-meaning orthography and punctuation/format-only decisions. These are review categories,
+not automatic changes to the M7 CER or reference labels.
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 

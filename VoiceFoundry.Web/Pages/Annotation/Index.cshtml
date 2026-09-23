@@ -58,6 +58,42 @@
     </section>
 </div>
 
+<section class="panel annotation-review" aria-labelledby="annotation-review-heading">
+    <div class="annotation-review-heading">
+        <div>
+            <h2 id="annotation-review-heading">M7 錯誤覆核</h2>
+            <p class="field-help">先載入字幕標註，再選擇同一案例的 M7 schema-v3 報告。M6 可標記讀音與詞義相同的表記差異，或僅標點／格式不同；同音但詞義錯誤仍屬轉錄錯誤。請聽音確認，覆核分類不會自動更改 M7 CER。檔案只在瀏覽器內讀取，不會上傳。</p>
+        </div>
+        <div class="annotation-review-actions">
+            <button id="annotation-review-export-csv" type="button" disabled>匯出錯誤時間 CSV</button>
+            <button id="annotation-review-export-json" type="button" disabled>匯出覆核 JSON</button>
+        </div>
+    </div>
+    <div class="annotation-review-controls">
+        <label>匯入 M7 報告或已匯出的覆核 JSON
+            <input id="annotation-review-file" type="file" accept=".json,application/json" />
+        </label>
+        <label>案例
+            <select id="annotation-review-case" disabled><option value="">尚未載入報告</option></select>
+        </label>
+        <label>類型
+            <select id="annotation-review-stage" disabled>
+                <option value="all">全部</option>
+                <option value="diarization">M4 分群</option>
+                <option value="transcription">M6 文字</option>
+            </select>
+        </label>
+        <label class="annotation-review-pending"><input id="annotation-review-pending" type="checkbox" disabled /> 只看未覆核</label>
+    </div>
+    <p id="annotation-review-message" class="annotation-review-message field-help" role="status" aria-live="polite">尚未載入 M7 報告。</p>
+    <div id="annotation-review-list" class="annotation-review-list" aria-label="M7 錯誤時間點"></div>
+    <div class="annotation-review-pages">
+        <button id="annotation-review-prev" type="button" disabled>上一頁</button>
+        <span id="annotation-review-page">0 / 0</span>
+        <button id="annotation-review-next" type="button" disabled>下一頁</button>
+    </div>
+</section>
+
 <section class="panel annotation-cues">
     <div class="annotation-cues-heading">
         <div>
@@ -71,8 +107,8 @@
     </div>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>時間</th><th>字幕</th><th>角色</th><th>遠處／背景語音，說話者難辨</th></tr></thead>
-            <tbody id="annotation-cue-list"><tr><td colspan="4" class="empty-state">請先匯入字幕。</td></tr></tbody>
+            <thead><tr><th>時間</th><th>字幕</th><th>角色</th><th>遠處／背景語音，說話者難辨</th><th>M7 覆核</th></tr></thead>
+            <tbody id="annotation-cue-list"><tr><td colspan="5" class="empty-state">請先匯入字幕。</td></tr></tbody>
         </table>
     </div>
 </section>
