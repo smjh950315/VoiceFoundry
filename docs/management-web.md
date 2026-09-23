@@ -57,7 +57,26 @@ M7 schema-v3 report for the matching case. Its M4 diarization error intervals
 and timed M6 transcript differences form a paged review queue: each item shows
 the exact start/end time, reference and prediction, matching subtitle cues,
 and a seek/play action constrained to the selected error interval, independent
-of the subtitle row currently highlighted. Review decisions and notes can
+of the subtitle row currently highlighted. M4 items also offer a context-play
+action covering 1.5 seconds on either side (clamped to the media bounds), with
+the original error interval highlighted separately. The queue can be sorted by
+error duration without changing its exported order or M7 scoring. M4 entries
+under the configurable duration threshold (0.1 seconds by default) are hidden
+from the view, not removed from the report or DER; set the threshold to zero
+to show them. An M4 speaker-confusion card can play a containing M6 reference
+segment and record an explicit human confirmation that its entire interval
+contains only the named speaker. Only fully contained confusion errors with
+the same reference speaker can then be hidden by the separate, reversible
+M6-coverage filter. Missed speech and false alarms are never hidden by this
+evidence, because speaker identity does not establish speech presence at every
+instant. The review JSON stores the M6 confirmation with its source comparison
+ID and interval; the CSV records the covering M6 IDs. Neither changes the M4
+decision or DER. Older review JSON without full M6 comparisons still imports,
+but has no speaker-confirmation candidates; re-import the source M7 report to
+create them. If a short interval remains inaudible or ambiguous in context,
+choose the M4-only
+`uncertain_short` decision (and optionally note why); it is not an exclusion
+from scoring. Review decisions and notes can
 be exported as a separate JSON file and re-imported later; exact timepoints can
 also be exported as CSV. Neither import changes speaker labels automatically,
 and no report, annotation, or media is uploaded to the server. M5 aggregate

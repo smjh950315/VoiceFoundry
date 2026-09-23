@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createReviewPlaybackController } from "../wwwroot/js/m7-review-playback.mjs";
+import { createReviewPlaybackController, reviewPlaybackWindow } from "../wwwroot/js/m7-review-playback.mjs";
 
 function harness() {
     const frames = new Map();
@@ -33,6 +33,27 @@ test("review playback starts and stops at the selected error bounds", async () =
     advance(10.9);
     assert.equal(video.paused, true);
     assert.equal(video.currentTime, 10.875);
+});
+
+test("context window surrounds the exact error without changing its evidence interval", async () => {
+    assert.deepEqual(reviewPlaybackWindow(10.125, 10.225, 1.5), {
+        playbackStartSeconds: 8.625, playbackEndSeconds: 11.725,
+        errorStartSeconds: 10.125, errorEndSeconds: 10.225,
+    });
+    assert.deepEqual(reviewPlaybackWindow(0.1, 0.2, 1.5, 1), {
+        playbackStartSeconds: 0, playbackEndSeconds: 1,
+        errorStartSeconds: 0.1, errorEndSeconds: 0.2,
+    });
+    const { video, controller, advance } = harness();
+    const window = reviewPlaybackWindow(10.125, 10.225, 1.5);
+    await controller.play(window.playbackStartSeconds, window.playbackEndSeconds);
+    assert.equal(video.currentTime, 8.625);
+    advance(11.8);
+    assert.equal(video.currentTime, 11.725);
+    assert.equal(video.paused, true);
+    assert.throws(() => reviewPlaybackWindow(2, 2.1, -1), RangeError);
+    assert.throws(() => reviewPlaybackWindow(2, 2.1, 1, 1), RangeError);
+    assert.throws(() => reviewPlaybackWindow(2, 2.1, 0, 2.05), RangeError);
 });
 
 test("selecting another review interval replaces the old bound", async () => {

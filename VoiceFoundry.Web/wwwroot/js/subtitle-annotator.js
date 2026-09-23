@@ -1,6 +1,6 @@
 import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
-import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=4";
-import { createReviewPlaybackController } from "./m7-review-playback.mjs?v=1";
+import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "./m7-review-core.mjs?v=6";
+import { createReviewPlaybackController, reviewPlaybackWindow } from "./m7-review-playback.mjs?v=2";
 
 const byId = id => document.getElementById(id);
 const video = byId("annotation-video");
@@ -16,7 +16,14 @@ const exportButton = byId("annotation-export");
 const reviewFile = byId("annotation-review-file");
 const reviewCase = byId("annotation-review-case");
 const reviewStage = byId("annotation-review-stage");
+const reviewSort = byId("annotation-review-sort");
 const reviewPending = byId("annotation-review-pending");
+const reviewShortThreshold = byId("annotation-review-short-threshold");
+const reviewHideSpeakerCovered = byId("annotation-review-hide-speaker-covered");
+const reviewPlaybackFocus = byId("annotation-review-playback-focus");
+const reviewPlaybackLabel = byId("annotation-review-playback-label");
+const reviewErrorMarker = byId("annotation-review-error-marker");
+const reviewPlayhead = byId("annotation-review-playhead");
 const reviewList = byId("annotation-review-list");
 const reviewCsv = byId("annotation-review-export-csv");
 const reviewJson = byId("annotation-review-export-json");
@@ -34,7 +41,25 @@ let sourceReportSha256 = "";
 let reviewDirty = false;
 let reviewPage = 0;
 let activeReviewId = null;
+let activePlaybackWindow = null;
 const reviewPlayback = createReviewPlaybackController(video);
+
+function clearPlaybackFocus() {
+    activePlaybackWindow = null;
+    reviewPlaybackFocus.hidden = true;
+}
+
+function updatePlaybackFocus() {
+    if (!activePlaybackWindow) return;
+    const bounds = activePlaybackWindow;
+    const duration = bounds.playbackEndSeconds - bounds.playbackStartSeconds;
+    const percent = seconds => 100 * Math.max(0, Math.min(1, (seconds - bounds.playbackStartSeconds) / duration));
+    reviewPlaybackLabel.textContent = `播放 ${formatTime(bounds.playbackStartSeconds)}–${formatTime(bounds.playbackEndSeconds)}；原始錯誤 ${formatTime(bounds.errorStartSeconds)}–${formatTime(bounds.errorEndSeconds)}（${(bounds.errorEndSeconds - bounds.errorStartSeconds).toFixed(3)} 秒）`;
+    reviewErrorMarker.style.left = `${percent(bounds.errorStartSeconds)}%`;
+    reviewErrorMarker.style.width = `${Math.max(0, percent(bounds.errorEndSeconds) - percent(bounds.errorStartSeconds))}%`;
+    reviewPlayhead.style.left = `${percent(video.currentTime)}%`;
+    reviewPlaybackFocus.hidden = false;
+}
 
 function message(value, kind = "") {
     const target = byId("annotation-message");
@@ -130,6 +155,7 @@ function setBackgroundUnclear(cue, checked) {
 function playOrPauseCue(cue) {
     if (!video.src) { message("請先選擇影片。", "error"); return; }
     reviewPlayback.cancel();
+    clearPlaybackFocus();
     if (!video.paused && cue.startSeconds <= video.currentTime && video.currentTime < cue.endSeconds) {
         video.pause();
         return;
@@ -200,7 +226,7 @@ function renderCues() {
             reviewButton.textContent = `${linked.length} 處`;
             reviewButton.setAttribute("aria-label", `字幕 ${cue.id} 有 ${linked.length} 處 M7 錯誤，跳到第一處`);
             reviewButton.addEventListener("click", () => {
-                const matching = filterReviewItems(linked, reviewStage.value, reviewPending.checked)[0];
+                const matching = visibleReviewItems(linked)[0];
                 if (matching) selectReviewItem(matching);
                 else reviewMessage("此字幕沒有符合目前篩選條件的覆核片段。", "error");
             });
@@ -237,10 +263,14 @@ function resetReview() {
     reviewPage = 0;
     activeReviewId = null;
     reviewPlayback.cancel();
+    clearPlaybackFocus();
     reviewCase.replaceChildren(new Option("尚未載入報告", ""));
     reviewCase.disabled = true;
     reviewStage.value = "all";
+    reviewSort.value = "time";
     reviewPending.checked = false;
+    reviewShortThreshold.value = "0.1";
+    reviewHideSpeakerCovered.checked = true;
     renderReview();
     reviewMessage("尚未載入 M7 報告。");
 }
@@ -253,8 +283,21 @@ function reviewType(item) {
     return `${item.stage === "diarization" ? "M4" : "M6"} · ${names[item.type] ?? item.type}`;
 }
 
+function reviewFilterOptions() {
+    const value = reviewShortThreshold.value.trim() === "" ? NaN : Number(reviewShortThreshold.value);
+    return {
+        minimumM4DurationSeconds: Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.1,
+        hideSpeakerCovered: reviewHideSpeakerCovered.checked,
+        speakerChecks: reviewQueue?.speakerChecks ?? [],
+    };
+}
+
+function visibleReviewItems(items) {
+    return sortReviewItems(filterReviewItems(items, reviewStage.value, reviewPending.checked, reviewFilterOptions()), reviewSort.value);
+}
+
 function filteredReviewItems() {
-    return filterReviewItems(reviewQueue?.items ?? [], reviewStage.value, reviewPending.checked);
+    return visibleReviewItems(reviewQueue?.items ?? []);
 }
 
 function renderReview() {
@@ -267,7 +310,10 @@ function renderReview() {
     reviewPrev.disabled = !reviewQueue || reviewPage === 0;
     reviewNext.disabled = !reviewQueue || reviewPage + 1 >= pages;
     reviewStage.disabled = !reviewQueue;
+    reviewSort.disabled = !reviewQueue;
     reviewPending.disabled = !reviewQueue;
+    reviewShortThreshold.disabled = !reviewQueue;
+    reviewHideSpeakerCovered.disabled = !reviewQueue || !reviewQueue.speakerChecks.length;
     reviewCsv.disabled = !reviewQueue;
     reviewJson.disabled = !reviewQueue;
     if (!reviewQueue) return;
@@ -275,7 +321,14 @@ function renderReview() {
     const reviewed = items.filter(item => item.decision !== "pending").length;
     const m4 = items.filter(item => item.stage === "diarization").length;
     const m6 = items.length - m4;
-    reviewMessage(`案例 ${reviewQueue.caseId}：M4 ${m4} 處、M6 ${m6} 處；已覆核 ${reviewed} / ${items.length}。目前顯示 ${filtered.length} 處。`);
+    const base = filterReviewItems(items, reviewStage.value, reviewPending.checked);
+    const options = reviewFilterOptions();
+    const shortHidden = base.filter(item => item.stage === "diarization" &&
+        item.endSeconds - item.startSeconds < options.minimumM4DurationSeconds).length;
+    const coveredHidden = base.filter(item => item.stage === "diarization" &&
+        item.endSeconds - item.startSeconds >= options.minimumM4DurationSeconds &&
+        coveringSpeakerChecks(item, options.speakerChecks).length > 0).length;
+    reviewMessage(`案例 ${reviewQueue.caseId}：M4 ${m4} 處、M6 ${m6} 處；已覆核 ${reviewed} / ${items.length}。目前顯示 ${filtered.length} 處；短 M4 ${shortHidden} 處${options.hideSpeakerCovered ? `、M6 人工確認涵蓋 ${coveredHidden} 處` : ""}可由篩選顯示。${reviewQueue.speakerChecks.length ? "" : "此清單無完整 M6 說話者候選；需匯入 M7 報告才能建立。"}`);
     if (!filtered.length) {
         const empty = document.createElement("p");
         empty.className = "field-help";
@@ -298,7 +351,19 @@ function renderReview() {
         const kind = document.createElement("span");
         kind.className = "annotation-review-kind";
         kind.textContent = reviewType(item);
-        main.append(seek, kind);
+        const duration = document.createElement("span");
+        duration.className = "annotation-review-duration";
+        duration.textContent = `${(item.endSeconds - item.startSeconds).toFixed(3)} 秒`;
+        main.append(seek, kind, duration);
+        if (item.stage === "diarization") {
+            const context = document.createElement("button");
+            context.type = "button";
+            context.textContent = "播放前後文";
+            context.title = "播放原錯誤前後各 1.5 秒；不改變錯誤區間";
+            context.setAttribute("aria-label", `${item.id} 播放前後文`);
+            context.addEventListener("click", () => selectReviewItem(item, 1.5));
+            main.append(context);
+        }
         const detail = document.createElement("div");
         detail.className = "annotation-review-item-detail";
         detail.textContent = item.stage === "diarization"
@@ -317,6 +382,36 @@ function renderReview() {
                 cues.append(link, " ");
             }
         } else cues.textContent = "無對應字幕；仍可按時間播放覆核。";
+        const candidates = speakerCheckCandidates(item, reviewQueue.speakerChecks);
+        const checks = document.createElement("div");
+        checks.className = "annotation-review-speaker-checks";
+        if (candidates.length) {
+            checks.append("M6 全段單一說話者人工確認（僅用於篩選 M4 混淆，不改 DER）：");
+            for (const check of candidates) {
+                const row = document.createElement("div");
+                row.className = "annotation-review-speaker-check";
+                const label = document.createElement("span");
+                label.textContent = `${check.id} · ${formatTime(check.startSeconds)}–${formatTime(check.endSeconds)} · 參考角色 ${check.speaker}`;
+                const play = document.createElement("button");
+                play.type = "button";
+                play.textContent = "播放 M6 全段";
+                play.setAttribute("aria-label", `播放 ${check.id} 全段以確認單一說話者`);
+                play.addEventListener("click", () => selectReviewItem(item, 0, check));
+                const decision = document.createElement("select");
+                decision.setAttribute("aria-label", `${check.id} 是否人工確認全段只有 ${check.speaker}`);
+                decision.add(new Option("未確認", "pending"));
+                decision.add(new Option(`已人工確認：全段只有 ${check.speaker}`, "confirmed_single"));
+                decision.add(new Option("非單人／角色不符", "not_confirmed"));
+                decision.value = check.decision;
+                decision.addEventListener("change", () => {
+                    check.decision = decision.value;
+                    reviewDirty = true;
+                    renderReview();
+                });
+                row.append(label, play, decision);
+                checks.append(row);
+            }
+        }
         const edit = document.createElement("div");
         edit.className = "annotation-review-item-edit";
         const decision = document.createElement("select");
@@ -336,11 +431,15 @@ function renderReview() {
             ? "請記下相鄰字幕編號與對應 M6 片段"
             : item.decision === "proper_noun_orthography"
                 ? "請記下作品專名的正確表記與辨識結果"
+                : item.decision === "uncertain" && item.stage === "diarization"
+                    ? "例如：片段過短／句中停頓，前後文仍無法辨別"
                 : "覆核備註（可選）";
         note.setAttribute("aria-label", `${item.id} 的覆核備註`);
         note.addEventListener("input", () => { item.note = note.value; reviewDirty = true; });
         edit.append(decision, note);
-        card.append(main, detail, cues, edit);
+        card.append(main, detail, cues);
+        if (candidates.length) card.append(checks);
+        card.append(edit);
         fragment.append(card);
     }
     reviewList.append(fragment);
@@ -356,15 +455,31 @@ function focusCue(cueId, scroll) {
     updateProgress();
 }
 
-function selectReviewItem(item) {
+function selectReviewItem(item, contextSeconds = 0, speakerCheck = null) {
     activeReviewId = item.id;
     const visibleIndex = filteredReviewItems().findIndex(candidate => candidate.id === item.id);
     if (visibleIndex >= 0) reviewPage = Math.floor(visibleIndex / REVIEW_PAGE_SIZE);
     renderReview();
     cueList.querySelector("tr.review-focus")?.classList.remove("review-focus");
-    if (!video.src) { reviewMessage("已選取錯誤；請載入對應影片以播放此片段。", "error"); return; }
-    void reviewPlayback.play(item.startSeconds, item.endSeconds)
-        .catch(() => reviewMessage("無法播放此覆核片段；請確認瀏覽器支援影片格式。", "error"));
+    if (!video.src) { clearPlaybackFocus(); reviewMessage("已選取錯誤；請載入對應影片以播放此片段。", "error"); return; }
+    try {
+        const mediaDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Infinity;
+        const bounds = speakerCheck
+            ? { ...reviewPlaybackWindow(speakerCheck.startSeconds, speakerCheck.endSeconds, 0, mediaDuration),
+                errorStartSeconds: item.startSeconds, errorEndSeconds: item.endSeconds }
+            : reviewPlaybackWindow(item.startSeconds, item.endSeconds, contextSeconds, mediaDuration);
+        activePlaybackWindow = bounds;
+        updatePlaybackFocus();
+        void reviewPlayback.play(bounds.playbackStartSeconds, bounds.playbackEndSeconds)
+            .catch(() => {
+                if (activePlaybackWindow !== bounds) return;
+                clearPlaybackFocus();
+                reviewMessage("無法播放此覆核片段；請確認瀏覽器支援影片格式。", "error");
+            });
+    } catch (error) {
+        clearPlaybackFocus();
+        reviewMessage(error.message, "error");
+    }
 }
 
 function requireMatchingCase(caseId, videoFileName = "") {
@@ -377,6 +492,8 @@ function requireMatchingCase(caseId, videoFileName = "") {
 }
 
 function installReviewQueue(queue) {
+    reviewPlayback.cancel();
+    clearPlaybackFocus();
     reviewQueue = linkReviewItemsToCues(queue, project.cues);
     reviewQueue.videoFileName = project.videoFileName;
     reviewQueue.subtitleFileName = project.subtitleFileName;
@@ -384,7 +501,10 @@ function installReviewQueue(queue) {
     reviewPage = 0;
     activeReviewId = null;
     reviewStage.value = "all";
+    reviewSort.value = "time";
     reviewPending.checked = false;
+    reviewShortThreshold.value = "0.1";
+    reviewHideSpeakerCovered.checked = true;
     renderCues();
     renderReview();
 }
@@ -414,7 +534,14 @@ hideLabeled.addEventListener("change", () => {
 });
 
 reviewStage.addEventListener("change", () => { reviewPage = 0; renderReview(); });
+reviewSort.addEventListener("change", () => { reviewPage = 0; renderReview(); });
 reviewPending.addEventListener("change", () => { reviewPage = 0; renderReview(); });
+reviewShortThreshold.addEventListener("change", () => {
+    reviewShortThreshold.value = String(reviewFilterOptions().minimumM4DurationSeconds);
+    reviewPage = 0;
+    renderReview();
+});
+reviewHideSpeakerCovered.addEventListener("change", () => { reviewPage = 0; renderReview(); });
 reviewPrev.addEventListener("click", () => { if (reviewPage > 0) { reviewPage--; renderReview(); } });
 reviewNext.addEventListener("click", () => { reviewPage++; renderReview(); });
 
@@ -483,6 +610,7 @@ reviewJson.addEventListener("click", () => {
 
 function updateCurrentCue() {
     reviewPlayback.check();
+    updatePlaybackFocus();
     const time = video.currentTime;
     const current = project?.cues.find(cue => cue.startSeconds <= time && time < cue.endSeconds);
     byId("annotation-current-cue-text").textContent = current?.text ?? "目前時間沒有字幕。";
@@ -523,6 +651,7 @@ videoInput.addEventListener("change", () => {
         return;
     }
     reviewPlayback.cancel();
+    clearPlaybackFocus();
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     videoUrl = URL.createObjectURL(file);
     video.src = videoUrl;

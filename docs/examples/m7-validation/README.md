@@ -51,6 +51,22 @@ label set: edit and export annotations separately, then regenerate M7 labels
 and reports through the controlled calibration workflow. Do not use locked-test
 reports for iterative label/model tuning.
 
+For very short M4 errors, use **播放前後文** to hear 1.5 seconds before and after
+the exact error. The player bar highlights the original interval; the expanded
+playback window and duration sorting are review aids only and do not change
+the interval in JSON/CSV or DER. If the speaker or speech/non-speech boundary
+remains impossible to judge, choose the M4-only `uncertain_short` decision and
+optionally explain in the note rather than excluding all short intervals.
+The queue initially hides M4 errors shorter than 0.1 seconds; set the threshold
+to zero to reveal them. For a containing M6 reference segment shown on a
+speaker-confusion card, listen to its full interval before confirming that only
+its named speaker talks throughout. A confirmed check hides only fully
+contained M4 speaker-confusion errors with the same reference speaker when the
+M6-coverage filter is enabled. It never hides missed speech or false alarms,
+and it never changes their decisions or DER. The confirmation is saved in the
+review JSON; legacy v1 review JSON can still be imported but cannot supply
+confirmation candidates omitted from its original export.
+
 For any M6 text difference, including a missing or unexpected prediction, the
 reviewer may mark `cross_cue_boundary` when the words are actually present in
 an adjacent ASR/subtitle segment but their boundaries differ. Note the related

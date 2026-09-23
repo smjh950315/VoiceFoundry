@@ -1,3 +1,15 @@
+export function reviewPlaybackWindow(startSeconds, endSeconds, contextSeconds = 0, mediaDuration = Infinity) {
+    if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || endSeconds <= startSeconds ||
+        !Number.isFinite(contextSeconds) || contextSeconds < 0 ||
+        (mediaDuration !== Infinity && (!Number.isFinite(mediaDuration) || mediaDuration <= 0)))
+        throw new RangeError("覆核片段的起訖時間無效。");
+    const playbackStartSeconds = Math.max(0, startSeconds - contextSeconds);
+    const playbackEndSeconds = Math.min(mediaDuration, endSeconds + contextSeconds);
+    if (playbackEndSeconds <= playbackStartSeconds || mediaDuration + 0.001 < endSeconds)
+        throw new RangeError("覆核片段超出影片長度。");
+    return { playbackStartSeconds, playbackEndSeconds, errorStartSeconds: startSeconds, errorEndSeconds: endSeconds };
+}
+
 export function createReviewPlaybackController(video, requestFrame = callback => requestAnimationFrame(callback),
     cancelFrame = handle => cancelAnimationFrame(handle)) {
     let range = null;

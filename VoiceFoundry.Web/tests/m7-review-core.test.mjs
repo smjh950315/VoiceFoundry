@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
+import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
 
 function report() {
     return {
@@ -40,6 +40,10 @@ test("M7 review queue preserves exact intervals and includes timed M4/M6 errors"
     assert.equal(queue.items[1].type, "text_mismatch");
     assert.equal(queue.items[2].type, "missing_prediction");
     assert.equal(queue.sourceReportSha256, "abc123");
+    assert.equal(queue.schemaVersion, 2);
+    assert.deepEqual(queue.speakerChecks.map(check => check.id), [
+        "m6:reference-00001", "m6:reference-00002", "m6:reference-00003",
+    ]);
 });
 
 test("cue linking uses actual interval overlap and leaves gaps unmatched", () => {
@@ -129,6 +133,21 @@ test("cross-cue and proper-noun markers round trip without changing M7 evidence"
     assert.throws(() => validateReviewQueue(queue), /無效/);
 });
 
+test("short M4 uncertainty is a durable review decision, not an exclusion", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    const m4 = queue.items.find(item => item.stage === "diarization");
+    const m6 = queue.items.find(item => item.stage === "transcription");
+    assert.equal(reviewDecisionOptions(m4).some(([value]) => value === "uncertain_short"), true);
+    assert.equal(reviewDecisionOptions(m6).some(([value]) => value === "uncertain_short"), false);
+    m4.decision = "uncertain_short";
+    const restored = validateReviewQueue(JSON.parse(JSON.stringify(queue)));
+    assert.equal(restored.items.find(item => item.id === m4.id).decision, "uncertain_short");
+    assert.match(reviewQueueCsv(restored), /uncertain_short/);
+    assert.equal(restored.items.find(item => item.id === m4.id).startSeconds, m4.startSeconds);
+    m6.decision = "uncertain_short";
+    assert.throws(() => validateReviewQueue(queue), /無效/);
+});
+
 test("pending and stage filters preserve the selected review interval's visible order", () => {
     const queue = createReviewQueue(report(), "case-001");
     queue.items[0].decision = "annotation_confirmed";
@@ -141,6 +160,81 @@ test("pending and stage filters preserve the selected review interval's visible 
         "m6:reference-00002", "m6:reference-00003",
     ]);
     assert.equal(filterReviewItems(queue.items, "transcription", true).some(item => item.id === queue.items[0].id), false);
+});
+
+test("duration sorting is view-only and keeps equal-duration items stable", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    const sourceOrder = queue.items.map(item => item.id);
+    assert.deepEqual(sortReviewItems(queue.items, "time").map(item => item.id), sourceOrder);
+    assert.deepEqual(sortReviewItems(queue.items, "longest").map(item => item.id), [
+        "m6:reference-00002", "m6:reference-00003", "m4:diarization-00001", "m4:diarization-00002",
+    ]);
+    assert.deepEqual(sortReviewItems(queue.items, "shortest").map(item => item.id), [
+        "m4:diarization-00002", "m4:diarization-00001", "m6:reference-00002", "m6:reference-00003",
+    ]);
+    assert.deepEqual(queue.items.map(item => item.id), sourceOrder);
+});
+
+test("short M4 threshold hides queue entries but preserves decisions and exports", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    const filtered = filterReviewItems(queue.items, "all", false, { minimumM4DurationSeconds: 0.8 });
+    assert.deepEqual(filtered.map(item => item.id), ["m6:reference-00002", "m6:reference-00003"]);
+    assert.equal(queue.items.length, 4);
+    assert.match(reviewQueueCsv(queue), /m4:diarization-00001/);
+    assert.deepEqual(filterReviewItems(queue.items, "all", false, { minimumM4DurationSeconds: 0 }).map(item => item.id),
+        queue.items.map(item => item.id));
+});
+
+test("only manually confirmed matching M6 single-speaker spans cover M4 speaker confusion", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    const check = queue.speakerChecks[0];
+    const confusion = queue.items[0];
+    const missed = { ...confusion, id: "m4:missed", type: "missed_speech" };
+    const falseAlarm = { ...confusion, id: "m4:false-alarm", type: "false_alarm" };
+    assert.deepEqual(speakerCheckCandidates(confusion, queue.speakerChecks).map(item => item.id), [check.id]);
+    assert.deepEqual(coveringSpeakerChecks(confusion, queue.speakerChecks), []);
+    check.decision = "confirmed_single";
+    assert.deepEqual(coveringSpeakerChecks(confusion, queue.speakerChecks).map(item => item.id), [check.id]);
+    assert.deepEqual(coveringSpeakerChecks(missed, queue.speakerChecks), []);
+    assert.deepEqual(coveringSpeakerChecks(falseAlarm, queue.speakerChecks), []);
+    assert.deepEqual(filterReviewItems([confusion, missed, falseAlarm], "all", false,
+        { hideSpeakerCovered: true, speakerChecks: queue.speakerChecks }).map(item => item.id),
+    ["m4:missed", "m4:false-alarm"]);
+    assert.match(reviewQueueCsv(queue), /m6:reference-00001/);
+    assert.deepEqual(validateReviewQueue(JSON.parse(JSON.stringify(queue))), queue);
+
+    const wrongSpeaker = { ...confusion, referenceSpeakers: ["other"] };
+    const crossingBoundary = { ...confusion, startSeconds: 9.9 };
+    assert.deepEqual(coveringSpeakerChecks(wrongSpeaker, queue.speakerChecks), []);
+    assert.deepEqual(coveringSpeakerChecks(crossingBoundary, queue.speakerChecks), []);
+    check.decision = "not_confirmed";
+    assert.deepEqual(coveringSpeakerChecks(confusion, queue.speakerChecks), []);
+});
+
+test("legacy v1 queues import without fabricated M6 human confirmations", () => {
+    const legacy = createReviewQueue(report(), "case-001");
+    legacy.schemaVersion = 1;
+    delete legacy.speakerChecks;
+    const restored = validateReviewQueue(legacy);
+    assert.equal(restored.schemaVersion, 2);
+    assert.deepEqual(restored.speakerChecks, []);
+    const invalid = createReviewQueue(report(), "case-001");
+    invalid.speakerChecks[0].decision = "automatically_confirmed";
+    assert.throws(() => validateReviewQueue(invalid), /M6 說話者確認/);
+});
+
+test("M6 speaker checks use reference bounds and never infer a single speaker from composite labels", () => {
+    const source = report();
+    const comparison = source.cases[0].review.transcription_comparisons[1];
+    comparison.start_seconds = 10.5;
+    comparison.end_seconds = 12.5;
+    comparison.reference_start_seconds = 11;
+    comparison.reference_end_seconds = 12;
+    source.cases[0].review.transcription_comparisons[2].reference_speaker = "momo+yuko";
+    const queue = createReviewQueue(source, "case-001");
+    assert.equal(queue.speakerChecks.find(check => check.id === "m6:reference-00002").startSeconds, 11);
+    assert.equal(queue.speakerChecks.find(check => check.id === "m6:reference-00002").endSeconds, 12);
+    assert.equal(queue.speakerChecks.some(check => check.id === "m6:reference-00003"), false);
 });
 
 test("invalid report and review queue intervals fail closed", () => {
