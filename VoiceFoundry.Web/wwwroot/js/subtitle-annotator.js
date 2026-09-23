@@ -1,5 +1,5 @@
 import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
-import { createReviewQueue, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=2";
+import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=3";
 import { createReviewPlaybackController } from "./m7-review-playback.mjs?v=1";
 
 const byId = id => document.getElementById(id);
@@ -199,7 +199,11 @@ function renderCues() {
             reviewButton.className = "annotation-cue-review";
             reviewButton.textContent = `${linked.length} 處`;
             reviewButton.setAttribute("aria-label", `字幕 ${cue.id} 有 ${linked.length} 處 M7 錯誤，跳到第一處`);
-            reviewButton.addEventListener("click", () => selectReviewItem(linked[0]));
+            reviewButton.addEventListener("click", () => {
+                const matching = filterReviewItems(linked, reviewStage.value, reviewPending.checked)[0];
+                if (matching) selectReviewItem(matching);
+                else reviewMessage("此字幕沒有符合目前篩選條件的覆核片段。", "error");
+            });
             reviewCell.append(reviewButton);
         } else reviewCell.textContent = "—";
         fragment.append(row);
@@ -250,9 +254,7 @@ function reviewType(item) {
 }
 
 function filteredReviewItems() {
-    return (reviewQueue?.items ?? []).filter(item =>
-        (reviewStage.value === "all" || item.stage === reviewStage.value) &&
-        (!reviewPending.checked || item.decision === "pending"));
+    return filterReviewItems(reviewQueue?.items ?? [], reviewStage.value, reviewPending.checked);
 }
 
 function renderReview() {
@@ -352,9 +354,8 @@ function focusCue(cueId, scroll) {
 
 function selectReviewItem(item) {
     activeReviewId = item.id;
-    reviewStage.value = "all";
-    reviewPending.checked = false;
-    reviewPage = Math.floor(reviewQueue.items.findIndex(candidate => candidate.id === item.id) / REVIEW_PAGE_SIZE);
+    const visibleIndex = filteredReviewItems().findIndex(candidate => candidate.id === item.id);
+    if (visibleIndex >= 0) reviewPage = Math.floor(visibleIndex / REVIEW_PAGE_SIZE);
     renderReview();
     cueList.querySelector("tr.review-focus")?.classList.remove("review-focus");
     if (!video.src) { reviewMessage("已選取錯誤；請載入對應影片以播放此片段。", "error"); return; }

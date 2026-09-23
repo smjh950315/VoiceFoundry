@@ -18,6 +18,11 @@ export function reviewDecisionOptions(item) {
     return [BASE_DECISIONS[0], BASE_DECISIONS[1], ...TRANSCRIPTION_EQUIVALENCE_DECISIONS, ...BASE_DECISIONS.slice(2)];
 }
 
+export function filterReviewItems(items, stage, pendingOnly) {
+    return items.filter(item => (stage === "all" || item.stage === stage) &&
+        (!pendingOnly || item.decision === "pending"));
+}
+
 function validInterval(start, end) {
     return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start;
 }

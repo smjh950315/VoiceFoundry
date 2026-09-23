@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createReviewQueue, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
+import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "../wwwroot/js/m7-review-core.mjs";
 
 function report() {
     return {
@@ -93,6 +93,20 @@ test("same-reading and format-only decisions apply only to matched M6 text diffe
     m4.decision = "pending";
     missing.decision = "format_only";
     assert.throws(() => validateReviewQueue(queue), /無效/);
+});
+
+test("pending and stage filters preserve the selected review interval's visible order", () => {
+    const queue = createReviewQueue(report(), "case-001");
+    queue.items[0].decision = "annotation_confirmed";
+    const pending = filterReviewItems(queue.items, "all", true);
+    assert.deepEqual(pending.map(item => item.id), [
+        "m6:reference-00002", "m6:reference-00003", "m4:diarization-00002",
+    ]);
+    assert.equal(pending.findIndex(item => item.id === "m6:reference-00003"), 1);
+    assert.deepEqual(filterReviewItems(queue.items, "transcription", true).map(item => item.id), [
+        "m6:reference-00002", "m6:reference-00003",
+    ]);
+    assert.equal(filterReviewItems(queue.items, "transcription", true).some(item => item.id === queue.items[0].id), false);
 });
 
 test("invalid report and review queue intervals fail closed", () => {
