@@ -40,8 +40,18 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Separate segment catalog with server-side filtering, sorting, paging, exact-interval audio preview, review, authorization, and enrollment controls
 - Authorized idempotent WAV dataset export and exported-dataset catalog
 - Representative-validation review with exact-interval playback, M4 error decomposition, and recognized/reference transcript comparison
+- Browser-only subtitle role annotator for local video, UTF-8 SRT/WebVTT, and reusable JSON export
 - Health and readiness endpoints
 - Development/Local bypass and production cookie authentication
+
+The **字幕標註** page lets an operator open a local video and UTF-8 SRT or
+WebVTT subtitle file, seek to each cue, add role labels, and assign one role per
+cue. Export downloads a versioned JSON file with the media filenames, role IDs
+and names, and each cue's source-relative start/end seconds, text, and assigned
+role ID (`null` when unassigned). The same JSON can be imported to resume work;
+the video must be selected again. The browser does not upload these files or
+write annotations into the segment catalog or M7 validation data. Browser
+playback depends on its supported video codecs; MP4 or WebM is recommended.
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 

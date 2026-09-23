@@ -1,0 +1,73 @@
+@page
+@{
+    ViewData["Title"] = "字幕角色標註";
+    ViewData["Language"] = "zh-Hant";
+}
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Subtitle annotation</p>
+        <h1>字幕角色標註</h1>
+        <p class="lede">載入本機影片與字幕，逐句指定角色，完成後下載標註檔。</p>
+    </div>
+</div>
+
+<div class="annotation-import panel">
+    <label>影片檔
+        <input id="annotation-video-file" type="file" accept="video/*,.mp4,.webm,.ogg,.mov,.mkv" />
+    </label>
+    <label>字幕檔（SRT / VTT）
+        <input id="annotation-subtitle-file" type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" />
+    </label>
+    <label>繼續先前標註（JSON）
+        <input id="annotation-project-file" type="file" accept=".json,application/json" />
+    </label>
+    <p>字幕請使用 UTF-8 編碼。檔案只在此瀏覽器中開啟。JSON 不含影片；重新開啟標註檔後，請再次選擇影片。</p>
+</div>
+
+<p id="annotation-message" class="annotation-message" role="status" aria-live="polite"></p>
+
+<div class="annotation-layout">
+    <section class="panel annotation-player">
+        <h2>影片</h2>
+        <video id="annotation-video" controls preload="metadata" playsinline aria-label="標註影片播放器"></video>
+        <p id="annotation-video-name" class="field-help">尚未選擇影片。</p>
+        <p id="annotation-current-cue" class="annotation-current-cue">載入字幕後，這裡會顯示目前時間對應的字幕。</p>
+    </section>
+
+    <section class="panel annotation-speakers">
+        <h2>角色標籤</h2>
+        <form id="annotation-add-speaker" class="annotation-speaker-form">
+            <label for="annotation-speaker-name">新增角色</label>
+            <div>
+                <input id="annotation-speaker-name" type="text" maxlength="80" placeholder="例如：旁白、角色 A" required />
+                <button class="button" type="submit">新增</button>
+            </div>
+        </form>
+        <ul id="annotation-speaker-list" class="annotation-speaker-list" aria-label="已建立的角色"></ul>
+    </section>
+</div>
+
+<section class="panel annotation-cues">
+    <div class="annotation-cues-heading">
+        <div>
+            <h2>字幕列表</h2>
+            <p id="annotation-progress" class="field-help">尚未載入字幕。</p>
+        </div>
+        <button id="annotation-export" class="button" type="button" disabled>匯出標註 JSON</button>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>時間</th><th>字幕</th><th>角色</th></tr></thead>
+            <tbody id="annotation-cue-list"><tr><td colspan="3" class="empty-state">請先匯入字幕。</td></tr></tbody>
+        </table>
+    </div>
+</section>
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/subtitle-annotator.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script type="module" src="~/js/subtitle-annotator.js" asp-append-version="true"></script>
+}

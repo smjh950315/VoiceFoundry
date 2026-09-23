@@ -1,0 +1,25 @@
+.annotation-import { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: 1rem; }
+.annotation-import label { color: var(--muted); display: grid; flex: 1 1 13rem; font-size: .85rem; gap: .35rem; }
+.annotation-import input { max-width: 100%; }
+.annotation-import p { color: var(--muted); flex-basis: 100%; font-size: .82rem; margin: 0; }
+.annotation-message { min-height: 1.5rem; margin: 0 0 1rem; }
+.annotation-message.error { color: #f2a4a4; }
+.annotation-message.success { color: var(--accent); }
+.annotation-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); margin-bottom: 1rem; }
+.annotation-player video { background: #080b10; border-radius: .5rem; display: block; max-height: 55vh; width: 100%; }
+.annotation-current-cue { background: var(--bg); border: 1px solid var(--line); border-radius: .5rem; min-height: 4rem; padding: .8rem; white-space: pre-wrap; }
+.annotation-speaker-form label { color: var(--muted); display: block; margin-bottom: .35rem; }
+.annotation-speaker-form > div { display: flex; gap: .5rem; }
+.annotation-speaker-form input, .annotation-cues select { background: var(--bg); border: 1px solid var(--line); border-radius: .45rem; color: var(--text); min-width: 0; padding: .55rem; }
+.annotation-speaker-form input { flex: 1; }
+.annotation-speaker-list { list-style: none; margin: 1rem 0 0; padding: 0; }
+.annotation-speaker-list li { border-top: 1px solid var(--line); padding: .5rem 0; }
+.annotation-cues-heading { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1rem; }
+.annotation-cues-heading h2 { margin: 0; }
+.annotation-cues-heading p { margin: .2rem 0 0; }
+.annotation-cues td { vertical-align: middle; }
+.annotation-cues td:nth-child(2) { white-space: pre-wrap; }
+.annotation-cues select { width: 100%; }
+.annotation-cues .annotation-time { background: transparent; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-align: left; white-space: nowrap; }
+.annotation-cues tr.active { background: rgba(92,201,166,.12); }
+@media (max-width: 800px) { .annotation-layout { grid-template-columns: 1fr; } .annotation-cues-heading { align-items: start; flex-direction: column; } }

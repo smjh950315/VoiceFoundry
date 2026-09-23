@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@(ViewData["Language"] ?? "en")">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,6 +9,7 @@
     }
     <title>@ViewData["Title"] - VoiceFoundry Management</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
     <header class="topbar">
@@ -21,6 +22,7 @@
             <a asp-page="/Datasets/Index">Datasets</a>
             <a asp-page="/Jobs/Index">Jobs</a>
             <a asp-page="/Validation/Index">Validation</a>
+            <a asp-page="/Annotation/Index">字幕標註</a>
             <a asp-page="/Readiness">Readiness</a>
             @if (User.Identity?.IsAuthenticated == true)
             {
