@@ -1,5 +1,6 @@
 import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
 import { createReviewQueue, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=2";
+import { createReviewPlaybackController } from "./m7-review-playback.mjs?v=1";
 
 const byId = id => document.getElementById(id);
 const video = byId("annotation-video");
@@ -33,7 +34,7 @@ let sourceReportSha256 = "";
 let reviewDirty = false;
 let reviewPage = 0;
 let activeReviewId = null;
-let reviewStopAt = null;
+const reviewPlayback = createReviewPlaybackController(video);
 
 function message(value, kind = "") {
     const target = byId("annotation-message");
@@ -128,7 +129,7 @@ function setBackgroundUnclear(cue, checked) {
 
 function playOrPauseCue(cue) {
     if (!video.src) { message("請先選擇影片。", "error"); return; }
-    reviewStopAt = null;
+    reviewPlayback.cancel();
     if (!video.paused && cue.startSeconds <= video.currentTime && video.currentTime < cue.endSeconds) {
         video.pause();
         return;
@@ -231,7 +232,7 @@ function resetReview() {
     reviewDirty = false;
     reviewPage = 0;
     activeReviewId = null;
-    reviewStopAt = null;
+    reviewPlayback.cancel();
     reviewCase.replaceChildren(new Option("尚未載入報告", ""));
     reviewCase.disabled = true;
     reviewStage.value = "all";
@@ -290,7 +291,7 @@ function renderReview() {
         const seek = document.createElement("button");
         seek.type = "button";
         seek.textContent = `${formatTime(item.startSeconds)}–${formatTime(item.endSeconds)}`;
-        seek.title = "播放錯誤時間點前後各 0.8 秒";
+        seek.title = "只播放此錯誤的起訖時間";
         seek.addEventListener("click", () => selectReviewItem(item));
         const kind = document.createElement("span");
         kind.className = "annotation-review-kind";
@@ -355,11 +356,10 @@ function selectReviewItem(item) {
     reviewPending.checked = false;
     reviewPage = Math.floor(reviewQueue.items.findIndex(candidate => candidate.id === item.id) / REVIEW_PAGE_SIZE);
     renderReview();
-    if (item.cueIds.length) focusCue(item.cueIds[0], false);
-    if (!video.src) { reviewMessage("已選取錯誤；請載入對應影片以播放前後文。", "error"); return; }
-    video.currentTime = Math.max(0, item.startSeconds - .8);
-    reviewStopAt = item.endSeconds + .8;
-    void video.play().catch(() => reviewMessage("無法播放影片；請確認瀏覽器支援此格式。", "error"));
+    cueList.querySelector("tr.review-focus")?.classList.remove("review-focus");
+    if (!video.src) { reviewMessage("已選取錯誤；請載入對應影片以播放此片段。", "error"); return; }
+    void reviewPlayback.play(item.startSeconds, item.endSeconds)
+        .catch(() => reviewMessage("無法播放此覆核片段；請確認瀏覽器支援影片格式。", "error"));
 }
 
 function requireMatchingCase(caseId, videoFileName = "") {
@@ -477,11 +477,8 @@ reviewJson.addEventListener("click", () => {
 });
 
 function updateCurrentCue() {
+    reviewPlayback.check();
     const time = video.currentTime;
-    if (reviewStopAt !== null && time >= reviewStopAt) {
-        video.pause();
-        reviewStopAt = null;
-    }
     const current = project?.cues.find(cue => cue.startSeconds <= time && time < cue.endSeconds);
     byId("annotation-current-cue-text").textContent = current?.text ?? "目前時間沒有字幕。";
     currentSpeakerSelect.disabled = !current;
@@ -509,6 +506,7 @@ currentBackgroundUnclear.addEventListener("change", () => {
 
 video.addEventListener("timeupdate", updateCurrentCue);
 video.addEventListener("seeked", updateCurrentCue);
+video.addEventListener("play", () => reviewPlayback.check());
 video.addEventListener("error", () => message("瀏覽器無法播放這個影片格式。請改用 MP4 或 WebM。", "error"));
 
 videoInput.addEventListener("change", () => {
@@ -519,6 +517,7 @@ videoInput.addEventListener("change", () => {
         videoInput.value = "";
         return;
     }
+    reviewPlayback.cancel();
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     videoUrl = URL.createObjectURL(file);
     video.src = videoUrl;

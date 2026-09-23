@@ -56,7 +56,8 @@ After loading subtitles or an annotation JSON, the same page can import a local
 M7 schema-v3 report for the matching case. Its M4 diarization error intervals
 and timed M6 transcript differences form a paged review queue: each item shows
 the exact start/end time, reference and prediction, matching subtitle cues,
-and a seek/play action with surrounding context. Review decisions and notes can
+and a seek/play action constrained to the selected error interval, independent
+of the subtitle row currently highlighted. Review decisions and notes can
 be exported as a separate JSON file and re-imported later; exact timepoints can
 also be exported as CSV. Neither import changes speaker labels automatically,
 and no report, annotation, or media is uploaded to the server. M5 aggregate
