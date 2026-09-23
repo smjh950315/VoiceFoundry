@@ -26,7 +26,7 @@ export function parseSubtitles(source, filename) {
         const cueText = lines.slice(timeIndex + 1).join("\n").trim();
         if (!cueText) throw new Error(`字幕區塊 ${blockIndex + 1} 沒有文字。`);
         if (cues.length >= MAX_CUES) throw new Error("字幕數量超過 10,000 筆上限。");
-        cues.push({ id: cues.length + 1, startSeconds, endSeconds, text: cueText, speakerId: null });
+        cues.push({ id: cues.length + 1, startSeconds, endSeconds, text: cueText, speakerId: null, backgroundSpeakerUnclear: false });
     }
     if (!cues.length) throw new Error("找不到有效字幕。");
     return { schemaVersion: 1, videoFileName: "", subtitleFileName: filename, speakers: [], cues };
@@ -51,12 +51,17 @@ export function validateProject(value) {
     const cues = value.cues.map(cue => {
         if (!cue || !Number.isSafeInteger(cue.id) || cue.id < 1 || cueIds.has(cue.id) ||
             !Number.isFinite(cue.startSeconds) || !Number.isFinite(cue.endSeconds) || cue.startSeconds < 0 || cue.endSeconds <= cue.startSeconds ||
-            typeof cue.text !== "string" || !cue.text.trim() || (cue.speakerId !== null && !speakerIds.has(cue.speakerId)))
-            throw new Error("標註檔的字幕時間、文字或角色對應無效。");
+            typeof cue.text !== "string" || !cue.text.trim() || (cue.speakerId !== null && !speakerIds.has(cue.speakerId)) ||
+            (cue.backgroundSpeakerUnclear !== undefined && typeof cue.backgroundSpeakerUnclear !== "boolean"))
+            throw new Error("標註檔的字幕時間、文字、角色對應或補充標記無效。");
         cueIds.add(cue.id);
-        return { id: cue.id, startSeconds: cue.startSeconds, endSeconds: cue.endSeconds, text: cue.text, speakerId: cue.speakerId };
+        return { id: cue.id, startSeconds: cue.startSeconds, endSeconds: cue.endSeconds, text: cue.text, speakerId: cue.speakerId, backgroundSpeakerUnclear: cue.backgroundSpeakerUnclear ?? false };
     });
     return { schemaVersion: 1, videoFileName: value.videoFileName, subtitleFileName: value.subtitleFileName, speakers, cues };
+}
+
+export function isCueLabeled(cue) {
+    return cue.speakerId !== null || cue.backgroundSpeakerUnclear;
 }
 
 export function formatTime(seconds) {

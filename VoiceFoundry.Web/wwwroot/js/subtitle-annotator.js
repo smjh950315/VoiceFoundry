@@ -1,4 +1,4 @@
-import { parseSubtitles, validateProject, formatTime } from "./subtitle-annotator-core.mjs";
+import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
 
 const byId = id => document.getElementById(id);
 const video = byId("annotation-video");
@@ -8,6 +8,8 @@ const projectInput = byId("annotation-project-file");
 const cueList = byId("annotation-cue-list");
 const speakerList = byId("annotation-speaker-list");
 const currentSpeakerSelect = byId("annotation-current-speaker");
+const currentBackgroundUnclear = byId("annotation-current-background-unclear");
+const hideLabeled = byId("annotation-hide-labeled");
 const exportButton = byId("annotation-export");
 let project = null;
 let videoUrl = null;
@@ -26,8 +28,13 @@ function confirmReplacement() {
 
 function updateProgress() {
     const count = project?.cues.length ?? 0;
-    const assigned = project?.cues.filter(cue => cue.speakerId !== null).length ?? 0;
-    byId("annotation-progress").textContent = count ? `已標註 ${assigned} / ${count} 句` : "尚未載入字幕。";
+    const assigned = project?.cues.filter(isCueLabeled).length ?? 0;
+    byId("annotation-progress").textContent = count
+        ? `已標註 ${assigned} / ${count} 句${hideLabeled.checked ? `，列表顯示 ${count - assigned} 句` : ""}`
+        : "尚未載入字幕。";
+    hideLabeled.disabled = !count;
+    const emptyRow = byId("annotation-filter-empty");
+    if (emptyRow) emptyRow.hidden = !hideLabeled.checked || assigned < count;
     exportButton.disabled = !count;
 }
 
@@ -42,9 +49,30 @@ function renderSpeakers() {
     }
     for (const speaker of project.speakers) {
         const item = document.createElement("li");
-        item.textContent = speaker.name;
+        const name = document.createElement("span");
+        name.textContent = speaker.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "annotation-speaker-delete";
+        remove.textContent = "刪除";
+        remove.setAttribute("aria-label", `刪除角色 ${speaker.name}`);
+        remove.addEventListener("click", () => deleteSpeaker(speaker));
+        item.append(name, remove);
         speakerList.append(item);
     }
+}
+
+function deleteSpeaker(speaker) {
+    const assigned = project.cues.filter(cue => cue.speakerId === speaker.id).length;
+    if (assigned && !window.confirm(`角色「${speaker.name}」已指派給 ${assigned} 句。刪除後會清除這些角色指派，補充標記會保留。確定刪除？`)) return;
+    for (const cue of project.cues) {
+        if (cue.speakerId === speaker.id) cue.speakerId = null;
+    }
+    project.speakers = project.speakers.filter(item => item.id !== speaker.id);
+    dirty = true;
+    renderSpeakers();
+    renderCues();
+    message(`已刪除角色：${speaker.name}${assigned ? `；已清除 ${assigned} 句的角色指派。` : "。"}`, "success");
 }
 
 function addSpeakerOptions(select, chosenId) {
@@ -53,14 +81,30 @@ function addSpeakerOptions(select, chosenId) {
     select.value = chosenId === null ? "" : String(chosenId);
 }
 
+function syncCueControls(cue) {
+    const row = cueList.querySelector(`tr[data-cue-id="${cue.id}"]`);
+    if (row) {
+        row.querySelector("select").value = cue.speakerId === null ? "" : String(cue.speakerId);
+        row.querySelector('input[type="checkbox"]').checked = cue.backgroundSpeakerUnclear;
+        row.hidden = hideLabeled.checked && isCueLabeled(cue);
+    }
+    if (activeCueId === cue.id) {
+        currentSpeakerSelect.value = cue.speakerId === null ? "" : String(cue.speakerId);
+        currentBackgroundUnclear.checked = cue.backgroundSpeakerUnclear;
+    }
+    updateProgress();
+}
+
 function setSpeaker(cue, speakerId) {
     cue.speakerId = speakerId;
     dirty = true;
-    const value = speakerId === null ? "" : String(speakerId);
-    const row = cueList.querySelector(`tr[data-cue-id="${cue.id}"]`);
-    if (row) row.querySelector("select").value = value;
-    if (activeCueId === cue.id) currentSpeakerSelect.value = value;
-    updateProgress();
+    syncCueControls(cue);
+}
+
+function setBackgroundUnclear(cue, checked) {
+    cue.backgroundSpeakerUnclear = checked;
+    dirty = true;
+    syncCueControls(cue);
 }
 
 function playOrPauseCue(cue) {
@@ -78,7 +122,7 @@ function renderCues() {
     if (!project) {
         const row = cueList.insertRow();
         const cell = row.insertCell();
-        cell.colSpan = 3;
+        cell.colSpan = 4;
         cell.className = "empty-state";
         cell.textContent = "請先匯入字幕。";
         return;
@@ -87,6 +131,7 @@ function renderCues() {
     for (const cue of project.cues) {
         const row = document.createElement("tr");
         row.dataset.cueId = String(cue.id);
+        row.hidden = hideLabeled.checked && isCueLabeled(cue);
         const timeCell = row.insertCell();
         const seek = document.createElement("button");
         seek.type = "button";
@@ -111,18 +156,46 @@ function renderCues() {
             setSpeaker(cue, select.value ? Number(select.value) : null);
         });
         speakerCell.append(select);
+        const flagCell = row.insertCell();
+        const flag = document.createElement("input");
+        flag.type = "checkbox";
+        flag.checked = cue.backgroundSpeakerUnclear;
+        flag.setAttribute("aria-label", `${formatTime(cue.startSeconds)}：遠處／背景語音，說話者難辨`);
+        flag.addEventListener("change", () => setBackgroundUnclear(cue, flag.checked));
+        flagCell.append(flag);
         fragment.append(row);
     }
+    const emptyRow = document.createElement("tr");
+    emptyRow.id = "annotation-filter-empty";
+    emptyRow.hidden = true;
+    const emptyCell = emptyRow.insertCell();
+    emptyCell.colSpan = 4;
+    emptyCell.className = "empty-state";
+    emptyCell.textContent = "所有字幕都已標註；取消勾選即可顯示全部字幕。";
+    fragment.append(emptyRow);
     cueList.append(fragment);
+    activeCueId = null;
+    addSpeakerOptions(currentSpeakerSelect, null);
     updateProgress();
     updateCurrentCue();
 }
+
+hideLabeled.addEventListener("change", () => {
+    const cuesById = new Map(project.cues.map(cue => [cue.id, cue]));
+    for (const row of cueList.querySelectorAll("tr[data-cue-id]")) {
+        const cue = cuesById.get(Number(row.dataset.cueId));
+        row.hidden = hideLabeled.checked && isCueLabeled(cue);
+    }
+    updateProgress();
+});
 
 function updateCurrentCue() {
     const time = video.currentTime;
     const current = project?.cues.find(cue => cue.startSeconds <= time && time < cue.endSeconds);
     byId("annotation-current-cue-text").textContent = current?.text ?? "目前時間沒有字幕。";
     currentSpeakerSelect.disabled = !current;
+    currentBackgroundUnclear.disabled = !current;
+    currentBackgroundUnclear.checked = current?.backgroundSpeakerUnclear ?? false;
     if (!current) currentSpeakerSelect.value = "";
     if (activeCueId === (current?.id ?? null)) return;
     cueList.querySelector("tr.active")?.classList.remove("active");
@@ -136,6 +209,11 @@ function updateCurrentCue() {
 currentSpeakerSelect.addEventListener("change", () => {
     const cue = project?.cues.find(item => item.id === activeCueId);
     if (cue) setSpeaker(cue, currentSpeakerSelect.value ? Number(currentSpeakerSelect.value) : null);
+});
+
+currentBackgroundUnclear.addEventListener("change", () => {
+    const cue = project?.cues.find(item => item.id === activeCueId);
+    if (cue) setBackgroundUnclear(cue, currentBackgroundUnclear.checked);
 });
 
 video.addEventListener("timeupdate", updateCurrentCue);

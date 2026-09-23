@@ -38,6 +38,10 @@
             <select id="annotation-current-speaker" disabled>
                 <option value="">未標註</option>
             </select>
+            <span class="annotation-secondary-heading">補充標記（可選）</span>
+            <label class="annotation-current-flag" for="annotation-current-background-unclear">
+                <input id="annotation-current-background-unclear" type="checkbox" disabled /> 遠處／背景語音，說話者難辨
+            </label>
         </div>
     </section>
 
@@ -60,12 +64,15 @@
             <h2>字幕列表</h2>
             <p id="annotation-progress" class="field-help">尚未載入字幕。</p>
         </div>
-        <button id="annotation-export" class="button" type="button" disabled>匯出標註 JSON</button>
+        <div class="annotation-cues-actions">
+            <label for="annotation-hide-labeled"><input id="annotation-hide-labeled" type="checkbox" disabled /> 隱藏已標註字幕</label>
+            <button id="annotation-export" class="button" type="button" disabled>匯出標註 JSON</button>
+        </div>
     </div>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>時間</th><th>字幕</th><th>角色</th></tr></thead>
-            <tbody id="annotation-cue-list"><tr><td colspan="3" class="empty-state">請先匯入字幕。</td></tr></tbody>
+            <thead><tr><th>時間</th><th>字幕</th><th>角色</th><th>遠處／背景語音，說話者難辨</th></tr></thead>
+            <tbody id="annotation-cue-list"><tr><td colspan="4" class="empty-state">請先匯入字幕。</td></tr></tbody>
         </table>
     </div>
 </section>

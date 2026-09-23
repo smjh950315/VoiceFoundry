@@ -12,17 +12,27 @@
 .annotation-current-cue label { color: var(--muted); font-size: .82rem; }
 .annotation-current-cue select { background: var(--panel); border: 1px solid var(--line); border-radius: .45rem; color: var(--text); max-width: 20rem; padding: .55rem; width: 100%; }
 .annotation-current-cue select:disabled { opacity: .55; }
+.annotation-current-cue .annotation-secondary-heading { color: var(--muted); font-size: .82rem; }
+.annotation-current-cue .annotation-current-flag { align-items: center; color: var(--text); display: flex; font-size: .9rem; gap: .4rem; }
+.annotation-current-flag:has(input:disabled) { opacity: .55; }
 .annotation-speaker-form label { color: var(--muted); display: block; margin-bottom: .35rem; }
 .annotation-speaker-form > div { display: flex; gap: .5rem; }
 .annotation-speaker-form input, .annotation-cues select { background: var(--bg); border: 1px solid var(--line); border-radius: .45rem; color: var(--text); min-width: 0; padding: .55rem; }
 .annotation-speaker-form input { flex: 1; }
 .annotation-speaker-list { list-style: none; margin: 1rem 0 0; padding: 0; }
-.annotation-speaker-list li { border-top: 1px solid var(--line); padding: .5rem 0; }
+.annotation-speaker-list li { align-items: center; border-top: 1px solid var(--line); display: flex; gap: .75rem; justify-content: space-between; padding: .5rem 0; }
+.annotation-speaker-delete { background: transparent; border: 1px solid var(--line); border-radius: .4rem; color: var(--muted); cursor: pointer; font: inherit; padding: .25rem .55rem; }
+.annotation-speaker-delete:hover { border-color: #f2a4a4; color: #f2a4a4; }
 .annotation-cues-heading { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1rem; }
 .annotation-cues-heading h2 { margin: 0; }
 .annotation-cues-heading p { margin: .2rem 0 0; }
+.annotation-cues-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
+.annotation-cues-actions label { align-items: center; cursor: pointer; display: flex; gap: .35rem; white-space: nowrap; }
+.annotation-cues-actions label:has(input:disabled) { cursor: default; opacity: .55; }
 .annotation-cues td { vertical-align: middle; }
 .annotation-cues td:nth-child(2) { white-space: pre-wrap; }
+.annotation-cues td:last-child { text-align: center; }
+.annotation-cues th:last-child { min-width: 10rem; }
 .annotation-cues select { width: 100%; }
 .annotation-cues .annotation-time { background: transparent; border: 0; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-align: left; white-space: nowrap; }
 .annotation-cues .annotation-cue-text { background: transparent; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; text-align: left; white-space: pre-wrap; }
