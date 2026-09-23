@@ -1,5 +1,5 @@
 import { parseSubtitles, validateProject, formatTime, isCueLabeled } from "./subtitle-annotator-core.mjs?v=2";
-import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=3";
+import { createReviewQueue, filterReviewItems, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, validateReviewQueue } from "./m7-review-core.mjs?v=4";
 import { createReviewPlaybackController } from "./m7-review-playback.mjs?v=1";
 
 const byId = id => document.getElementById(id);
@@ -332,7 +332,11 @@ function renderReview() {
         note.type = "text";
         note.maxLength = 1000;
         note.value = item.note;
-        note.placeholder = "覆核備註（可選）";
+        note.placeholder = item.decision === "cross_cue_boundary"
+            ? "請記下相鄰字幕編號與對應 M6 片段"
+            : item.decision === "proper_noun_orthography"
+                ? "請記下作品專名的正確表記與辨識結果"
+                : "覆核備註（可選）";
         note.setAttribute("aria-label", `${item.id} 的覆核備註`);
         note.addEventListener("input", () => { item.note = note.value; reviewDirty = true; });
         edit.append(decision, note);

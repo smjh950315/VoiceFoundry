@@ -11,11 +11,14 @@ const BASE_DECISIONS = [
 const TRANSCRIPTION_EQUIVALENCE_DECISIONS = [
     ["reading_equivalent", "讀音與詞義相同／表記不同"],
     ["format_only", "僅標點／格式不同"],
+    ["proper_noun_orthography", "作品專名表記差異"],
 ];
+const CROSS_CUE_DECISION = ["cross_cue_boundary", "跨字幕合併／切段差異"];
 
 export function reviewDecisionOptions(item) {
-    if (item?.stage !== "transcription" || item.type !== "text_mismatch") return BASE_DECISIONS;
-    return [BASE_DECISIONS[0], BASE_DECISIONS[1], ...TRANSCRIPTION_EQUIVALENCE_DECISIONS, ...BASE_DECISIONS.slice(2)];
+    if (item?.stage !== "transcription") return BASE_DECISIONS;
+    const equivalence = item.type === "text_mismatch" ? TRANSCRIPTION_EQUIVALENCE_DECISIONS : [];
+    return [BASE_DECISIONS[0], BASE_DECISIONS[1], CROSS_CUE_DECISION, ...equivalence, ...BASE_DECISIONS.slice(2)];
 }
 
 export function filterReviewItems(items, stage, pendingOnly) {

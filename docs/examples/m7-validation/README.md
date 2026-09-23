@@ -51,11 +51,17 @@ label set: edit and export annotations separately, then regenerate M7 labels
 and reports through the controlled calibration workflow. Do not use locked-test
 reports for iterative label/model tuning.
 
-For matched M6 text differences, the reviewer may classify a confirmed
-same-reading, same-meaning orthographic difference (`reading_equivalent`) or
-punctuation/formatting-only difference (`format_only`). These decisions require
-listening and context; a same-sounding word with the wrong meaning is still a
-transcription error. They are not inferred from text normalization. M4 errors
-and missing/unexpected M6 predictions keep
-the existing decisions. Review JSON/CSV preserves the selected decision, while
-the original reference/prediction and M7 CER remain unchanged.
+For any M6 text difference, including a missing or unexpected prediction, the
+reviewer may mark `cross_cue_boundary` when the words are actually present in
+an adjacent ASR/subtitle segment but their boundaries differ. Note the related
+subtitle cue IDs and M6 item IDs; a genuinely missing or invented word is not
+just a boundary difference. For matched M6 text differences, the reviewer may
+also mark a confirmed same-reading, same-meaning orthographic difference
+(`reading_equivalent`), punctuation/formatting-only difference (`format_only`),
+or work-specific proper-noun spelling difference (`proper_noun_orthography`).
+For the latter, confirm the same spoken entity and reading, and note the
+canonical spelling and recognized form. A same-sounding word with a different
+meaning or entity remains a transcription error. These categories require
+listening and context; they are not inferred from text normalization. M4 errors
+retain the existing decisions. Review JSON/CSV preserves the selected decision
+and note, while the original reference/prediction and M7 CER remain unchanged.

@@ -95,6 +95,40 @@ test("same-reading and format-only decisions apply only to matched M6 text diffe
     assert.throws(() => validateReviewQueue(queue), /無效/);
 });
 
+test("cross-cue and proper-noun markers round trip without changing M7 evidence", () => {
+    const queue = createReviewQueue(report(), "case-001", "b".repeat(64));
+    const m4 = queue.items.find(item => item.stage === "diarization");
+    const mismatch = queue.items.find(item => item.type === "text_mismatch");
+    const missing = queue.items.find(item => item.type === "missing_prediction");
+    const unexpected = { ...missing, id: "m6:prediction-00001", type: "unexpected_prediction" };
+    queue.items.push(unexpected);
+    const options = item => reviewDecisionOptions(item).map(([value]) => value);
+    assert.equal(options(m4).includes("cross_cue_boundary"), false);
+    assert.equal(options(missing).includes("cross_cue_boundary"), true);
+    assert.equal(options(unexpected).includes("cross_cue_boundary"), true);
+    assert.equal(options(missing).includes("proper_noun_orthography"), false);
+    assert.equal(options(mismatch).includes("proper_noun_orthography"), true);
+
+    missing.decision = "cross_cue_boundary";
+    missing.note = "字幕 #10/#11；另見 m6:reference-00002";
+    mismatch.decision = "proper_noun_orthography";
+    mismatch.note = "正確表記：詠春拳；辨識：平春圏";
+    const restored = validateReviewQueue(JSON.parse(JSON.stringify(queue)));
+    assert.deepEqual(restored, queue);
+    assert.equal(restored.items.find(item => item.id === missing.id).referenceText, "またね");
+    assert.equal(restored.items.find(item => item.id === mismatch.id).predictedText, "元気!");
+    const csv = reviewQueueCsv(restored);
+    assert.match(csv, /cross_cue_boundary/);
+    assert.match(csv, /proper_noun_orthography/);
+    assert.match(csv, /正確表記：詠春拳/);
+
+    m4.decision = "cross_cue_boundary";
+    assert.throws(() => validateReviewQueue(queue), /無效/);
+    m4.decision = "pending";
+    missing.decision = "proper_noun_orthography";
+    assert.throws(() => validateReviewQueue(queue), /無效/);
+});
+
 test("pending and stage filters preserve the selected review interval's visible order", () => {
     const queue = createReviewQueue(report(), "case-001");
     queue.items[0].decision = "annotation_confirmed";

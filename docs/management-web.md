@@ -63,9 +63,14 @@ also be exported as CSV. Neither import changes speaker labels automatically,
 and no report, annotation, or media is uploaded to the server. M5 aggregate
 speaker-identification metrics do not currently provide per-error intervals to
 this queue.
-Matched M6 text differences additionally offer human-confirmed same-reading,
-same-meaning orthography and punctuation/format-only decisions. These are review categories,
-not automatic changes to the M7 CER or reference labels.
+M6 text differences additionally offer a human-confirmed cross-cue boundary
+decision, including missing/unexpected predictions whose words occur in an
+adjacent segment. Matched text differences also offer same-reading,
+same-meaning orthography, work-specific proper-noun spelling, and
+punctuation/format-only decisions. Reviewers should note the related cue/M6
+items for boundary differences, or the canonical spelling for proper nouns.
+These are review categories, not automatic changes to the M7 CER or reference
+labels.
 
 The Web and CLI hosts now use the same durable `AvailablePipelineExecutor`. It can execute and rerun every configured processing stage from extraction through quality, persists the exact upstream run ID at every boundary, and records backend/model/configuration/input/output provenance. The copyable development profile stops automatic jobs after development single-speaker diarization and disables optional separation so it requires no model. Set `VoiceFoundry:Pipeline:MaximumAutomaticStage` to a later stage only after configuring its providers and all prerequisites.
 
