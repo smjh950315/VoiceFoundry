@@ -68,6 +68,19 @@ test("selecting another review interval replaces the old bound", async () => {
     assert.equal(video.paused, true);
 });
 
+test("focusing another error seeks to its start without playing or retaining the old bound", async () => {
+    const { video, controller, frames, advance } = harness();
+    await controller.play(10, 11);
+    controller.seek(20.623);
+    assert.equal(video.currentTime, 20.623);
+    assert.equal(video.paused, true);
+    assert.equal(frames.size, 0);
+    advance(21.681);
+    controller.check();
+    assert.equal(video.currentTime, 21.681);
+    assert.throws(() => controller.seek(-1), RangeError);
+});
+
 test("switching to subtitle playback cancels the review bound", async () => {
     const { video, controller, frames, advance } = harness();
     await controller.play(10, 11);

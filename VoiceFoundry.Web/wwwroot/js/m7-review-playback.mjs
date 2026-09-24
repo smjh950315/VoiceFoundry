@@ -40,6 +40,14 @@ export function createReviewPlaybackController(video, requestFrame = callback =>
         }
     }
 
+    function seek(startSeconds) {
+        if (!Number.isFinite(startSeconds) || startSeconds < 0)
+            throw new RangeError("覆核片段的起始時間無效。");
+        cancel();
+        video.pause();
+        video.currentTime = startSeconds;
+    }
+
     async function play(startSeconds, endSeconds) {
         if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || endSeconds <= startSeconds)
             throw new RangeError("覆核片段的起訖時間無效。");
@@ -57,5 +65,5 @@ export function createReviewPlaybackController(video, requestFrame = callback =>
         if (generation === currentGeneration) check();
     }
 
-    return { play, check, cancel };
+    return { play, seek, check, cancel };
 }
