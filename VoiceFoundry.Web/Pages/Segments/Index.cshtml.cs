@@ -30,6 +30,11 @@ public sealed class IndexModel : PageModel
     public SegmentPage Segments { get; private set; } = new();
     public IReadOnlySet<string> ExistingJobIds { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public int TotalPages => Math.Max(1, (int)Math.Ceiling(Segments.TotalCount / (double)Segments.Limit));
+    public bool HasAdvancedFilters =>
+        !string.IsNullOrWhiteSpace(SourceId) || !string.IsNullOrWhiteSpace(JobId) ||
+        !string.IsNullOrWhiteSpace(Search) || Authorization is not null ||
+        QualityAccepted is not null || EnrollmentSelected is not null || Descending ||
+        SortBy is not (SegmentSortField.SourceId or SegmentSortField.StartSeconds);
 
     public bool HasJob(string? jobId) =>
         !string.IsNullOrWhiteSpace(jobId) && ExistingJobIds.Contains(jobId);

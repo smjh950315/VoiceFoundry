@@ -1,15 +1,23 @@
 @page
 @model VoiceFoundry.Web.Pages.Segments.IndexModel
 @{
-    ViewData["Title"] = "Segments";
+    ViewData["Title"] = "正式片段審批";
+    ViewData["Language"] = "zh-Hant";
 }
 
 <div class="page-heading">
-    <div><p class="eyebrow">Catalog</p><h1>Segments</h1><p class="lede">Listen and review continuously, then manage authorization and enrollment separately.</p></div>
-    <span class="count-badge" data-segment-count data-count="@Model.Segments.TotalCount">@Model.Segments.TotalCount segments</span>
+    <div><p class="eyebrow">Dataset review</p><h1>正式片段審批</h1><p class="lede">聆聽、查看文字與品質，再決定每一段是否可用。</p><p><a asp-page="/Review/Center" class="text-link">← 覆核中心</a></p></div>
+    <span class="count-badge" data-segment-count data-count="@Model.Segments.TotalCount">@Model.Segments.TotalCount 筆片段</span>
 </div>
 
-<section class="panel filter-panel">
+<div class="review-center-actions review-quick-filters">
+    <a asp-page="/Segments/Index" asp-route-Review="Pending" asp-route-SortBy="StartSeconds" class="button @(Model.Review == ReviewStatus.Pending ? "" : "secondary")">待審批</a>
+    <a asp-page="/Segments/Index" asp-route-Review="NeedsRevision" asp-route-SortBy="StartSeconds" class="button @(Model.Review == ReviewStatus.NeedsRevision ? "" : "secondary")">需修訂</a>
+    <a asp-page="/Segments/Index" class="button @(Model.Review is null ? "" : "secondary")">全部片段</a>
+</div>
+
+<details class="panel filter-panel review-filter-details" @(Model.HasAdvancedFilters ? "open" : "")>
+    <summary>進階篩選與排序</summary>
     <form method="get" class="filter-grid">
         <label>Source ID<input asp-for="SourceId" /></label>
         <label>Origin job ID<input asp-for="JobId" placeholder="Full or partial job ID" /></label>
@@ -22,56 +30,78 @@
         <label class="check-label"><input asp-for="Descending" /> Descending</label>
         <div class="filter-actions"><button class="button" type="submit">Apply</button><a asp-page="/Segments/Index" class="button secondary">Reset</a></div>
     </form>
-</section>
+</details>
 
-<section class="panel">
+<section>
     @if (Model.Segments.Items.Count == 0)
     {
-        <div class="empty-state">No segments match the current filters. Complete the Quality stage to materialize reviewable segments.</div>
+        <div class="panel empty-state">目前沒有符合條件的片段。若尚未產生片段，請先完成品質處理階段。</div>
     }
     else
     {
-        <section class="review-queue"
+        <div class="review-workspace review-segment-workspace">
+        <section class="panel review-queue review-focus"
                  data-review-queue
+                 data-review-filter="@Model.Review"
                  data-review-url="@Url.Page("/Segments/Index", "Review")"
                  data-delete-url="@Url.Page("/Segments/Index", "Delete", Model.RouteValuesForPage(Model.PageNumber))">
             <div class="review-queue-heading">
                 <div>
-                    <p class="eyebrow">Listening queue</p>
-                    <strong data-current-segment>Select a segment</strong>
-                    <span class="subtle" data-current-interval>Use a row's Listen button or the keyboard shortcuts.</span>
+                    <p class="eyebrow">目前片段</p>
+                    <strong data-current-segment>選擇片段</strong>
+                    <span class="subtle" data-current-interval>從左側佇列選擇要審批的片段。</span>
                 </div>
                 <div class="review-queue-state">
                     <span data-queue-position>0 / @Model.Segments.Items.Count</span>
                     <span class="save-state" data-save-state aria-live="polite"></span>
                 </div>
             </div>
+            <p class="review-focus-text" data-current-text>—</p>
+            <dl class="review-focus-facts">
+                <dt>說話者</dt><dd data-current-speaker>—</dd>
+                <dt>目標說話者</dt><dd data-current-target-speaker>—</dd>
+                <dt>說話者符合</dt><dd data-current-speaker-match>—</dd>
+                <dt>品質</dt><dd data-current-quality>—</dd>
+                <dt>授權</dt><dd data-current-authorization>—</dd>
+                <dt>資料集條件</dt><dd data-current-gate>—</dd>
+                <dt>來源工作</dt><dd data-current-origin>—</dd>
+            </dl>
             <audio controls preload="metadata" data-review-audio></audio>
-            <div class="review-queue-controls">
-                <button type="button" class="button review-approve" data-review-action="Approved">Approve <kbd>A</kbd></button>
-                <button type="button" class="button secondary" data-review-action="NeedsRevision">Needs revision <kbd>V</kbd></button>
-                <button type="button" class="button secondary review-reject" data-review-action="Rejected">Reject <kbd>R</kbd></button>
-                <button type="button" class="button secondary review-remove" data-remove-segment>Remove</button>
-                <button type="button" class="button secondary" data-queue-previous>Previous <kbd>K</kbd></button>
-                <button type="button" class="button secondary" data-queue-next>Next <kbd>J</kbd></button>
-                <label class="queue-option"><input type="checkbox" data-auto-advance checked /> Advance after decision</label>
-            </div>
-            <label class="queue-option remove-source-option"><input type="checkbox" data-remove-same-source /> When removing, also remove every segment from the same source</label>
-            <label class="review-notes-label">Review notes
-                <textarea rows="2" maxlength="2000" placeholder="Optional notes for this segment" data-review-notes></textarea>
+            <p class="field-help" data-audio-message></p>
+            <label class="review-notes-label">審批備註
+                <textarea rows="2" maxlength="2000" placeholder="這段片段的備註（可選）" data-review-notes></textarea>
             </label>
-            <p class="shortcut-help"><kbd>Space</kbd> play/pause · <kbd>A</kbd> approve · <kbd>V</kbd> needs revision · <kbd>R</kbd> reject · <kbd>J</kbd>/<kbd>K</kbd> navigate. Authorization remains a separate permission decision under Manage.</p>
+            <div class="review-queue-controls">
+                <button type="button" class="button review-approve" data-review-action="Approved">通過 <kbd>A</kbd></button>
+                <button type="button" class="button secondary" data-review-action="NeedsRevision">需修訂 <kbd>V</kbd></button>
+                <button type="button" class="button secondary review-reject" data-review-action="Rejected">拒絕 <kbd>R</kbd></button>
+            </div>
+            <div class="review-focus-actions">
+                <button type="button" class="button secondary" data-queue-previous>上一筆 <kbd>K</kbd></button>
+                <button type="button" class="button secondary" data-queue-next>下一筆 <kbd>J</kbd></button>
+                <a class="button secondary" data-current-manage href="#">管理授權與選用 →</a>
+            </div>
+            <label class="queue-option"><input type="checkbox" data-auto-advance checked /> 保存後前往下一筆</label>
+            <p class="shortcut-help"><kbd>Space</kbd> 播放／暫停 · <kbd>A</kbd> 通過 · <kbd>V</kbd> 需修訂 · <kbd>R</kbd> 拒絕 · <kbd>J</kbd>/<kbd>K</kbd> 切換。審批不會自動授權。</p>
+            <details>
+                <summary>片段管理與移除</summary>
+                <p class="field-help">移除只影響片段目錄；若勾選來源，將移除同一來源的全部片段。</p>
+                <label class="queue-option"><input type="checkbox" data-remove-same-source /> 同時移除同一來源的全部片段</label>
+                <button type="button" class="button secondary review-remove" data-remove-segment>移除片段</button>
+            </details>
             <form method="post" data-review-token hidden>@Html.AntiForgeryToken()</form>
         </section>
 
+        <section class="panel review-list">
+        <h2>片段佇列</h2>
+        <p class="field-help">本頁 @Model.Segments.Items.Count 筆；選取一筆後，右側顯示完整資料與操作。</p>
         <div class="table-wrap">
             <table class="segment-review-table">
-                <thead><tr><th>Listen</th><th>Segment</th><th>Origin job / run</th><th>Interval</th><th>Transcript</th><th>Quality</th><th>Review</th><th>Authorization</th><th>Enrollment gate</th><th></th></tr></thead>
+                <thead><tr><th>播放</th><th>片段／來源</th><th>時間</th><th>文字</th><th>審批</th></tr></thead>
                 <tbody>
                 @foreach (var segment in Model.Segments.Items)
                 {
                     var gate = SegmentGateEvaluator.Evaluate(segment);
-                    var qualityClass = segment.Quality is null ? "queued" : segment.Quality.Accepted ? "completed" : "failed";
                     var reviewClass = segment.Review.Status switch
                     {
                         ReviewStatus.Approved => "completed",
@@ -84,35 +114,25 @@
                         data-start-seconds="@segment.StartSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                         data-end-seconds="@segment.EndSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                         data-preview-url="@Url.RouteUrl("segment-preview", new { sourceId = segment.SourceId, segmentId = segment.Id })"
+                        data-has-audio="@(!string.IsNullOrWhiteSpace(segment.AudioPath) ? "true" : "false")"
+                        data-text="@segment.Text"
+                        data-speaker="@segment.Speaker"
+                        data-target-speaker="@segment.TargetSpeaker"
+                        data-speaker-match="@segment.SpeakerMatch"
+                        data-quality="@(segment.Quality?.Accepted == true ? "合格" : segment.Quality is null ? "待評估" : "未合格")"
+                        data-quality-flags="@(segment.Quality is null ? "" : string.Join("、", segment.Quality.Flags))"
+                        data-authorization="@segment.Authorization.Status"
+                        data-gate="@(segment.Enrollment.Selected ? "已選用" : gate.Message)"
+                        data-origin="@segment.PipelineRunId"
+                        data-origin-url="@(Model.HasJob(segment.PipelineRunId) ? Url.Page("/Jobs/Details", new { id = segment.PipelineRunId }) : "")"
+                        data-manage-url="@Url.Page("/Segments/Details", new { sourceId = segment.SourceId, segmentId = segment.Id })"
                         data-review-status="@segment.Review.Status"
                         data-review-notes="@segment.Review.Notes">
                         <td><button type="button" class="listen-button" data-listen aria-label="Listen to @segment.Id">▶</button></td>
                         <td><span class="mono">@segment.Id</span><small>@segment.SourceId</small></td>
-                        <td class="origin-job-cell">
-                            @if (!string.IsNullOrWhiteSpace(segment.PipelineRunId))
-                            {
-                                <span class="mono">@segment.PipelineRunId</span>
-                                @if (Model.HasJob(segment.PipelineRunId))
-                                {
-                                    <small><a asp-page="/Jobs/Details" asp-route-id="@segment.PipelineRunId" class="text-link">Open job →</a></small>
-                                }
-                                else
-                                {
-                                    <small>Job history unavailable</small>
-                                }
-                            }
-                            else
-                            {
-                                <span>—</span><small>Legacy segment</small>
-                            }
-                        </td>
                         <td>@segment.StartSeconds.ToString("0.000")–@segment.EndSeconds.ToString("0.000") s</td>
                         <td class="transcript-cell">@(string.IsNullOrWhiteSpace(segment.Text) ? "—" : segment.Text)</td>
-                        <td><span class="job-status @qualityClass">@(segment.Quality?.Accepted == true ? "Accepted" : segment.Quality is null ? "Pending" : "Rejected")</span></td>
-                        <td><span class="job-status @reviewClass" data-review-status>@segment.Review.Status</span></td>
-                        <td>@segment.Authorization.Status</td>
-                        <td><span class="job-status @(gate.Eligible ? "completed" : "queued")" data-enrollment-gate>@(segment.Enrollment.Selected ? "Selected" : gate.Message)</span></td>
-                        <td><a asp-page="/Segments/Details" asp-route-sourceId="@segment.SourceId" asp-route-segmentId="@segment.Id" class="text-link">Manage →</a></td>
+                        <td><span class="job-status @reviewClass" data-review-status>@segment.Review.Status</span><small data-enrollment-gate>@(segment.Enrollment.Selected ? "Selected" : gate.Message)</small></td>
                     </tr>
                 }
                 </tbody>
@@ -129,8 +149,14 @@
                 <a asp-page="/Segments/Index" asp-all-route-data="@Model.RouteValuesForPage(Model.PageNumber + 1)" class="button secondary">Next →</a>
             }
         </div>
+        </section>
+        </div>
     }
 </section>
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/review-workspace.css" asp-append-version="true" />
+}
 
 @section Scripts {
     <script src="~/js/segment-review-queue.js" asp-append-version="true" defer></script>

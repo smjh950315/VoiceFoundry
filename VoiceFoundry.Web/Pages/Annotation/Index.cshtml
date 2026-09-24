@@ -9,6 +9,7 @@
         <p class="eyebrow">Subtitle annotation</p>
         <h1>字幕角色標註</h1>
         <p class="lede">載入本機影片與字幕，逐句指定角色，完成後下載標註檔。</p>
+        <p><a asp-page="/Review/Index">前往獨立的 M7 錯誤覆核工具</a></p>
     </div>
 </div>
 
@@ -32,14 +33,6 @@
         <h2>影片</h2>
         <video id="annotation-video" controls preload="metadata" playsinline aria-label="標註影片播放器"></video>
         <p id="annotation-video-name" class="field-help">尚未選擇影片。</p>
-        <div id="annotation-review-playback-focus" class="annotation-review-playback-focus" hidden>
-            <p id="annotation-review-playback-label"></p>
-            <div class="annotation-review-playback-track" aria-hidden="true">
-                <span id="annotation-review-error-marker" class="annotation-review-error-marker"></span>
-                <span id="annotation-review-playhead" class="annotation-review-playhead"></span>
-            </div>
-            <p class="field-help">色塊是原始錯誤區間；播放前後文不會擴大評分區間。</p>
-        </div>
         <div class="annotation-current-cue">
             <p id="annotation-current-cue-text">載入字幕後，這裡會顯示目前時間對應的字幕。</p>
             <label for="annotation-current-speaker">目前字幕的角色標籤</label>
@@ -66,54 +59,6 @@
     </section>
 </div>
 
-<section class="panel annotation-review" aria-labelledby="annotation-review-heading">
-    <div class="annotation-review-heading">
-        <div>
-            <h2 id="annotation-review-heading">M7 錯誤覆核</h2>
-            <p class="field-help">先載入字幕標註，再選擇同一案例的 M7 schema-v3 報告。點選錯誤時間只播放精確片段；M4 可另選「播放前後文」。短於 0.1 秒的 M4 預設從清單隱藏，可將門檻設為 0 顯示全部。M4 說話者混淆可播放所屬 M6 全段，只有人工確認全段單人後才可隱藏已涵蓋的 M4；若多人同時說話但結束時間不同，請選「多人重疊／需個別音軌覆核」並記下各自結束時間，該段 M4 不會被隱藏。重疊工作單可獨立匯出，個別說話者音軌與聽辨覆核不在字幕標註器中執行。漏掉／誤判語音仍需覆核；無法辨別可選「短片段／句中停頓，無法判別」。M6 另可標記跨字幕、專名與表記差異。以上篩選與分類都不改原始錯誤或 M7 評分；檔案只在瀏覽器內讀取，不會上傳。</p>
-        </div>
-        <div class="annotation-review-actions">
-            <button id="annotation-review-export-csv" type="button" disabled>匯出錯誤時間 CSV</button>
-            <button id="annotation-review-export-json" type="button" disabled>匯出覆核 JSON</button>
-            <button id="annotation-review-export-isolation" type="button" disabled>匯出重疊音軌覆核工作單</button>
-        </div>
-    </div>
-    <div class="annotation-review-controls">
-        <label>匯入 M7 報告或已匯出的覆核 JSON
-            <input id="annotation-review-file" type="file" accept=".json,application/json" />
-        </label>
-        <label>案例
-            <select id="annotation-review-case" disabled><option value="">尚未載入報告</option></select>
-        </label>
-        <label>類型
-            <select id="annotation-review-stage" disabled>
-                <option value="all">全部</option>
-                <option value="diarization">M4 分群</option>
-                <option value="transcription">M6 文字</option>
-            </select>
-        </label>
-        <label>排序
-            <select id="annotation-review-sort" disabled>
-                <option value="time">時間順序</option>
-                <option value="longest">錯誤時長：長到短</option>
-                <option value="shortest">錯誤時長：短到長</option>
-            </select>
-        </label>
-        <label>隱藏短於指定秒數的 M4（0 = 顯示全部）
-            <input id="annotation-review-short-threshold" type="number" min="0" max="1" step="0.01" value="0.1" disabled />
-        </label>
-        <label class="annotation-review-pending"><input id="annotation-review-pending" type="checkbox" disabled /> 只看未覆核</label>
-        <label class="annotation-review-pending"><input id="annotation-review-hide-speaker-covered" type="checkbox" checked disabled /> 隱藏已由 M6 人工確認的 M4 混淆</label>
-    </div>
-    <p id="annotation-review-message" class="annotation-review-message field-help" role="status" aria-live="polite">尚未載入 M7 報告。</p>
-    <div id="annotation-review-list" class="annotation-review-list" aria-label="M7 錯誤時間點"></div>
-    <div class="annotation-review-pages">
-        <button id="annotation-review-prev" type="button" disabled>上一頁</button>
-        <span id="annotation-review-page">0 / 0</span>
-        <button id="annotation-review-next" type="button" disabled>下一頁</button>
-    </div>
-</section>
-
 <section class="panel annotation-cues">
     <div class="annotation-cues-heading">
         <div>
@@ -127,8 +72,8 @@
     </div>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>時間</th><th>字幕</th><th>角色</th><th>遠處／背景語音，說話者難辨</th><th>M7 覆核</th></tr></thead>
-            <tbody id="annotation-cue-list"><tr><td colspan="5" class="empty-state">請先匯入字幕。</td></tr></tbody>
+            <thead><tr><th>時間</th><th>字幕</th><th>角色</th><th>遠處／背景語音，說話者難辨</th></tr></thead>
+            <tbody id="annotation-cue-list"><tr><td colspan="4" class="empty-state">請先匯入字幕。</td></tr></tbody>
         </table>
     </div>
 </section>

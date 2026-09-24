@@ -8,6 +8,16 @@
     const audio = queue.querySelector("[data-review-audio]");
     const currentSegment = queue.querySelector("[data-current-segment]");
     const currentInterval = queue.querySelector("[data-current-interval]");
+    const currentText = queue.querySelector("[data-current-text]");
+    const currentSpeaker = queue.querySelector("[data-current-speaker]");
+    const currentTargetSpeaker = queue.querySelector("[data-current-target-speaker]");
+    const currentSpeakerMatch = queue.querySelector("[data-current-speaker-match]");
+    const currentQuality = queue.querySelector("[data-current-quality]");
+    const currentAuthorization = queue.querySelector("[data-current-authorization]");
+    const currentGate = queue.querySelector("[data-current-gate]");
+    const currentOrigin = queue.querySelector("[data-current-origin]");
+    const currentManage = queue.querySelector("[data-current-manage]");
+    const audioMessage = queue.querySelector("[data-audio-message]");
     const queuePosition = queue.querySelector("[data-queue-position]");
     const saveState = queue.querySelector("[data-save-state]");
     const notes = queue.querySelector("[data-review-notes]");
@@ -37,13 +47,20 @@
         if (removeButton) removeButton.disabled = disabled;
     };
 
-    const showEmptyQueue = () => {
+    const showEmptyQueue = (hasMore = false) => {
         currentIndex = -1;
-        currentSegment.textContent = "No segments left on this page";
-        currentInterval.textContent = "Continue on another page or adjust the filters.";
-        queuePosition.textContent = "0 / 0";
+        rows.forEach(row => row.classList.remove("is-active"));
+        currentSegment.textContent = hasMore ? "請選擇下一筆" : "本頁沒有其他片段";
+        currentInterval.textContent = hasMore ? "可從佇列中自行選擇片段。" : "可調整篩選或前往下一頁。";
+        queuePosition.textContent = `0 / ${rows.length}`;
         notes.value = "";
+        currentText.textContent = "—";
+        for (const element of [currentSpeaker, currentTargetSpeaker, currentSpeakerMatch, currentQuality, currentAuthorization, currentGate, currentOrigin])
+            element.textContent = "—";
+        currentManage.removeAttribute("href");
+        audioMessage.textContent = "";
         audio.pause();
+        audio.hidden = true;
         audio.removeAttribute("src");
         audio.load();
         setButtonsDisabled(true);
@@ -56,19 +73,44 @@
             row.setAttribute("aria-selected", rowIndex === index ? "true" : "false");
         });
         currentIndex = index;
+        setButtonsDisabled(saving);
         const row = rows[index];
-        currentSegment.textContent = row.dataset.segmentId || "Segment";
+        currentSegment.textContent = row.dataset.segmentId || "片段";
         const start = Number(row.dataset.startSeconds).toFixed(3);
         const end = Number(row.dataset.endSeconds).toFixed(3);
-        currentInterval.textContent = `${start}–${end} seconds · ${row.dataset.sourceId}`;
+        currentInterval.textContent = `${start}–${end} 秒 · 來源 ${row.dataset.sourceId}`;
         queuePosition.textContent = `${index + 1} / ${rows.length}`;
         notes.value = row.dataset.reviewNotes || "";
-        if (audio.getAttribute("src") !== row.dataset.previewUrl) {
+        currentText.textContent = row.dataset.text || "（沒有逐字稿）";
+        currentSpeaker.textContent = row.dataset.speaker || "未標示";
+        currentTargetSpeaker.textContent = row.dataset.targetSpeaker || "未標示";
+        currentSpeakerMatch.textContent = row.dataset.speakerMatch === "True" ? "符合" : row.dataset.speakerMatch === "False" ? "不符合" : "待確認";
+        currentQuality.textContent = row.dataset.qualityFlags
+            ? `${row.dataset.quality}：${row.dataset.qualityFlags}` : row.dataset.quality || "待評估";
+        currentAuthorization.textContent = row.dataset.authorization || "Pending";
+        currentGate.textContent = row.dataset.gate || "—";
+        currentOrigin.replaceChildren();
+        if (row.dataset.originUrl) {
+            const link = document.createElement("a");
+            link.href = row.dataset.originUrl;
+            link.className = "text-link mono";
+            link.textContent = row.dataset.origin || "查看工作";
+            currentOrigin.append(link);
+        } else currentOrigin.textContent = row.dataset.origin || "沒有來源工作紀錄";
+        currentManage.href = row.dataset.manageUrl;
+        const hasAudio = row.dataset.hasAudio === "true";
+        audio.hidden = !hasAudio;
+        audioMessage.textContent = hasAudio ? "播放的是片段的精確起迄區間。" : "這段片段沒有可播放的音訊。";
+        if (hasAudio && audio.getAttribute("src") !== row.dataset.previewUrl) {
             audio.src = row.dataset.previewUrl;
+            audio.load();
+        } else if (!hasAudio) {
+            audio.pause();
+            audio.removeAttribute("src");
             audio.load();
         }
         row.scrollIntoView({ block: "nearest" });
-        if (play) audio.play().catch(() => {});
+        if (play && hasAudio) audio.play().catch(() => {});
     };
 
     const move = (offset, play = false) => {
@@ -125,9 +167,22 @@
             gateBadge.textContent = result.gateMessage;
             gateBadge.classList.remove("completed", "queued", "failed");
             gateBadge.classList.add(result.gateEligible ? "completed" : "queued");
-            saveState.textContent = "Saved";
+            row.dataset.gate = result.gateMessage;
+            currentGate.textContent = result.gateMessage;
+            saveState.textContent = "已保存";
 
-            if (autoAdvance.checked && currentIndex === savedIndex && savedIndex < rows.length - 1) {
+            if (queue.dataset.reviewFilter && queue.dataset.reviewFilter !== result.reviewStatus) {
+                row.remove();
+                rows = rows.filter(candidate => candidate !== row);
+                if (segmentCount) {
+                    const count = Math.max(0, Number(segmentCount.dataset.count || 0) - 1);
+                    segmentCount.dataset.count = String(count);
+                    segmentCount.textContent = `${count} 筆片段`;
+                }
+                if (rows.length && autoAdvance.checked) selectRow(Math.min(savedIndex, rows.length - 1), false);
+                else if (rows.length) showEmptyQueue(true);
+                else showEmptyQueue();
+            } else if (autoAdvance.checked && currentIndex === savedIndex && savedIndex < rows.length - 1) {
                 selectRow(savedIndex + 1, false);
             }
         } catch (error) {
@@ -135,7 +190,7 @@
         } finally {
             saving = false;
             row.classList.remove("is-saving");
-            setButtonsDisabled(false);
+            setButtonsDisabled(currentIndex < 0);
         }
     };
 
@@ -185,10 +240,10 @@
             if (segmentCount) {
                 const nextCount = Math.max(0, Number(result.remainingCount || 0));
                 segmentCount.dataset.count = nextCount.toString();
-                segmentCount.textContent = `${nextCount} segment${nextCount === 1 ? "" : "s"}`;
+                segmentCount.textContent = `${nextCount} 筆片段`;
             }
 
-            saveState.textContent = `Removed ${result.removedCount}`;
+            saveState.textContent = `已移除 ${result.removedCount} 筆`;
             if (rows.length > 0) {
                 selectRow(Math.min(savedIndex, rows.length - 1), false);
             } else {
@@ -224,7 +279,9 @@
         const key = event.key.toLowerCase();
         if (key === " ") {
             event.preventDefault();
-            if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+            if (!audio.hidden) {
+                if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+            }
         } else if (key === "a") {
             event.preventDefault();
             saveReview("Approved");

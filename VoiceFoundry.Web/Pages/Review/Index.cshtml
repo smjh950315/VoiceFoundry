@@ -1,0 +1,139 @@
+@page
+@{
+    ViewData["Title"] = "M7 錯誤覆核";
+    ViewData["Language"] = "zh-Hant";
+}
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">M7 review</p>
+        <h1>M7 錯誤覆核</h1>
+        <p class="lede">逐段聆聽 M4 與 M6 錯誤，記錄人工判讀。</p>
+        <p><a asp-page="/Review/Center" class="text-link">← 覆核中心</a> · <a asp-page="/Annotation/Index" class="text-link">字幕角色標註</a></p>
+    </div>
+</div>
+
+<section class="panel review-import">
+    <h2>載入覆核資料</h2>
+    <div class="review-import-grid">
+        <label>M7 報告或先前的覆核 JSON
+            <input id="annotation-review-file" type="file" accept=".json,application/json" />
+        </label>
+        <label>案例
+            <select id="annotation-review-case" disabled><option value="">尚未載入報告</option></select>
+        </label>
+        <label>對應影片（播放時才需要）
+            <input id="annotation-video-file" type="file" accept="video/*,.mp4,.webm,.ogg,.mov,.mkv" />
+        </label>
+        <label>對照字幕或標註（可選）
+            <input id="review-annotation-file" type="file" accept=".srt,.vtt,.json,text/vtt,application/json" />
+        </label>
+    </div>
+    <p class="field-help">報告、影片和字幕只在瀏覽器中讀取，不會上傳。關閉頁面前請匯出覆核 JSON；重新開啟時須再選影片。</p>
+    <p id="annotation-review-message" class="annotation-review-message field-help" role="status" aria-live="polite">請先載入 M7 報告或覆核 JSON。</p>
+</section>
+
+<div class="review-workspace review-m7-workspace">
+    <section class="panel review-list review-m7-list annotation-review" aria-labelledby="annotation-review-heading">
+        <h2 id="annotation-review-heading">錯誤清單</h2>
+        <p id="annotation-review-summary" class="field-help">尚未載入案例。</p>
+        <div class="annotation-review-controls">
+            <label>類型
+                <select id="annotation-review-stage" disabled>
+                    <option value="all">全部</option>
+                    <option value="diarization">M4 分群</option>
+                    <option value="transcription">M6 文字</option>
+                </select>
+            </label>
+            <label class="annotation-review-pending"><input id="annotation-review-pending" type="checkbox" disabled /> 只看未覆核</label>
+        </div>
+        <details class="review-advanced">
+            <summary>排序與顯示條件</summary>
+            <div class="annotation-review-controls">
+                <label>排序
+                    <select id="annotation-review-sort" disabled>
+                        <option value="time">時間順序</option>
+                        <option value="longest">錯誤時長：長到短</option>
+                        <option value="shortest">錯誤時長：短到長</option>
+                    </select>
+                </label>
+                <label>隱藏短於指定秒數的 M4（0 = 全部）
+                    <input id="annotation-review-short-threshold" type="number" min="0" max="1" step="0.01" value="0.1" disabled />
+                </label>
+                <label class="annotation-review-pending"><input id="annotation-review-hide-speaker-covered" type="checkbox" checked disabled /> 隱藏已由 M6 確認的 M4 混淆</label>
+            </div>
+        </details>
+        <div id="annotation-review-list" class="annotation-review-list" aria-label="M7 錯誤時間點"></div>
+        <div class="annotation-review-pages">
+            <button id="annotation-review-prev" type="button" disabled>上一頁</button>
+            <span id="annotation-review-page">0 / 0</span>
+            <button id="annotation-review-next" type="button" disabled>下一頁</button>
+        </div>
+        <details class="review-advanced">
+            <summary>匯出覆核結果</summary>
+            <p class="field-help">分類與篩選不改原始錯誤或 M7 評分。</p>
+            <div class="annotation-review-actions">
+                <button id="annotation-review-export-json" type="button" disabled>匯出覆核 JSON</button>
+                <button id="annotation-review-export-csv" type="button" disabled>匯出錯誤時間 CSV</button>
+                <button id="annotation-review-export-isolation" type="button" disabled>匯出重疊音軌工作單</button>
+            </div>
+        </details>
+    </section>
+
+    <section class="panel review-focus review-m7-focus" id="annotation-review-focus" aria-label="目前錯誤">
+        <p class="eyebrow">目前錯誤 · 聆聽並判讀</p>
+        <h2 id="annotation-review-focus-type">選擇錯誤</h2>
+        <p id="annotation-review-focus-interval" class="field-help">從左側清單選擇一筆。</p>
+        <div id="annotation-review-focus-detail" class="review-focus-text">—</div>
+        <div id="annotation-review-focus-cues" class="annotation-review-item-cues"></div>
+        <div class="annotation-player">
+            <video id="annotation-video" controls preload="metadata" playsinline aria-label="覆核影片播放器"></video>
+            <p id="annotation-video-name" class="field-help">尚未選擇影片；仍可查看錯誤資料。</p>
+            <div id="annotation-review-playback-focus" class="annotation-review-playback-focus" hidden>
+                <p id="annotation-review-playback-label"></p>
+                <div class="annotation-review-playback-track" aria-hidden="true">
+                    <span id="annotation-review-error-marker" class="annotation-review-error-marker"></span>
+                    <span id="annotation-review-playhead" class="annotation-review-playhead"></span>
+                </div>
+                <p class="field-help">色塊是原始錯誤區間；前後文不改評分區間。</p>
+            </div>
+        </div>
+        <div class="review-focus-actions">
+            <button id="annotation-review-play-exact" class="button secondary" type="button" disabled>播放精確區間</button>
+            <button id="annotation-review-play-context" class="button secondary" type="button" disabled>播放前後文</button>
+            <button id="annotation-review-focus-prev" class="button secondary" type="button" disabled>上一筆</button>
+            <button id="annotation-review-focus-next" class="button secondary" type="button" disabled>下一筆</button>
+        </div>
+        <div id="annotation-review-focus-speaker-checks" class="annotation-review-speaker-checks"></div>
+        <div class="annotation-review-item-edit">
+            <label>覆核結果<select id="annotation-review-focus-decision" disabled><option value="pending">未覆核</option></select></label>
+            <label>備註<input id="annotation-review-focus-note" type="text" maxlength="1000" placeholder="覆核備註（可選）" disabled /></label>
+        </div>
+    </section>
+</div>
+
+
+<details class="panel annotation-cues review-advanced">
+    <summary>對照字幕（唯讀）</summary>
+    <div class="annotation-cues-heading">
+        <div>
+            <h2>對照字幕（唯讀）</h2>
+            <p class="field-help">選擇字幕檔或標註 JSON 後顯示；角色更正請回字幕標註工具操作。</p>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>時間</th><th>字幕</th><th>角色</th></tr></thead>
+            <tbody id="annotation-cue-list"><tr><td colspan="3" class="empty-state">尚未載入對照字幕。</td></tr></tbody>
+        </table>
+    </div>
+</details>
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/subtitle-annotator.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/review-workspace.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script type="module" src="~/js/m7-review.js" asp-append-version="true"></script>
+}

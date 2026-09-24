@@ -38,6 +38,7 @@ dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj
 - Source upload with validation, hashing, and catalog registration
 - Durable pipeline queue with progress, job details, cancellation, per-stage reruns, and terminal-job history removal
 - Separate segment catalog with server-side filtering, sorting, paging, exact-interval audio preview, review, authorization, and enrollment controls
+- Review center with separate entry points for local M7 error analysis and persisted segment approval
 - Authorized idempotent WAV dataset export and exported-dataset catalog
 - Representative-validation review with exact-interval playback, M4 error decomposition, and recognized/reference transcript comparison
 - Browser-only subtitle role annotator for local video, UTF-8 SRT/WebVTT, and reusable JSON export
@@ -52,12 +53,17 @@ role ID (`null` when unassigned). The same JSON can be imported to resume work;
 the video must be selected again. The browser does not upload these files or
 write annotations into the segment catalog or M7 validation data. Browser
 playback depends on its supported video codecs; MP4 or WebM is recommended.
-After loading subtitles or an annotation JSON, the same page can import a local
-M7 schema-v3 report for the matching case. Its M4 diarization error intervals
+The **覆核中心** links to two independent workspaces: M7 error analysis and
+persisted segment approval. The separate **M7 覆核** page can import a local M7 schema-v3 report or a
+previously exported review JSON directly; subtitles or an annotation JSON are
+optional, read-only context. A local video is needed only for playback, and
+must be reselected after reopening review JSON. Its M4 diarization error intervals
 and timed M6 transcript differences form a paged review queue: each item shows
 the exact start/end time, reference and prediction, matching subtitle cues,
-and a seek/play action constrained to the selected error interval, independent
-of the subtitle row currently highlighted. M4 items also offer a context-play
+and a focused evidence and decision panel beside a compact queue. Selecting a
+queue item does not start playback; its play action is constrained to the
+selected error interval, independent of the optional subtitle list. M4 items
+also offer a context-play
 action covering 1.5 seconds on either side (clamped to the media bounds), with
 the original error interval highlighted separately. The queue can be sorted by
 error duration without changing its exported order or M7 scoring. M4 entries
@@ -77,8 +83,8 @@ note, and leave the M4 confusion visible. A later single-speaker tail is not
 evidence that the whole M6 interval was single-speaker. The page can export
 only these marked intervals and notes as an isolated-speaker review worklist;
 it does not synthesize per-speaker audio, make a separation-based judgment, or
-change scoring. The audio-isolation review workflow belongs outside the
-subtitle annotator and requires separately supplied or generated per-speaker
+change scoring. The audio-isolation review workflow still requires separately
+supplied or generated per-speaker
 tracks. Older review JSON without full M6 comparisons still imports,
 but has no speaker-confirmation candidates; re-import the source M7 report to
 create them. If a short interval remains inaudible or ambiguous in context,
@@ -119,7 +125,7 @@ Sources can be removed from the management catalog from either the source list o
 
 Quality-stage output is materialized in the segment catalog with the pipeline execution ID that produced it; for Web-managed processing this is the durable job ID. Schema version 2 backfills existing segments from their latest matching persisted Quality record. The Segments page displays that origin, links it when matching job history still exists, and supports a full or partial job-ID filter. A direct CLI run or deleted job history retains the execution ID without presenting a dead job link. Records that cannot be matched to Quality provenance remain readable as `Legacy segment` until Quality is rerun. Review and authorization remain independent decisions with reviewer identity, notes/reason, and timestamps. Enrollment selection is allowed only when authorization is `Authorized`, quality is accepted, review is `Approved`, and the target-speaker match is true. The UI reports the actual first unmet gate and automatically clears an existing enrollment selection if a later decision makes the segment ineligible. Preview requests return a newly framed WAV containing only the stored segment interval; the full source artifact is never served by the preview endpoint.
 
-The Segments page provides a no-reload listening queue for manual review. One shared player follows the selected row, optional notes are preserved, and `Approved`, `NeedsRevision`, or `Rejected` decisions are saved asynchronously before the visible review and enrollment-gate states are updated. Keyboard controls are `Space` for play/pause, `A`/`V`/`R` for the three review decisions, and `J`/`K` for next/previous. Automatic advance can be disabled. `Remove` deletes only the current catalog segment by default; an unchecked-by-default option expands the confirmed removal to every segment from the same source. The affected queue rows disappear without a page reload. Authorization intentionally remains a separate explicit action under `Manage`; a listening decision never grants permission to use the audio.
+The Segments page provides a no-reload listening queue for manual review. The review center opens it directly with a pending or needs-revision filter. A focused panel shows the selected segment's full transcript, exact interval, speakers, quality, authorization, enrollment gate, and shared audio player beside a compact queue. Optional notes are submitted with `Approved`, `NeedsRevision`, or `Rejected`; the visible review and gate states update only after the server saves the decision. Keyboard controls are `Space` for play/pause, `A`/`V`/`R` for the three review decisions, and `J`/`K` for next/previous. Automatic advance can be disabled. `Remove` is under the separate segment-management disclosure and deletes only the current catalog segment by default; an unchecked-by-default option expands the confirmed removal to every segment from the same source. The affected queue rows disappear without a page reload. Authorization intentionally remains a separate explicit action under `Manage`; a listening decision never grants permission to use the audio. Browser draft recovery and cross-page next-pending navigation are planned follow-up work.
 
 The separate Validation page reads only the report configured through `VoiceFoundry:Validation:LatestM7ReportPath`. M7 report schema version 3 supplies the evaluation mode, hashes of the exact evaluated artifacts, evaluated audio path, collar-aware M4 missed-speech/false-alarm/speaker-confusion intervals, one-to-one speaker mappings, and aggregated matched or unmatched M6 transcript comparisons. Each row displays its start/end time and plays a newly clipped WAV; transcription rows show recognized text beside validation text when reference labels exist. The preview handler resolves case and item IDs from the configured report instead of accepting an arbitrary filesystem path. Rerun `--m7-evaluate` when an older report does not contain review evidence.
 

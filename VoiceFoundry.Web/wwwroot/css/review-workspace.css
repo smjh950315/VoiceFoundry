@@ -1,0 +1,57 @@
+.review-center-grid { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.review-center-card { display: flex; flex-direction: column; gap: .75rem; }
+.review-center-card h2, .review-center-card p { margin: 0; }
+.review-center-card strong { color: var(--accent); font-size: 1.25rem; }
+.review-center-card > .button, .review-center-actions { margin-top: auto; }
+.review-center-card > .button { align-self: start; }
+.review-center-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.review-workspace { align-items: start; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(20rem, 27rem); }
+.review-workspace > * { min-width: 0; }
+.review-workspace .review-focus { grid-column: 2; grid-row: 1; max-height: calc(100vh - 1.5rem); overflow: auto; position: sticky; top: .75rem; }
+.review-workspace .review-list { grid-column: 1; grid-row: 1; }
+.review-focus h2 { margin: .2rem 0; }
+.review-focus p { overflow-wrap: anywhere; }
+.review-focus-facts { display: grid; gap: .25rem .75rem; grid-template-columns: 6.5rem 1fr; margin: .85rem 0; }
+.review-focus-facts dt { color: var(--muted); }
+.review-focus-facts dd { margin: 0; overflow-wrap: anywhere; }
+.review-focus-text { background: var(--bg); border: 1px solid var(--line); border-radius: .55rem; margin: .75rem 0; padding: .8rem; white-space: pre-wrap; }
+.review-focus-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.review-focus-actions .button { font-size: .85rem; padding: .5rem .7rem; }
+.review-focus .review-notes-label { margin: .8rem 0; }
+.review-focus .review-queue-controls { margin: .7rem 0; }
+.review-focus details { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .6rem; }
+.review-focus details summary { color: var(--muted); cursor: pointer; }
+.review-focus details[open] summary { margin-bottom: .8rem; }
+.review-list .table-wrap { max-height: 70vh; overflow: auto; }
+.review-list table { font-size: .86rem; }
+.review-list td { padding: .6rem .4rem; }
+.review-list .transcript-cell { max-width: 16rem; }
+.review-import { margin-bottom: 1rem; }
+.review-import-grid { display: grid; gap: .8rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.review-import-grid label { color: var(--muted); display: grid; font-size: .85rem; gap: .3rem; }
+.review-import-grid input, .review-import-grid select { max-width: 100%; min-width: 0; }
+.review-advanced { margin: .8rem 0; }
+.review-advanced summary { cursor: pointer; }
+.review-m7-focus { display: grid; gap: .65rem; }
+.review-m7-focus[hidden], .review-m7-focus [hidden] { display: none; }
+.review-m7-focus .annotation-review-speaker-checks { margin-top: .5rem; }
+.review-m7-focus .annotation-review-item-edit { display: grid; }
+.review-m7-focus .annotation-review-item-edit select, .review-m7-focus .annotation-review-item-edit input { width: 100%; }
+.review-m7-list .annotation-review-item { cursor: pointer; }
+.review-m7-list .annotation-review-item-main { justify-content: space-between; }
+.review-m7-list .annotation-review-item-detail { color: var(--muted); max-height: 2.8em; overflow: hidden; }
+.review-m7-list .annotation-review-item-cues, .review-m7-list .annotation-review-speaker-checks, .review-m7-list .annotation-review-item-edit { display: none; }
+.review-m7-list .annotation-review-item-main button:disabled { display: none; }
+.review-m7-list .annotation-review-list { max-height: 68vh; }
+.review-m7-focus .review-focus-text p { margin: .25rem 0; }
+.review-quick-filters { margin-bottom: 1rem; }
+.review-filter-details { margin-bottom: 1rem; }
+.review-filter-details summary { color: var(--text); cursor: pointer; font-weight: 700; }
+.review-filter-details .filter-grid { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: 1rem; }
+@media (max-width: 900px) {
+    .review-center-grid, .review-workspace, .review-import-grid { grid-template-columns: 1fr; }
+    .review-workspace .review-focus, .review-workspace .review-list { grid-column: 1; max-height: none; overflow: visible; position: static; }
+    .review-workspace .review-focus { grid-row: 1; }
+    .review-workspace .review-list { grid-row: 2; }
+    .review-list .table-wrap { max-height: none; }
+}

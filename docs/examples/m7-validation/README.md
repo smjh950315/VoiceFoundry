@@ -35,8 +35,9 @@ Calibration cases may be used to select thresholds. Do not tune the profile
 after inspecting a `locked-test` result. Make a new profile version when the
 rules change.
 
-For local review, import a schema-v3 M7 report into the subtitle annotator
-after opening the matching video/subtitle annotation. It can export exact M4
+For local review, open the separate **M7 覆核** page and import a schema-v3 M7
+report or a previously exported review JSON. A matching video is needed for
+playback; subtitle or annotation JSON is optional, read-only context. It can export exact M4
 diarization error intervals and timed M6 transcript differences as CSV or a
 resumable review JSON. The same files can be created without opening the Web
 page:
@@ -71,7 +72,7 @@ A mixed-speaker M6 interval must not be confirmed merely because its tail
 has only one remaining speaker. Mark such an interval as
 `overlap_needs_isolation`, note each speaker's end time, and export the
 isolated-speaker review worklist for a separate audio-track workflow. The
-subtitle annotator does not generate or review isolated per-speaker tracks.
+M7 review tool does not generate or review isolated per-speaker tracks.
 
 For any M6 text difference, including a missing or unexpected prediction, the
 reviewer may mark `cross_cue_boundary` when the words are actually present in

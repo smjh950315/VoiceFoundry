@@ -1,0 +1,38 @@
+@page
+@model VoiceFoundry.Web.Pages.Review.CenterModel
+@{
+    ViewData["Title"] = "覆核中心";
+    ViewData["Language"] = "zh-Hant";
+}
+
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Review workspace</p>
+        <h1>覆核中心</h1>
+        <p class="lede">選擇要完成的覆核工作。兩種決定分別保存，也有不同用途。</p>
+    </div>
+</div>
+
+<div class="review-center-grid">
+    <section class="panel review-center-card">
+        <p class="eyebrow">Validation</p>
+        <h2>M7 錯誤覆核</h2>
+        <p>匯入本機 M7 報告或覆核 JSON，逐段聆聽 M4 分群和 M6 文字錯誤。</p>
+        <p class="field-help">決定保存在下載的覆核 JSON；不會修改評分、參考標籤或正式片段的審批。</p>
+        <a class="button" asp-page="/Review/Index">開啟 M7 覆核</a>
+    </section>
+    <section class="panel review-center-card">
+        <p class="eyebrow">Dataset</p>
+        <h2>正式片段審批</h2>
+        <p><strong>@Model.PendingCount</strong> 筆待審批 · <strong>@Model.NeedsRevisionCount</strong> 筆需修訂</p>
+        <p class="field-help">審批保存至片段目錄；資料集使用還需要獨立授權、合格品質與說話者符合。</p>
+        <div class="review-center-actions">
+            <a class="button" asp-page="/Segments/Index" asp-route-Review="Pending" asp-route-SortBy="StartSeconds">開始待審批</a>
+            <a class="button secondary" asp-page="/Segments/Index" asp-route-Review="NeedsRevision" asp-route-SortBy="StartSeconds">查看需修訂</a>
+        </div>
+    </section>
+</div>
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/review-workspace.css" asp-append-version="true" />
+}

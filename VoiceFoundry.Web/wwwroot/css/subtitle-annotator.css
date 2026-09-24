@@ -6,6 +6,7 @@
 .annotation-message.error { color: #f2a4a4; }
 .annotation-message.success { color: var(--accent); }
 .annotation-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); margin-bottom: 1rem; }
+.annotation-review-layout { grid-template-columns: minmax(0, 1fr); }
 .annotation-player video { background: #080b10; border-radius: .5rem; display: block; max-height: 55vh; width: 100%; }
 .annotation-review-playback-focus { background: var(--bg); border: 1px solid var(--line); border-radius: .5rem; margin: .5rem 0; padding: .6rem .8rem; }
 .annotation-review-playback-focus[hidden] { display: none; }
