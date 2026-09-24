@@ -59,26 +59,13 @@ test("context window surrounds the exact error without changing its evidence int
 test("selecting another review interval replaces the old bound", async () => {
     const { video, controller, advance } = harness();
     await controller.play(10, 11);
-    await controller.play(20, 21);
-    assert.equal(video.currentTime, 20);
-    advance(20.5);
-    assert.equal(video.paused, false);
-    advance(21.1);
-    assert.equal(video.currentTime, 21);
-    assert.equal(video.paused, true);
-});
-
-test("focusing another error seeks to its start without playing or retaining the old bound", async () => {
-    const { video, controller, frames, advance } = harness();
-    await controller.play(10, 11);
-    controller.seek(20.623);
+    await controller.play(20.623, 21.681);
     assert.equal(video.currentTime, 20.623);
-    assert.equal(video.paused, true);
-    assert.equal(frames.size, 0);
-    advance(21.681);
-    controller.check();
+    advance(21.5);
+    assert.equal(video.paused, false);
+    advance(21.8);
     assert.equal(video.currentTime, 21.681);
-    assert.throws(() => controller.seek(-1), RangeError);
+    assert.equal(video.paused, true);
 });
 
 test("switching to subtitle playback cancels the review bound", async () => {

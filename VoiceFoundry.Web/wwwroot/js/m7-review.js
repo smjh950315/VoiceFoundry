@@ -1,6 +1,6 @@
 import { parseSubtitles, validateProject, formatTime } from "./subtitle-annotator-core.mjs?v=2";
 import { coveringSpeakerChecks, createReviewQueue, filterReviewItems, isolatedSpeakerReviewWorklist, linkReviewItemsToCues, reviewCases, reviewDecisionOptions, reviewQueueCsv, sortReviewItems, speakerCheckCandidates, validateReviewQueue } from "./m7-review-core.mjs?v=7";
-import { createReviewPlaybackController, reviewPlaybackWindow } from "./m7-review-playback.mjs?v=3";
+import { createReviewPlaybackController, reviewPlaybackWindow } from "./m7-review-playback.mjs?v=2";
 
 const byId = id => document.getElementById(id);
 const video = byId("annotation-video");
@@ -122,20 +122,7 @@ function activeReviewItem() {
 }
 
 function focusReviewItem(item) {
-    activeReviewId = item.id;
-    const index = filteredReviewItems().findIndex(candidate => candidate.id === item.id);
-    if (index >= 0) reviewPage = Math.floor(index / REVIEW_PAGE_SIZE);
-    renderReview();
-    if (video.src) {
-        try {
-            const mediaDuration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Infinity;
-            reviewPlaybackWindow(item.startSeconds, item.endSeconds, 0, mediaDuration);
-            reviewPlayback.seek(item.startSeconds);
-            clearPlaybackFocus();
-        } catch (error) {
-            reviewMessage(error.message, "error");
-        }
-    }
+    selectReviewItem(item);
     if (window.matchMedia("(max-width: 900px)").matches)
         byId("annotation-review-focus").scrollIntoView({ block: "start", behavior: "smooth" });
 }
@@ -281,7 +268,7 @@ function renderReview() {
         const seek = document.createElement("button");
         seek.type = "button";
         seek.textContent = `${formatTime(item.startSeconds)}–${formatTime(item.endSeconds)}`;
-        seek.title = "定位影片到此錯誤起點，並查看證據與決定";
+        seek.title = "從此錯誤起點播放至終點，並查看證據與決定";
         seek.addEventListener("click", () => focusReviewItem(item));
         const kind = document.createElement("span");
         kind.className = "annotation-review-kind";
