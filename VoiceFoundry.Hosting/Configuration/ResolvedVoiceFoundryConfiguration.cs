@@ -142,7 +142,7 @@ public sealed record ResolvedVoiceFoundryConfiguration
                 $"{stages}:Alignment:Backend", $"{legacy}:Alignment:Backend") ?? "proportional",
             QualityMinimumDurationSeconds = ParseDouble(Value(configuration,
                 $"{stages}:Quality:MinimumDurationSeconds", $"{legacy}:Quality:MinimumDurationSeconds"),
-                0.5, "Quality minimum duration", 0, double.MaxValue),
+                1.0, "Quality minimum duration", 0, double.MaxValue),
             QualityMaximumDurationSeconds = ParseDouble(Value(configuration,
                 $"{stages}:Quality:MaximumDurationSeconds", $"{legacy}:Quality:MaximumDurationSeconds"),
                 20, "Quality maximum duration", 0, double.MaxValue),
@@ -254,7 +254,7 @@ public sealed record ResolvedVoiceFoundryConfiguration
     {
         if (string.IsNullOrWhiteSpace(value))
             return defaultValue;
-        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) || parsed < minimum || parsed > maximum)
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) || !double.IsFinite(parsed) || parsed < minimum || parsed > maximum)
             throw new InvalidOperationException($"{name} must be a number between {minimum} and {maximum}.");
         return parsed;
     }

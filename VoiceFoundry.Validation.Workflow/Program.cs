@@ -19,7 +19,7 @@ using VoiceFoundry.Processing.Shared.Audio;
 
 namespace VoiceFoundry.Validation.Workflow;
 
-internal static class Program
+internal static partial class Program
 {
     public static async Task<int> Main(string[] args)
     {
@@ -39,6 +39,7 @@ internal static class Program
             await VerifyReadinessProbeGatingAsync(root, assets);
             await VerifyDiarizationProfileQueueGatingAsync(root, assets);
             await VerifySuccessfulPipelineAndRerunsAsync(root, assets);
+            await VerifyShortSegmentFilteringAsync(root, assets);
             await VerifyFailureAsync(root, assets);
             await VerifyCancellationAsync(root, assets);
             await VerifyInterruptedJobRecoveryAsync(root, assets);
@@ -857,7 +858,9 @@ internal static class Program
         IReadOnlyList<IPipelineStageReadinessProbe>? readinessProbes = null,
         string? m7ReportPath = null,
         string diarizationBackend = "single_speaker",
-        bool rejectDiarizationProfile = false)
+        bool rejectDiarizationProfile = false,
+        ShortSegmentFixture? shortSegments = null,
+        string? minimumDurationSeconds = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -875,15 +878,24 @@ internal static class Program
             ["VoiceFoundry:Processing:Transcription:ModelPath"] = assets.WhisperDirectory,
             ["VoiceFoundry:Processing:Alignment:Backend"] = "proportional",
             ["VoiceFoundry:Processing:Quality:RequireSpeakerMatch"] = "true",
+            ["VoiceFoundry:Pipeline:Stages:Quality:MinimumDurationSeconds"] = minimumDurationSeconds,
             ["VoiceFoundry:Export:OutputPath"] = Path.Combine(outputRoot, "datasets"),
             ["VoiceFoundry:Validation:LatestM7ReportPath"] = m7ReportPath,
         }).Build();
         var collection = new ServiceCollection();
         collection.AddScoped<IAudioExtractor, FixtureExtractor>();
         collection.AddScoped<IVadWorker>(_ => blockVad ? new BlockingVadWorker() : new FixtureVadWorker());
-        collection.AddScoped<IDiarizationWorker, FixtureDiarizationWorker>();
-        collection.AddScoped<ISpeakerIdentificationWorker, FixtureSpeakerIdentificationWorker>();
-        collection.AddScoped<ITranscriptionWorker, FixtureTranscriptionWorker>();
+        collection.AddScoped<IDiarizationWorker>(_ => new FixtureDiarizationWorker(shortSegments?.Turns));
+        collection.AddScoped<ISpeakerIdentificationWorker>(_ =>
+        {
+            if (shortSegments is not null) shortSegments.IdentificationResolutions++;
+            return new FixtureSpeakerIdentificationWorker(shortSegments);
+        });
+        collection.AddScoped<ITranscriptionWorker>(_ =>
+        {
+            if (shortSegments is not null) shortSegments.TranscriptionResolutions++;
+            return new FixtureTranscriptionWorker(shortSegments);
+        });
         collection.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         if (failQuality) collection.AddScoped<IQualityWorker, FailingQualityWorker>();
         else collection.AddScoped<IQualityWorker, RulesQualityWorker>();
@@ -1003,7 +1015,7 @@ internal static class Program
         }
     }
 
-    private sealed class FixtureDiarizationWorker : IDiarizationWorker
+    private sealed class FixtureDiarizationWorker(IReadOnlyList<SpeakerTurn>? turns = null) : IDiarizationWorker
     {
         public string Name => "fixture.diarization";
         public PipelineStage Stage => PipelineStage.Diarize;
@@ -1011,7 +1023,7 @@ internal static class Program
         {
             var expectedThreshold = arguments.Source.Id == "source-override" ? 0.5 : 0.42;
             Assert(Math.Abs(arguments.EmbeddingDistanceThreshold - expectedThreshold) < 0.000001, "Diarization embedding-distance threshold was not propagated.");
-            IReadOnlyList<SpeakerTurn> output = new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
+            IReadOnlyList<SpeakerTurn> output = turns ?? new[] { new SpeakerTurn { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Speaker = "speaker-1", Confidence = 1 } };
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
             return new WorkerResult<IReadOnlyList<SpeakerTurn>>
             {
@@ -1022,25 +1034,33 @@ internal static class Program
         }
     }
 
-    private sealed class FixtureSpeakerIdentificationWorker : ISpeakerIdentificationWorker
+    private sealed class FixtureSpeakerIdentificationWorker(ShortSegmentFixture? shortSegments = null) : ISpeakerIdentificationWorker
     {
         public string Name => "fixture.identification";
         public PipelineStage Stage => PipelineStage.SpeakerIdentification;
         public async Task<WorkerResult<IReadOnlyList<SpeakerMatch>>> RunAsync(SpeakerIdentificationArguments arguments, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<SpeakerMatch> output = new[] { new SpeakerMatch { SegmentId = "segment-1", TargetSpeaker = arguments.TargetSpeaker, IsMatch = true, Confidence = 1 } };
+            shortSegments?.IdentificationCalls.Add(arguments);
+            IReadOnlyList<SpeakerMatch> output = arguments.SpeakerTurns.Select(turn => new SpeakerMatch
+            {
+                SegmentId = turn.Id, TargetSpeaker = arguments.TargetSpeaker, IsMatch = true, Confidence = 1,
+            }).ToArray();
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
             return WorkerResult<IReadOnlyList<SpeakerMatch>>.Completed(output);
         }
     }
 
-    private sealed class FixtureTranscriptionWorker : ITranscriptionWorker
+    private sealed class FixtureTranscriptionWorker(ShortSegmentFixture? shortSegments = null) : ITranscriptionWorker
     {
         public string Name => "fixture.transcription";
         public PipelineStage Stage => PipelineStage.Transcribe;
         public async Task<WorkerResult<IReadOnlyList<TranscriptSegment>>> RunAsync(TranscriptionArguments arguments, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<TranscriptSegment> output = new[] { new TranscriptSegment { Id = "segment-1", StartSeconds = 0.25, EndSeconds = 1.75, Text = "hello workflow" } };
+            shortSegments?.TranscriptionCalls.Add(arguments);
+            IReadOnlyList<TranscriptSegment> output = arguments.SpeakerTurns.Select(turn => new TranscriptSegment
+            {
+                Id = turn.Id, StartSeconds = turn.StartSeconds, EndSeconds = turn.EndSeconds, Text = "hello workflow",
+            }).ToArray();
             await WriteJsonAsync(arguments.OutputPath, output, cancellationToken);
             return WorkerResult<IReadOnlyList<TranscriptSegment>>.Completed(output);
         }

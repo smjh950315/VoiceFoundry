@@ -97,7 +97,7 @@ public sealed class RulesQualityWorker : IQualityWorker
             if (arguments.RequireSpeakerMatch && segment.SpeakerMatch != true)
                 flags.Add("speaker_not_matched");
 
-            var overlaps = segments.Any(other =>
+            var overlaps = segment.Quality?.Overlap == true || segments.Any(other =>
                 !string.Equals(other.Id, segment.Id, StringComparison.Ordinal) &&
                 Math.Max(segment.StartSeconds, other.StartSeconds) < Math.Min(segment.EndSeconds, other.EndSeconds));
             if (arguments.RejectOverlap && overlaps)
@@ -120,7 +120,7 @@ public sealed class RulesQualityWorker : IQualityWorker
                 SnrDb = segment.Quality?.SnrDb,
                 SpeechRatio = segment.Quality?.SpeechRatio,
                 Clipped = segment.Quality?.Clipped,
-                Overlap = segment.Quality?.Overlap ?? overlaps,
+                Overlap = overlaps,
             };
             assessed.Add(segment with { Quality = quality });
         }

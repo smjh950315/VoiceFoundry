@@ -293,12 +293,31 @@ compatibility; readiness validates the graph contract.
 | Key below `VoiceFoundry:Pipeline:Stages` | Default | Requirement and meaning |
 | --- | --- | --- |
 | `Alignment:Backend` | `proportional` | Current implemented alignment backend. It is deterministic timing distribution, not acoustic alignment. |
-| `Quality:MinimumDurationSeconds` | `0.5` | Non-negative minimum accepted segment duration. |
+| `Quality:MinimumDurationSeconds` | `1.0` | Finite, non-negative dataset minimum, also used to skip short diarized turns before speaker identification and transcription. Turns exactly at the minimum are retained; `0` disables duration filtering. |
 | `Quality:MaximumDurationSeconds` | `20.0` | Non-negative maximum accepted duration; keep it at least the minimum. |
 | `Quality:MinimumSnrDb` | unset | Optional SNR threshold. If input has no SNR metadata, the result is `snr_unavailable`; the rules do not invent a measurement. |
 | `Quality:RequireTranscript` | `true` | Reject segments without a transcript. |
 | `Quality:RejectOverlap` | `true` | Reject overlapping-speaker segments. |
 | `Quality:RequireSpeakerMatch` | `true` | Require a positive target-speaker match. |
+
+The shared Web/durable-App executor applies this minimum after diarization, before
+M5 speaker identification and M6 transcription, including individual stage reruns.
+Both stages record the threshold in their configuration provenance and report
+`duration_below_minimum` with skipped-turn counts and summed duration in the job
+diagnostics. Original VAD and diarization artifacts remain complete for inspection
+and evaluation; short turns produce no matches, transcripts, or new dataset
+segments. Overlap with a discarded short turn still disqualifies retained audio
+when `RejectOverlap` is enabled.
+
+When no turns remain, both model workers are bypassed and valid empty artifacts
+are persisted so alignment, quality, and continuation complete with zero segments.
+This avoids the standalone transcription worker's empty-list/full-audio fallback.
+The minimum is independent of `SpeakerIdentification:MinimumScoringDurationSeconds`,
+which only controls cluster embedding pooling. Direct single-stage model commands
+continue to process their supplied inputs without this executor policy. Existing
+catalog entries and exported datasets are not retroactively removed. M7 reference
+labels are not changed by this filter; evaluate retained duration and extraction
+recall alongside quality when choosing a threshold.
 
 ## Direct single-stage App configuration
 

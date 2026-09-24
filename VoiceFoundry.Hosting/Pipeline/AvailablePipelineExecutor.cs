@@ -486,15 +486,19 @@ public sealed class AvailablePipelineExecutor
         await reportStageAsync(PipelineStage.SpeakerIdentification).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "speaker-identification.json");
+        var processingTurns = SelectProcessingTurns(turns, out var durationDiagnostic);
         var enrollment = _options.EnrollmentAudioPaths.Select(path => new AudioArtifact { Path = path, SampleRate = 16_000, Channels = 1, Duration = TimeSpan.Zero }).ToArray();
-        var result = await services.GetRequiredService<ISpeakerIdentificationWorker>().RunAsync(new SpeakerIdentificationArguments
+        var result = processingTurns.Count == 0
+            ? await WriteEmptyResultAsync<SpeakerMatch>(outputPath, cancellationToken).ConfigureAwait(false)
+            : await services.GetRequiredService<ISpeakerIdentificationWorker>().RunAsync(new SpeakerIdentificationArguments
         {
-            RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = turns, EnrollmentAudio = enrollment,
+            RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = processingTurns, EnrollmentAudio = enrollment,
             TargetSpeaker = _options.TargetSpeaker!, OutputPath = outputPath, Backend = "speechbrain_onnx",
             Model = "spkrec-ecapa-voxceleb-onnx", ModelPath = _options.SpeakerIdentificationModelPath, Threshold = _options.SpeakerIdentificationThreshold,
             ScoringMode = _options.SpeakerIdentificationScoringMode,
             MinimumScoringDurationSeconds = _options.SpeakerIdentificationMinimumScoringDurationSeconds,
         }, cancellationToken).ConfigureAwait(false);
+        result = WithDurationDiagnostic(result, durationDiagnostic);
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.SpeakerIdentification, result, started, finished);
         EnsureCompleted(result, PipelineStage.SpeakerIdentification);
@@ -507,6 +511,7 @@ public sealed class AvailablePipelineExecutor
                 _options.TargetSpeaker, _options.SpeakerIdentificationThreshold,
                 _options.SpeakerIdentificationScoringMode,
                 _options.SpeakerIdentificationMinimumScoringDurationSeconds,
+                _options.QualityMinimumDurationSeconds,
                 ExecutionProviders = executionProviders,
             }, cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new SpeakerIdentificationRecord
@@ -527,14 +532,21 @@ public sealed class AvailablePipelineExecutor
         await reportStageAsync(PipelineStage.Transcribe).ConfigureAwait(false);
         var started = DateTimeOffset.UtcNow;
         var outputPath = Path.Combine(_options.OutputRoot, runId, "stages", "transcription.json");
-        var result = await services.GetRequiredService<ITranscriptionWorker>().RunAsync(new TranscriptionArguments
+        var processingTurns = SelectProcessingTurns(turns, out var durationDiagnostic);
+        var processingTurnIds = processingTurns.Select(turn => turn.Id).ToHashSet(StringComparer.Ordinal);
+        // An empty turn list means full-audio transcription to the standalone worker.
+        var result = processingTurns.Count == 0
+            ? await WriteEmptyResultAsync<TranscriptSegment>(outputPath, cancellationToken).ConfigureAwait(false)
+            : await services.GetRequiredService<ITranscriptionWorker>().RunAsync(new TranscriptionArguments
         {
-            RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = turns, SpeakerMatches = matches,
+            RunId = runId, Source = source, InputAudio = audio, SpeakerTurns = processingTurns,
+            SpeakerMatches = matches.Where(match => processingTurnIds.Contains(match.SegmentId)).ToArray(),
             OutputPath = outputPath, Backend = "whisper_onnx", Model = "whisper-large-v3-turbo",
             ModelPath = _options.TranscriptionModelPath, Language = _options.TranscriptionLanguage,
             BatchSize = _options.TranscriptionBatchSize, MaxTokens = _options.TranscriptionMaxTokens,
             CheckpointDirectory = _options.TranscriptionCheckpointDirectory, AlignWords = false,
         }, cancellationToken).ConfigureAwait(false);
+        result = WithDurationDiagnostic(result, durationDiagnostic);
         var finished = DateTimeOffset.UtcNow;
         var stage = CreateStageResult(PipelineStage.Transcribe, result, started, finished);
         EnsureCompleted(result, PipelineStage.Transcribe);
@@ -546,7 +558,7 @@ public sealed class AvailablePipelineExecutor
             new
             {
                 _options.TranscriptionModelPath, _options.TranscriptionLanguage, _options.TranscriptionBatchSize,
-                _options.TranscriptionMaxTokens, ExecutionProviders = executionProviders,
+                _options.TranscriptionMaxTokens, _options.QualityMinimumDurationSeconds, ExecutionProviders = executionProviders,
             },
             cancellationToken, executionProviders).ConfigureAwait(false);
         var record = new TranscriptionRecord
@@ -557,6 +569,50 @@ public sealed class AvailablePipelineExecutor
         };
         await _transcriptCatalog.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
         return (record, stage);
+    }
+
+    private IReadOnlyList<SpeakerTurn> SelectProcessingTurns(
+        IReadOnlyList<SpeakerTurn> turns, out WorkerDiagnostic? diagnostic)
+    {
+        var minimum = _options.QualityMinimumDurationSeconds;
+        if (!double.IsFinite(minimum) || minimum < 0)
+            throw new InvalidOperationException("Quality minimum duration must be finite and non-negative.");
+
+        var selected = new List<SpeakerTurn>(turns.Count);
+        var skippedSeconds = 0.0;
+        foreach (var turn in turns)
+        {
+            if (!double.IsFinite(turn.StartSeconds) || !double.IsFinite(turn.EndSeconds) ||
+                turn.StartSeconds < 0 || turn.EndSeconds <= turn.StartSeconds)
+                throw new InvalidDataException($"Speaker turn '{turn.Id}' has an invalid interval.");
+            var duration = turn.EndSeconds - turn.StartSeconds;
+            if (duration < minimum)
+                skippedSeconds += duration;
+            else
+                selected.Add(turn);
+        }
+
+        var skippedCount = turns.Count - selected.Count;
+        diagnostic = skippedCount == 0 ? null : new WorkerDiagnostic
+        {
+            Code = "duration_below_minimum",
+            Message = FormattableString.Invariant(
+                $"Skipped {skippedCount} of {turns.Count} speaker turn(s), totaling {skippedSeconds:0.###} seconds, below the {minimum:0.###}-second dataset minimum; {selected.Count} retained. Original diarization turns are preserved."),
+        };
+        return selected;
+    }
+
+    private static WorkerResult<T> WithDurationDiagnostic<T>(WorkerResult<T> result, WorkerDiagnostic? diagnostic) =>
+        diagnostic is null ? result : result with { Diagnostics = result.Diagnostics.Append(diagnostic).ToArray() };
+
+    private static async Task<WorkerResult<IReadOnlyList<T>>> WriteEmptyResultAsync<T>(
+        string outputPath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        await File.WriteAllTextAsync(outputPath, "[]", cancellationToken).ConfigureAwait(false);
+        return WorkerResult<IReadOnlyList<T>>.Completed(
+            Array.Empty<T>(), "No eligible speaker turns; model processing was not invoked.");
     }
 
     private async Task<(WordAlignmentRecord Record, PipelineStageResult Stage)> RunAlignmentAsync(
@@ -738,6 +794,12 @@ public sealed class AvailablePipelineExecutor
                 Speaker = turn?.Speaker, TargetSpeaker = match?.TargetSpeaker,
                 SpeakerMatch = match?.IsMatch, SpeakerConfidence = match?.Confidence ?? turn?.Confidence,
                 Text = transcript.Text, Words = transcript.Words,
+                // Dropping a short overlapping turn must not make the retained audio appear clean.
+                Quality = new QualityAssessment
+                {
+                    Overlap = turn?.Overlap == true || turns.Any(other => other.Id != turn?.Id &&
+                        Math.Max(transcript.StartSeconds, other.StartSeconds) < Math.Min(transcript.EndSeconds, other.EndSeconds)),
+                },
             };
         }).ToArray();
     }

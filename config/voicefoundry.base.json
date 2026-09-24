@@ -79,7 +79,7 @@
           "Backend": "proportional"
         },
         "Quality": {
-          "MinimumDurationSeconds": 0.5,
+          "MinimumDurationSeconds": 1.0,
           "MaximumDurationSeconds": 20.0,
           "RequireTranscript": true,
           "RejectOverlap": true,

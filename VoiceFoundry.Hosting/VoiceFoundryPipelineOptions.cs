@@ -40,7 +40,8 @@ public sealed record VoiceFoundryPipelineOptions(string OutputRoot)
     public int TranscriptionMaxTokens { get; init; } = 128;
     public string TranscriptionCheckpointDirectory { get; init; } = Path.Combine(OutputRoot, ".checkpoints", "transcription");
     public string AlignmentBackend { get; init; } = "proportional";
-    public double QualityMinimumDurationSeconds { get; init; } = 0.5;
+    /// <summary>Minimum accepted duration, also applied before speaker identification and transcription.</summary>
+    public double QualityMinimumDurationSeconds { get; init; } = 1.0;
     public double QualityMaximumDurationSeconds { get; init; } = 20;
     public double? QualityMinimumSnrDb { get; init; }
     public bool QualityRequireTranscript { get; init; } = true;
