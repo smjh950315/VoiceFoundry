@@ -669,11 +669,21 @@ internal static partial class Program
     private static async Task VerifyReadinessProbeGatingAsync(string root, FixtureAssets assets)
     {
         var m7ReportPath = Path.Combine(root, "m7-report.json");
-        await File.WriteAllTextAsync(m7ReportPath, """
+        const string m7Report = """
             {
               "validation_set_id": "m14-representative-fixture",
               "evaluated_at": "2026-09-15T12:00:00+08:00",
               "cases": [
+                {
+                  "stages": {
+                    "diarization": {
+                      "passed": true,
+                      "metrics": [
+                        { "name": "diarization_error_rate", "value": 0.10, "limit": 0.20, "passed": true }
+                      ]
+                    }
+                  }
+                },
                 {
                   "stages": {
                     "diarization": {
@@ -687,7 +697,7 @@ internal static partial class Program
                 }
               ]
             }
-            """);
+            """;
         var readyProbes = new IPipelineStageReadinessProbe[]
         {
             new FixtureReadinessProbe(PipelineStage.SpeakerIdentification, true, "ECAPA fixture ready."),
@@ -700,11 +710,18 @@ internal static partial class Program
             readinessProbes: readyProbes,
             m7ReportPath: m7ReportPath))
         {
-            var report = await services.GetRequiredService<IPipelineReadinessService>().GetAsync();
+            var readiness = services.GetRequiredService<IPipelineReadinessService>();
+            var missing = await readiness.GetAsync();
+            Assert(missing.Ready && missing.DiarizationValidation.State == "missing", "A missing M7 report should be advisory.");
+            await File.WriteAllTextAsync(m7ReportPath, "{");
+            var invalid = await readiness.GetAsync();
+            Assert(invalid.Ready && invalid.DiarizationValidation.State == "invalid", "Malformed M7 JSON should be reported without blocking execution.");
+            await File.WriteAllTextAsync(m7ReportPath, m7Report);
+            var report = await readiness.GetAsync();
             Assert(report.Ready, "Ready provider probes did not satisfy the configured full pipeline profile.");
             Assert(
-                report.DiarizationValidation is { State: "failed", Passed: false, SpeakerCountMatches: true } &&
-                Math.Abs(report.DiarizationValidation.DiarizationErrorRate!.Value - 0.51) < 0.000001,
+                report.DiarizationValidation is { State: "failed", Passed: false, SpeakerCountMatches: true,
+                    DiarizationErrorRate: 0.51, DiarizationErrorRateLimit: 0.20, ValidationSetId: "m14-representative-fixture" },
                 "Readiness did not expose the configured representative M7 diarization result separately from runtime readiness.");
         }
 
@@ -721,6 +738,7 @@ internal static partial class Program
         {
             var report = await services.GetRequiredService<IPipelineReadinessService>().GetAsync();
             var transcription = report.Stages.Single(stage => stage.Stage == PipelineStage.Transcribe);
+            Assert(report.DiarizationValidation.State == "not_configured", "An unconfigured M7 report should be identified separately.");
             Assert(!report.Ready && !transcription.Ready, "A failed required ONNX provider probe did not fail readiness.");
             Assert(
                 transcription.Message.Contains("Whisper decoder contract failed", StringComparison.Ordinal),

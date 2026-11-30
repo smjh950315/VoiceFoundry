@@ -181,7 +181,9 @@ bounds, and execution-provider roles with a configuration hash. The executor con
 for M4, and child/rerun jobs inherit it, so later host-setting changes do not
 silently rewrite the diarization policy recorded for an existing job.
 
-The current host exposes `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]` for the canonical durable executor shared with Web. Existing stage-specific commands remain available: `--extract-audio`, `--vad-audio`, `--separate-audio`, `--diarize-onnx-audio`, `--identify-onnx-audio`, `--transcribe-onnx-audio`, `--align-words`, and `--quality-rules`. `--m7-evaluate <manifest-path> [report-path]` evaluates completed persisted artifacts against the supplied M7 package. The smoke commands and `scripts/Test-M8Alignment.ps1` / `scripts/Test-M9QualityRules.ps1` continue to provide isolated deterministic provider and persistence probes. The host handles Ctrl+C by cancelling the active worker and returns exit code 130.
+`VoiceFoundry.App` is a single CLI executable. `ExecutionCommands` handles `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]`, the individual stage commands, and `--export-dataset`. The pipeline command uses the durable executor shared with Web. `OfflineValidationCommands` handles smoke fixtures, `--inspect-onnx`, and `--m7-evaluate <manifest-path> [report-path]`. Both groups use the same stage routines where their work overlaps. Ctrl+C cancels the active operation and returns exit code 130.
+
+The M7 evaluator writes a report from completed artifacts and a validation manifest. During readiness checks, `M7ReportSummaryReader` reads the configured report and summarizes its diarization metrics. The readiness response presents that summary alongside the runtime provider checks. A missing, invalid, or failed M7 report is advisory.
 
 ## Design constraints
 
