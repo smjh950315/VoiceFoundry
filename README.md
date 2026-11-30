@@ -50,13 +50,15 @@ CyhOrtAdapter.Native/
 
 03 Processing/
   Shared/                         Shared WAV, filter-bank, and process helpers
-  Extraction/                     One project per extraction provider
-  Vad/                            Energy and Silero Python providers
-  Separation/                     HT-Demucs CyhOrt and Python providers
-  Diarization/                    Single-speaker and Community-1 ONNX providers
-  Speaker Identification/        ECAPA ONNX provider
-  Transcription/                  Whisper ONNX provider
-  Alignment/                      Proportional word-timing provider
+  M01 Extraction/                 One project per extraction provider
+  M02 Vad/                        Energy and Silero Python providers
+  M02b Separation/                HT-Demucs CyhOrt and Python providers
+  M03-M04 Diarization/            Single-speaker and Community-1 ONNX providers
+  M05 Speaker Identification/     ECAPA ONNX provider
+  M06 Transcription/              Whisper ONNX provider
+  M08 Alignment/                  Proportional word-timing provider
+  M09 Quality/                    Rules-based quality provider
+  M12 Export/                     WAV dataset export provider
 
 The provider projects are named after their stage and provider, for example
 `VoiceFoundry.Processing.Vad.Energy` and
