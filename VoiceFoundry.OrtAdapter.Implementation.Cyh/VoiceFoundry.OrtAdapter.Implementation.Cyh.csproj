@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceFoundry.OrtAdapter\VoiceFoundry.OrtAdapter.csproj" />
+    <PackageReference Include="CyhOrt.NET" Version="2.0.0" />
+    <PackageReference Include="CyhOrt.NET.OVEP" Version="1.0.0" />
+  </ItemGroup>
+</Project>
