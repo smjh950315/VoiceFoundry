@@ -303,7 +303,7 @@ dotnet restore VoiceFoundry.sln --force --no-cache -m:1
 dotnet build VoiceFoundry.sln --nologo -m:1 --no-restore
 ```
 
-The solution targets .NET 8 and uses the SDK selection in `global.json` so local and CI builds resolve the same SDK feature band. It builds the Core, Data, `FFMpegAdaptor.Native`, Workers, App, Web, and validation projects. The companion C++ wrapper sources remain under `FFmpegWrapper.Native`; the managed solution consumes their packaged `CyhFFmpeg.NET` API through the adapter project.
+The solution targets .NET 8. The `dotnet` CLI uses the latest installed SDK unless a parent directory specifies an SDK policy in `global.json`. CI installs a .NET 10 SDK. The solution builds the Core, Data, `FFMpegAdaptor.Native`, Workers, App, Web, and validation projects. The companion C++ wrapper sources remain under `FFmpegWrapper.Native`; the managed solution consumes their packaged `CyhFFmpeg.NET` API through the adapter project.
 
 To verify the SQLite data-management path:
 
