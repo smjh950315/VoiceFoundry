@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using FFMpegAdaptor.Native;
 using VoiceFoundry.Core.Abstractions;
+using VoiceFoundry.Hosting.Stages;
+using VoiceFoundry.OrtAdapter;
 using VoiceFoundry.Processing.Alignment.Proportional;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
@@ -18,9 +22,23 @@ namespace VoiceFoundry.Hosting;
 /// <summary>Registers the configured processing workers used by the managed CLI and Web pipelines.</summary>
 public static class PipelineProviderRegistration
 {
+    public static IServiceCollection AddVoiceFoundryStandaloneStages(this IServiceCollection services)
+    {
+        RegisterStageBackends(services);
+        services.TryAddScoped<StageExecution>();
+        return services;
+    }
+
+    private static void RegisterStageBackends(IServiceCollection services, OnnxSessionPolicy? policy = null)
+    {
+        services.AddDefaultOnnxSessionFactory(policy);
+        services.TryAddSingleton<IAudioDecoderFactory, NativeAudioDecoderFactory>();
+        services.TryAddScoped<IAudioExtractor, FFmpegAudioExtractor>();
+    }
+
     public static IServiceCollection AddVoiceFoundryPipelineProviders(this IServiceCollection services, VoiceFoundryPipelineOptions options)
     {
-        services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
+        RegisterStageBackends(services, options.OnnxSessionPolicy);
         RegisterSeparationWorker(services, options);
         RegisterVadWorker(services, options);
         RegisterDiarizationWorker(services, options);

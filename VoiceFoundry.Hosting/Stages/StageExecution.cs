@@ -2,13 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Processing.Diarization.CommunityOnnx;
 using VoiceFoundry.Processing.Diarization.SingleSpeaker;
-using VoiceFoundry.Processing.Extraction.FFmpeg;
 using VoiceFoundry.Processing.Separation.CyhOrt;
 using VoiceFoundry.Processing.Separation.DemucsPython;
 using VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx;
@@ -18,9 +16,9 @@ using VoiceFoundry.Processing.Vad.SileroPython;
 
 namespace VoiceFoundry.Hosting.Stages;
 
-public static class StageExecution
+public sealed class StageExecution(IAudioExtractor extractor, IOnnxSessionFactory sessionFactory)
 {
-    public static async Task<int> ExecuteExtractionAsync(
+    public async Task<int> ExecuteExtractionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -38,7 +36,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<int> ExecuteVadAsync(
+    public async Task<int> ExecuteVadAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -104,7 +102,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<int> ExecuteDiarizationAsync(
+    public async Task<int> ExecuteDiarizationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -204,7 +202,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<int> ExecuteOnnxDiarizationAsync(
+    public async Task<int> ExecuteOnnxDiarizationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -258,7 +256,7 @@ public static class StageExecution
         await vadCatalog.UpsertAsync(detection, cancellationToken);
 
         var result = await new CommunityOnnxDiarizationWorker(
-            CyhOrtSessionFactory.ForPolicy(LoadOnnxSessionPolicy(configurationPath)),
+            GetSessionFactory(configurationPath),
             new CommunityOnnxDiagnosticOptions
             {
                 WriteEmbeddingCachePath = ResolveOptionalConfiguredPath(
@@ -322,7 +320,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
+    public async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
         (SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error) extraction,
         string databasePath,
         string outputPath,
@@ -340,7 +338,7 @@ public static class StageExecution
             return 1;
 
         var result = await new EcapaOnnxSpeakerIdentificationWorker(
-            CyhOrtSessionFactory.ForPolicy(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new SpeakerIdentificationArguments
+            GetSessionFactory(configurationPath)).RunAsync(new SpeakerIdentificationArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -395,7 +393,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<int> ExecuteOnnxTranscriptionAsync(
+    public async Task<int> ExecuteOnnxTranscriptionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -414,7 +412,7 @@ public static class StageExecution
             return 1;
         }
 
-        var sessionPolicy = OnnxSessionPolicy.CpuOnly;
+        var transcriptionFactory = sessionFactory;
         var batchSize = 4;
         if (!string.IsNullOrWhiteSpace(configurationPath))
         {
@@ -423,9 +421,7 @@ public static class StageExecution
                 .SetBasePath(Path.GetDirectoryName(fullConfigurationPath)!)
                 .AddJsonFile(Path.GetFileName(fullConfigurationPath), optional: false)
                 .Build();
-            sessionPolicy = OnnxSessionPolicy.Parse(
-                key => configuration[key],
-                OnnxSessionProfiles.All);
+            transcriptionFactory = GetSessionFactory(configuration);
             batchSize = ParseTranscriptionInteger(
                 configuration["VoiceFoundry:Processing:Transcription:BatchSize"],
                 4,
@@ -440,7 +436,7 @@ public static class StageExecution
                 "Transcription maximum tokens");
         }
 
-        var result = await new WhisperOnnxTranscriptionWorker(CyhOrtSessionFactory.ForPolicy(sessionPolicy)).RunAsync(new TranscriptionArguments
+        var result = await new WhisperOnnxTranscriptionWorker(transcriptionFactory).RunAsync(new TranscriptionArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -452,7 +448,7 @@ public static class StageExecution
             Model = "whisper-large-v3-turbo",
             ModelPath = Path.GetFullPath(modelDirectoryArgument),
             Language = language,
-            Device = sessionPolicy.Resolve(OnnxSessionProfiles.TranscriptionEncoder).ProviderName,
+            Device = transcriptionFactory.GetOptions(OnnxSessionProfiles.TranscriptionEncoder).ProviderName,
             ComputeType = "float32",
             AlignWords = false,
             BatchSize = batchSize,
@@ -502,7 +498,7 @@ public static class StageExecution
         return parsed;
     }
 
-    public static async Task<int> ExecuteSeparationAsync(
+    public async Task<int> ExecuteSeparationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -571,7 +567,7 @@ public static class StageExecution
         return 0;
     }
 
-    public static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
+    public async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -589,7 +585,7 @@ public static class StageExecution
         var extractionCatalog = new SqliteAudioExtractionCatalog(databasePath);
         await sourceCatalog.UpsertAsync(source, cancellationToken);
 
-        var result = await new FFmpegAudioExtractor().RunAsync(new ExtractAudioArguments
+        var result = await extractor.RunAsync(new ExtractAudioArguments
         {
             RunId = runId,
             Source = source,
@@ -623,12 +619,12 @@ public static class StageExecution
         return (source, runId, result.Output, null);
     }
 
-    private static IVocalSeparator CreateSeparator(
+    private IVocalSeparator CreateSeparator(
         VoiceFoundryHostOptions options,
         string? configurationPath)
     {
         if (string.Equals(options.SeparationBackend, "cyh_ort", StringComparison.OrdinalIgnoreCase))
-            return new DemucsVocalSeparator();
+            return new DemucsVocalSeparator(GetSessionFactory(configurationPath));
         if (!string.Equals(options.SeparationBackend, "python", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException(
                 $"Unsupported separation backend '{options.SeparationBackend}'. Expected 'cyh_ort' or 'python'.");
@@ -657,18 +653,23 @@ public static class StageExecution
             TimeSpan.FromSeconds(ValidateTimeout(options.SileroVadPython.TimeoutSeconds, "Silero VAD Python")));
     }
 
-    private static OnnxSessionPolicy LoadOnnxSessionPolicy(string? configurationPath)
+    private IOnnxSessionFactory GetSessionFactory(string? configurationPath)
     {
         if (string.IsNullOrWhiteSpace(configurationPath))
-            return OnnxSessionPolicy.CpuOnly;
+            return sessionFactory;
 
         var fullConfigurationPath = Path.GetFullPath(configurationPath);
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Path.GetDirectoryName(fullConfigurationPath)!)
             .AddJsonFile(Path.GetFileName(fullConfigurationPath), optional: false)
             .Build();
-        return OnnxSessionPolicy.Parse(key => configuration[key], OnnxSessionProfiles.All);
+        return GetSessionFactory(configuration);
     }
+
+    private IOnnxSessionFactory GetSessionFactory(IConfiguration configuration) =>
+        configuration.GetSection("VoiceFoundry:Onnx").Exists()
+            ? sessionFactory.WithPolicy(OnnxSessionPolicy.Parse(key => configuration[key], OnnxSessionProfiles.All))
+            : sessionFactory;
 
     private static int ValidateTimeout(int seconds, string backendName)
     {

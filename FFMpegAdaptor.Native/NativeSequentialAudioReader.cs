@@ -1,11 +1,12 @@
 using CyhFFmpeg;
+using VoiceFoundry.Core.Abstractions;
 
 namespace FFMpegAdaptor.Native;
 
 /// <summary>
 /// Continuous, non-seeking decoder used for canonical full-track extraction.
 /// </summary>
-public sealed class NativeSequentialAudioReader : IDisposable
+public sealed class NativeSequentialAudioReader : ISequentialAudioReader
 {
     private readonly SequentialAudioReader _reader;
     private bool _disposed;
@@ -35,6 +36,8 @@ public sealed class NativeSequentialAudioReader : IDisposable
     }
 
     public NativeAudioFormat Format { get; }
+
+    PcmAudioFormat ISequentialAudioReader.Format => Format.ToPcmFormat();
 
     public int BytesPerFrame => _reader.BytesPerFrame;
 

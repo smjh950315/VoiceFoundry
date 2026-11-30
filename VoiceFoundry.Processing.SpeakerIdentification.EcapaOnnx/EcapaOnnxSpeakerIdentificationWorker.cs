@@ -1,6 +1,5 @@
 using System.Text.Json;
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Processing.Shared.Audio;
@@ -16,11 +15,6 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
     private const int MinimumClipSamples = SampleRate;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOnnxSessionFactory _sessionFactory;
-
-    public EcapaOnnxSpeakerIdentificationWorker()
-        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
-    {
-    }
 
     public EcapaOnnxSpeakerIdentificationWorker(IOnnxSessionFactory sessionFactory)
     {

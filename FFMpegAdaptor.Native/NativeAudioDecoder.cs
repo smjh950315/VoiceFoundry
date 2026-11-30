@@ -1,25 +1,29 @@
 using CyhFFmpeg;
+using VoiceFoundry.Core.Abstractions;
 
 namespace FFMpegAdaptor.Native;
 
 public enum NativeSampleFormat
 {
-    S16,
-    S32,
-    F32,
+    S16 = (int)PcmSampleFormat.S16,
+    S32 = (int)PcmSampleFormat.S32,
+    F32 = (int)PcmSampleFormat.F32,
 }
 
 public sealed record NativeAudioFormat(
     int SampleRate,
     int Channels,
-    NativeSampleFormat Format);
+    NativeSampleFormat Format)
+{
+    internal PcmAudioFormat ToPcmFormat() => new(SampleRate, Channels, (PcmSampleFormat)Format);
+}
 
 public sealed record NativeAudioSegment(
     byte[] Data,
     ulong DurationMilliseconds);
 
 /// <summary>Managed boundary around the CyhFFmpeg.NET native decoder.</summary>
-public sealed class NativeAudioDecoder : IDisposable
+public sealed class NativeAudioDecoder : IAudioDecoder
 {
     private readonly FFmpegWrapper _media = new();
     private bool _disposed;
@@ -90,6 +94,20 @@ public sealed class NativeAudioDecoder : IDisposable
     }
 
     public static string LastError => FFmpegWrapper.LastError;
+
+    string IAudioDecoder.LastError => LastError;
+
+    bool IAudioDecoder.SetAudioFormat(int sampleRate, int channels, PcmSampleFormat format) =>
+        SetAudioFormat(sampleRate, channels, (NativeSampleFormat)format);
+
+    bool IAudioDecoder.TryGetAudioFormat(out PcmAudioFormat format)
+    {
+        var success = TryGetAudioFormat(out var nativeFormat);
+        format = success ? nativeFormat.ToPcmFormat() : null!;
+        return success;
+    }
+
+    ISequentialAudioReader IAudioDecoder.OpenSequentialAudioReader() => OpenSequentialAudioReader();
 
     public void Dispose()
     {

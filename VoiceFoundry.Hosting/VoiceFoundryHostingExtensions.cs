@@ -50,8 +50,7 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton(configuration.DatasetExport);
         services.AddSingleton(configuration.Validation);
         services.AddSingleton<IPipelineReadinessService, PipelineReadinessService>();
-        services.AddSingleton(configuration.OnnxSessionPolicy);
-        services.AddSingleton<IOnnxSessionFactory>(CyhOrtSessionFactory.ForPolicy(configuration.OnnxSessionPolicy));
+        services.AddDefaultOnnxSessionFactory(configuration.OnnxSessionPolicy);
         services.AddSingleton(configuration.DiarizationProfiles);
         services.AddSingleton(pipeline);
         services.AddSingleton<PipelineJobDiarizationConfigurationFactory>();
@@ -64,4 +63,11 @@ public static class VoiceFoundryHostingExtensions
         return services;
     }
 
+    internal static void AddDefaultOnnxSessionFactory(this IServiceCollection services, OnnxSessionPolicy? policy)
+    {
+        if (policy is not null)
+            services.TryAddSingleton(policy);
+        services.TryAddSingleton<IOnnxSessionFactory>(provider =>
+            CyhOrtSessionFactory.ForPolicy(provider.GetService<OnnxSessionPolicy>() ?? OnnxSessionPolicy.CpuOnly));
+    }
 }

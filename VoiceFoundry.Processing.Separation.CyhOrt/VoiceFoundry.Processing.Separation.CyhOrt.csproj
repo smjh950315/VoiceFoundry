@@ -9,7 +9,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.OrtAdapter\VoiceFoundry.OrtAdapter.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.OrtAdapter.Implementation.Cyh\VoiceFoundry.OrtAdapter.Implementation.Cyh.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
   </ItemGroup>
 

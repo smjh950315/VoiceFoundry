@@ -22,7 +22,12 @@ internal static partial class Program
         if (args.Length == 0 || (args.Length == 1 && !args[0].StartsWith("-", StringComparison.Ordinal)))
             return await RunWorkflowAsync(args.FirstOrDefault());
 
-        return await OfflineValidationCommands.RunAsync(args);
+        await using var services = new ServiceCollection()
+            .AddVoiceFoundryStandaloneStages()
+            .AddScoped<OfflineValidationCommands>()
+            .BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<OfflineValidationCommands>().RunAsync(args);
     }
 
     private static async Task<int> RunWorkflowAsync(string? workspace)
@@ -41,6 +46,7 @@ internal static partial class Program
             await VerifyDatabaseSchemaVersionAsync(root);
             await VerifySourceRemovalAsync(root);
             var assets = CreateAssets(root);
+            await VerifyStandaloneBackendOverridesAsync(root, assets);
             await VerifyReadinessProbeGatingAsync(root, assets);
             await VerifyDiarizationProfileQueueGatingAsync(root, assets);
             await VerifySuccessfulPipelineAndRerunsAsync(root, assets);

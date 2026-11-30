@@ -15,6 +15,9 @@ public sealed class ConfiguredOnnxSessionFactory : IOnnxSessionFactory
 
     public OnnxExecutionProviderOptions GetOptions(string profile) => _policy.Resolve(profile);
 
+    public IOnnxSessionFactory WithPolicy(OnnxSessionPolicy policy) =>
+        new ConfiguredOnnxSessionFactory(policy, _selectFactory);
+
     public IOrtSession Create(
         string modelPath,
         string profile,

@@ -1,13 +1,11 @@
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Models;
-using VoiceFoundry.Hosting.Pipeline;
 
 namespace VoiceFoundry.Web.Processing;
 
 internal static class DiarizationSessionFactoryBuilder
 {
-    public static IOnnxSessionFactory Create(PipelineJobDiarizationConfiguration configuration)
+    public static IOnnxSessionFactory Create(IOnnxSessionFactory sessionFactory, PipelineJobDiarizationConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var providers = configuration.ExecutionProviders.ToDictionary(
@@ -30,7 +28,7 @@ internal static class DiarizationSessionFactoryBuilder
         if (providers.Count != requiredRoles.Length)
             throw new InvalidOperationException("The M4 execution profile contains unsupported model roles.");
 
-        return CyhOrtSessionFactory.ForPolicy(
+        return sessionFactory.WithPolicy(
             new OnnxSessionPolicy(OnnxExecutionProviderOptions.Cpu, providers));
     }
 }

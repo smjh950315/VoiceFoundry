@@ -30,7 +30,8 @@ flowchart LR
     Processing --> Transcription[VoiceFoundry.Processing.Transcription.*]
     Processing --> Alignment[VoiceFoundry.Processing.Alignment.*]
     Processing --> Quality[VoiceFoundry.Processing.Quality.*]
-    Extraction --> Adapter[FFMpegAdaptor.Native]
+    Extraction --> DecoderFactory[IAudioDecoderFactory]
+    Adapter[FFMpegAdaptor.Native] --> DecoderFactory
     Adapter --> Package[CyhFFmpeg.NET package]
     Separation --> OrtAdapter[VoiceFoundry.OrtAdapter]
     CyhBackend[Default CyhOrt implementation] --> OrtAdapter
@@ -59,7 +60,7 @@ flowchart LR
 - Each project under `03 Processing` is a provider-specific stage-adapter boundary. It implements one Core contract and owns the dependencies needed by that provider.
 - `VoiceFoundry.Processing.Shared` contains only reusable processing helpers, such as WAV reading, filter banks, and the packaged-Python process boundary. It does not own a stage contract or select a provider.
 - `FFMpegAdaptor.Native` is the managed native-library boundary. It owns the `CyhFFmpeg.NET` package reference and translates its provider-specific types into a small audio-decoder API.
-- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, continuous audio-reader ownership, and x64 native runtime packaging. `VoiceFoundry.Processing.Extraction.FFmpeg` consumes it only through `FFMpegAdaptor.Native`. Full-track extraction streams one non-seeking decoder/resampler session to WAV and derives duration from the final written sample count; the legacy segment API remains limited to random-access preview and clipping.
+- `CyhFFmpeg.NET` owns the low-level C ABI binding, SafeHandle lifetime, native segment copying, continuous audio-reader ownership, and x64 native runtime packaging. The host injects an `IAudioDecoderFactory` into `VoiceFoundry.Processing.Extraction.FFmpeg`. Each extraction owns its decoder and sequential reader. Full-track extraction streams one non-seeking decoder/resampler session to WAV and derives duration from the final written sample count; the legacy segment API remains limited to random-access preview and clipping.
 - `VoiceFoundry.OrtAdapter` defines the managed model-session and tensor contracts, role-based provider policy, and readiness probe. Workers request the first model output so auxiliary decoder tensors stay in native memory.
 - App and Web use `VoiceFoundry.OrtAdapter.Implementation.Cyh` by default. The configured factory resolves CPU or OpenVINO independently for each model role. `VoiceFoundry.OrtAdapter.Implementation.Microsoft` implements the same session contract. The offline model inspector uses the CyhOrt implementation to read native type names, including types outside the inference contract.
 - `VoiceFoundry.Processing.Diarization.SingleSpeaker` contains the provider-neutral development implementation. It assigns one anonymous speaker to each VAD interval so the host and persistence flow can be verified before selecting a real diarization runtime.
@@ -184,7 +185,7 @@ bounds, and execution-provider roles with a configuration hash. The executor con
 for M4, and child/rerun jobs inherit it, so later host-setting changes do not
 silently rewrite the diarization policy recorded for an existing job.
 
-`VoiceFoundry.App` is the pipeline execution CLI. `ExecutionCommands` handles `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]`, the individual stage commands, and `--export-dataset`. The pipeline command uses the durable executor shared with Web. `VoiceFoundry.Validation.Workflow` handles smoke fixtures, `--inspect-onnx`, and `--m7-evaluate <manifest-path> [report-path]`. Both executables call the standalone stage routines in `VoiceFoundry.Hosting.Stages`. Run Workflow without arguments (or with a workspace path) for the M14 regression suite. Use `--help` on either executable for its commands.
+`VoiceFoundry.App` is the pipeline execution CLI. `ExecutionCommands` handles `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]`, the individual stage commands, and `--export-dataset`. The pipeline command uses the durable executor shared with Web. `VoiceFoundry.Validation.Workflow` handles smoke fixtures, `--inspect-onnx`, and `--m7-evaluate <manifest-path> [report-path]`. Both executables resolve `StageExecution` through `AddVoiceFoundryStandaloneStages`, which uses the same decoder and ONNX factory registrations as the managed pipeline. Web queued diarization and its readiness check apply the saved role settings to the registered ONNX factory through `WithPolicy`. Run Workflow without arguments (or with a workspace path) for the M14 regression suite. Use `--help` on either executable for its commands.
 
 Web uses the shared report contracts to display saved evidence for review. The M7 evaluator writes a report from completed artifacts and a validation manifest. During readiness checks, `M7ReportSummaryReader` reads the configured report and summarizes its diarization metrics. The readiness response presents that summary alongside the runtime provider checks. A missing, invalid, or failed M7 report is advisory.
 

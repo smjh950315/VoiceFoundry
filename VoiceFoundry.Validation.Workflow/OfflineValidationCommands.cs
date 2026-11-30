@@ -13,9 +13,9 @@ using VoiceFoundry.Validation.M7;
 
 namespace VoiceFoundry.Validation.Workflow;
 
-internal static class OfflineValidationCommands
+internal sealed class OfflineValidationCommands(StageExecution stages)
 {
-    internal static async Task<int> RunAsync(string[] args)
+    internal async Task<int> RunAsync(string[] args)
     {
         using var shutdown = new CancellationTokenSource();
         void Cancel(object? sender, ConsoleCancelEventArgs eventArgs)
@@ -65,7 +65,7 @@ internal static class OfflineValidationCommands
         }
     }
 
-    private static async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
+    private async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
     {
         switch (args.Length)
         {
@@ -73,13 +73,13 @@ internal static class OfflineValidationCommands
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m1-fixture.wav");
-                return await StageExecution.ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1], cancellationToken);
+                return await stages.ExecuteExtractionAsync(fixturePath, Path.Combine(workspaceDirectory, "audio"), args[1], cancellationToken);
             }
             case 3 or 4 when args[0].Equals("--vad-smoke", StringComparison.OrdinalIgnoreCase):
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m2-fixture.wav");
-                return await StageExecution.ExecuteVadAsync(
+                return await stages.ExecuteVadAsync(
                     fixturePath,
                     Path.Combine(workspaceDirectory, "audio"),
                     args[1],
@@ -92,7 +92,7 @@ internal static class OfflineValidationCommands
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m2b-fixture.wav");
-                return await StageExecution.ExecuteSeparationAsync(
+                return await stages.ExecuteSeparationAsync(
                     fixturePath,
                     Path.Combine(workspaceDirectory, "audio"),
                     args[1],
@@ -105,7 +105,7 @@ internal static class OfflineValidationCommands
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m3-fixture.wav");
-                return await StageExecution.ExecuteDiarizationAsync(
+                return await stages.ExecuteDiarizationAsync(
                     fixturePath,
                     Path.Combine(workspaceDirectory, "audio"),
                     args[1],
@@ -117,7 +117,7 @@ internal static class OfflineValidationCommands
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m4-fixture.wav", durationSeconds: 12);
-                return await StageExecution.ExecuteOnnxDiarizationAsync(
+                return await stages.ExecuteOnnxDiarizationAsync(
                     fixturePath,
                     Path.Combine(workspaceDirectory, "audio"),
                     args[1],
@@ -140,7 +140,7 @@ internal static class OfflineValidationCommands
             {
                 var workspaceDirectory = Path.GetFullPath(args[2]);
                 var fixturePath = CreateSmokeWave(workspaceDirectory, "m6-fixture.wav", durationSeconds: 12);
-                return await StageExecution.ExecuteOnnxTranscriptionAsync(
+                return await stages.ExecuteOnnxTranscriptionAsync(
                     fixturePath,
                     Path.Combine(workspaceDirectory, "audio"),
                     args[1],
@@ -345,7 +345,7 @@ internal static class OfflineValidationCommands
         return report.Passed ? 0 : 1;
     }
 
-    private static async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
+    private async Task<int> ExecuteOnnxSpeakerIdentificationSmokeAsync(
         string databasePath,
         string workspaceDirectory,
         string modelPathArgument,
@@ -353,7 +353,7 @@ internal static class OfflineValidationCommands
         CancellationToken cancellationToken)
     {
         var fixturePath = CreateSmokeWave(workspaceDirectory, "m5-fixture.wav", durationSeconds: 12);
-        var extraction = await StageExecution.RunExtractionAsync(
+        var extraction = await stages.RunExtractionAsync(
             fixturePath,
             Path.Combine(workspaceDirectory, "audio"),
             databasePath,
@@ -382,7 +382,7 @@ internal static class OfflineValidationCommands
             },
         };
         var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
-        return await StageExecution.ExecuteOnnxSpeakerIdentificationAsync(
+        return await stages.ExecuteOnnxSpeakerIdentificationAsync(
             extraction,
             databasePath,
             Path.Combine(workspaceDirectory, "speaker-matches.json"),

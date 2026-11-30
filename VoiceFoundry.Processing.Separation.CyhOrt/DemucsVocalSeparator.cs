@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -18,11 +17,6 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
     private const int StrideSamples = ModelSamples - OverlapSamples;
     private static readonly string[] StemNames = { "drums", "bass", "other", "vocals" };
     private readonly IOnnxSessionFactory _sessionFactory;
-
-    public DemucsVocalSeparator()
-        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
-    {
-    }
 
     public DemucsVocalSeparator(IOnnxSessionFactory sessionFactory)
     {

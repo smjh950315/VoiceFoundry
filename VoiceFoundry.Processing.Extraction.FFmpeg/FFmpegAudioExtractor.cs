@@ -1,12 +1,11 @@
 using System.Text;
-using FFMpegAdaptor.Native;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
 namespace VoiceFoundry.Processing.Extraction.FFmpeg;
 
 /// <summary>Extracts normalized WAV audio through the native FFmpeg wrapper.</summary>
-public sealed class FFmpegAudioExtractor : IAudioExtractor
+public sealed class FFmpegAudioExtractor(IAudioDecoderFactory decoderFactory) : IAudioExtractor
 {
     private const int DecodeBufferSampleFrames = 4096;
     private const int FileBufferSize = 64 * 1024;
@@ -26,7 +25,7 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             CancellationToken.None);
     }
 
-    private static WorkerResult<AudioArtifact> RunCore(
+    private WorkerResult<AudioArtifact> RunCore(
         ExtractAudioArguments arguments,
         CancellationToken cancellationToken)
     {
@@ -49,15 +48,15 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
             outputPath = BuildOutputPath(arguments);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
-            using var media = new NativeAudioDecoder();
+            using var media = decoderFactory.Create();
             var requestedFormat = GetRequestedFormat(arguments.AudioCodec);
-            EnsureNativeSuccess(
+            EnsureNativeSuccess(media,
                 media.SetAudioFormat(arguments.SampleRate, arguments.Channels, requestedFormat),
                 "configure audio format");
 
-            EnsureNativeSuccess(media.Load(sourcePath), "load media");
+            EnsureNativeSuccess(media, media.Load(sourcePath), "load media");
 
-            EnsureNativeSuccess(media.TryGetAudioFormat(out var audioFormat), "read audio format");
+            EnsureNativeSuccess(media, media.TryGetAudioFormat(out var audioFormat), "read audio format");
 
             ValidateConfiguredFormat(
                 arguments.SampleRate,
@@ -114,9 +113,9 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
     }
 
     private static AudioExtractionResult ExtractAudio(
-        NativeAudioDecoder media,
+        IAudioDecoder media,
         string outputPath,
-        NativeAudioFormat audioFormat,
+        PcmAudioFormat audioFormat,
         int blockAlign,
         CancellationToken cancellationToken)
     {
@@ -173,7 +172,7 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
 
     private static void WriteWaveHeader(
         FileStream output,
-        NativeAudioFormat audioFormat,
+        PcmAudioFormat audioFormat,
         ulong dataBytes)
     {
         if (dataBytes > uint.MaxValue - 36)
@@ -183,7 +182,7 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
 
         var bytesPerSample = GetBytesPerSample(audioFormat.Format);
         var blockAlign = checked(audioFormat.Channels * bytesPerSample);
-        var formatTag = audioFormat.Format == NativeSampleFormat.F32 ? (ushort)3 : (ushort)1;
+        var formatTag = audioFormat.Format == PcmSampleFormat.F32 ? (ushort)3 : (ushort)1;
         var bitsPerSample = checked((ushort)(bytesPerSample * 8));
 
         output.Position = 0;
@@ -227,8 +226,8 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
     private static void ValidateConfiguredFormat(
         int requestedSampleRate,
         int requestedChannels,
-        NativeSampleFormat requestedFormat,
-        NativeAudioFormat actualFormat)
+        PcmSampleFormat requestedFormat,
+        PcmAudioFormat actualFormat)
     {
         if (requestedSampleRate != actualFormat.SampleRate || requestedChannels != actualFormat.Channels)
         {
@@ -245,13 +244,13 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         }
     }
 
-    private static NativeSampleFormat GetRequestedFormat(string audioCodec)
+    private static PcmSampleFormat GetRequestedFormat(string audioCodec)
     {
         return audioCodec.Trim().ToLowerInvariant() switch
         {
-            "pcm_s16le" => NativeSampleFormat.S16,
-            "pcm_s32le" => NativeSampleFormat.S32,
-            "pcm_f32le" => NativeSampleFormat.F32,
+            "pcm_s16le" => PcmSampleFormat.S16,
+            "pcm_s32le" => PcmSampleFormat.S32,
+            "pcm_f32le" => PcmSampleFormat.F32,
             _ => throw new NotSupportedException(
                 $"Unsupported audio codec '{audioCodec}'. " +
                 "Supported values are pcm_s16le, pcm_s32le, and pcm_f32le."),
@@ -284,21 +283,21 @@ public sealed class FFmpegAudioExtractor : IAudioExtractor
         return builder.ToString();
     }
 
-    private static int GetBytesPerSample(NativeSampleFormat format) => format switch
+    private static int GetBytesPerSample(PcmSampleFormat format) => format switch
     {
-        NativeSampleFormat.S16 => 2,
-        NativeSampleFormat.S32 or NativeSampleFormat.F32 => 4,
+        PcmSampleFormat.S16 => 2,
+        PcmSampleFormat.S32 or PcmSampleFormat.F32 => 4,
         _ => throw new NotSupportedException($"Unsupported native sample format: {format}."),
     };
 
-    private static void EnsureNativeSuccess(bool success, string operation)
+    private static void EnsureNativeSuccess(IAudioDecoder media, bool success, string operation)
     {
         if (success)
         {
             return;
         }
 
-        var detail = NativeAudioDecoder.LastError;
+        var detail = media.LastError;
         var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : $": {detail}";
         throw new InvalidOperationException(
             $"Native FFmpeg failed to {operation}{suffix}");

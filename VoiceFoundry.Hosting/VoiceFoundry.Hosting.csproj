@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\FFMpegAdaptor.Native\FFMpegAdaptor.Native.csproj" />
     <ProjectReference Include="..\VoiceFoundry.OrtAdapter\VoiceFoundry.OrtAdapter.csproj" />
     <ProjectReference Include="..\VoiceFoundry.OrtAdapter.Implementation.Cyh\VoiceFoundry.OrtAdapter.Implementation.Cyh.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />

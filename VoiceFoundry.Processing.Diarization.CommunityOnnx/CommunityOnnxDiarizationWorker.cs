@@ -1,6 +1,5 @@
 using System.Text.Json;
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Processing.Shared.Audio;
@@ -36,11 +35,6 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOnnxSessionFactory _sessionFactory;
     private readonly CommunityOnnxDiagnosticOptions _diagnostics;
-
-    public CommunityOnnxDiarizationWorker()
-        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly), null)
-    {
-    }
 
     public CommunityOnnxDiarizationWorker(IOnnxSessionFactory sessionFactory)
         : this(sessionFactory, null)

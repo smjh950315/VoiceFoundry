@@ -16,20 +16,20 @@ using VoiceFoundry.Processing.Shared.Audio;
 
 namespace VoiceFoundry.App.Commands;
 
-internal static class ExecutionCommands
+internal sealed class ExecutionCommands(StageExecution stages)
 {
-    internal static async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
+    internal async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
     {
         switch (args.Length)
         {
             case 4 when args[0].Equals("--extract-audio", StringComparison.OrdinalIgnoreCase):
-                return await StageExecution.ExecuteExtractionAsync(args[1], args[2], args[3], cancellationToken);
+                return await stages.ExecuteExtractionAsync(args[1], args[2], args[3], cancellationToken);
             case 5 or 6 when args[0].Equals("--vad-audio", StringComparison.OrdinalIgnoreCase):
-                return await StageExecution.ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, args.Length == 6 ? args[5] : null, cancellationToken);
+                return await stages.ExecuteVadAsync(args[1], args[2], args[3], args[4], requireSpeech: false, args.Length == 6 ? args[5] : null, cancellationToken);
             case 5 or 6 when args[0].Equals("--separate-audio", StringComparison.OrdinalIgnoreCase):
-                return await StageExecution.ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, args.Length == 6 ? args[5] : null, cancellationToken);
+                return await stages.ExecuteSeparationAsync(args[1], args[2], args[3], args[4], requireOutput: false, args.Length == 6 ? args[5] : null, cancellationToken);
             case 6 or 7 when args[0].Equals("--diarize-onnx-audio", StringComparison.OrdinalIgnoreCase):
-                return await StageExecution.ExecuteOnnxDiarizationAsync(
+                return await stages.ExecuteOnnxDiarizationAsync(
                     args[1],
                     args[2],
                     args[3],
@@ -69,7 +69,7 @@ internal static class ExecutionCommands
         }
     }
 
-    private static async Task<int> TranscribeAudioAsync(string[] args, CancellationToken cancellationToken)
+    private async Task<int> TranscribeAudioAsync(string[] args, CancellationToken cancellationToken)
     {
         var turnsPath = Path.GetFullPath(args[5]);
         if (!File.Exists(turnsPath))
@@ -87,7 +87,7 @@ internal static class ExecutionCommands
             Console.Error.WriteLine("The speaker-turn JSON file did not contain a valid array.");
             return 1;
         }
-        return await StageExecution.ExecuteOnnxTranscriptionAsync(
+        return await stages.ExecuteOnnxTranscriptionAsync(
             args[1],
             args[2],
             args[3],
@@ -188,7 +188,7 @@ internal static class ExecutionCommands
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
+    private async Task<int> ExecuteOnnxSpeakerIdentificationAudioAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -226,7 +226,7 @@ internal static class ExecutionCommands
             return 1;
         }
 
-        var extraction = await StageExecution.RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
+        var extraction = await stages.RunExtractionAsync(sourcePathArgument, outputDirectoryArgument, databasePath, cancellationToken);
         if (extraction.Artifact is null)
         {
             Console.Error.WriteLine(extraction.Error ?? "Audio extraction failed.");
@@ -235,7 +235,7 @@ internal static class ExecutionCommands
 
         var options = await VoiceFoundryHostOptions.LoadAsync(configurationPath, cancellationToken);
 
-        return await StageExecution.ExecuteOnnxSpeakerIdentificationAsync(
+        return await stages.ExecuteOnnxSpeakerIdentificationAsync(
             extraction,
             databasePath,
             Path.Combine(Path.GetFullPath(outputDirectoryArgument), "speaker-matches.json"),

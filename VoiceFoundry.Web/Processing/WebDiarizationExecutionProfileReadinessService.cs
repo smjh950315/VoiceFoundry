@@ -1,3 +1,4 @@
+using VoiceFoundry.OrtAdapter;
 using System.Collections.Concurrent;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Hosting.Pipeline;
@@ -8,14 +9,17 @@ namespace VoiceFoundry.Web.Processing;
 /// <summary>Preflights and caches the exact Community-1 sessions selected by each Web M4 profile.</summary>
 internal sealed class WebDiarizationExecutionProfileReadinessService : IDiarizationExecutionProfileReadinessService
 {
+    private readonly IOnnxSessionFactory _sessionFactory;
     private readonly DiarizationExecutionProfileCatalog _profiles;
     private readonly PipelineJobDiarizationConfigurationFactory _configurationFactory;
     private readonly ConcurrentDictionary<string, CommunityOnnxReadinessProbe> _probes = new(StringComparer.Ordinal);
 
     public WebDiarizationExecutionProfileReadinessService(
         DiarizationExecutionProfileCatalog profiles,
-        PipelineJobDiarizationConfigurationFactory configurationFactory)
+        PipelineJobDiarizationConfigurationFactory configurationFactory,
+        IOnnxSessionFactory sessionFactory)
     {
+        _sessionFactory = sessionFactory;
         _profiles = profiles;
         _configurationFactory = configurationFactory;
     }
@@ -34,7 +38,7 @@ internal sealed class WebDiarizationExecutionProfileReadinessService : IDiarizat
             var probe = _probes.GetOrAdd(CreateCacheKey(configuration), _ => new CommunityOnnxReadinessProbe(
                 configuration.SegmentationModelPath,
                 configuration.EmbeddingModelPath,
-                DiarizationSessionFactoryBuilder.Create(configuration)));
+                DiarizationSessionFactoryBuilder.Create(_sessionFactory, configuration)));
             var result = await probe.CheckAsync(cancellationToken).ConfigureAwait(false);
             return Create(profile, result.Ready, result.Message, configuration);
         }

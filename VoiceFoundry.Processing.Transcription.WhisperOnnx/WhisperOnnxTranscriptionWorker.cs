@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using VoiceFoundry.OrtAdapter;
-using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -16,11 +15,6 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     private const int CheckpointVersion = 1;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IOnnxSessionFactory _sessionFactory;
-
-    public WhisperOnnxTranscriptionWorker()
-        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
-    {
-    }
 
     public WhisperOnnxTranscriptionWorker(IOnnxSessionFactory sessionFactory)
     {

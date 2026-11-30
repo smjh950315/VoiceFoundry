@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using VoiceFoundry.Hosting;
 using VoiceFoundry.App.Commands;
 
 internal static class Program
@@ -14,7 +16,12 @@ internal static class Program
 
         try
         {
-            var result = await ExecutionCommands.TryRunAsync(args, cancellationToken);
+            await using var services = new ServiceCollection()
+                .AddVoiceFoundryStandaloneStages()
+                .AddScoped<ExecutionCommands>()
+                .BuildServiceProvider();
+            await using var scope = services.CreateAsyncScope();
+            var result = await scope.ServiceProvider.GetRequiredService<ExecutionCommands>().TryRunAsync(args, cancellationToken);
             if (result.HasValue)
                 return result.Value;
 

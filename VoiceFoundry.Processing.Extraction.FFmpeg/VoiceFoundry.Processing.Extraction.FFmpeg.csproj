@@ -8,7 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FFMpegAdaptor.Native\FFMpegAdaptor.Native.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
   </ItemGroup>
 
