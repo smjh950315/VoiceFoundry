@@ -32,7 +32,6 @@ public sealed class AvailablePipelineExecutor
     private readonly ITranscriptCatalog _transcriptCatalog;
     private readonly IWordAlignmentCatalog _wordAlignmentCatalog;
     private readonly IQualityAssessmentCatalog _qualityAssessmentCatalog;
-    private readonly ISegmentCatalog _segmentCatalog;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly VoiceFoundryPipelineOptions _options;
 
@@ -45,7 +44,6 @@ public sealed class AvailablePipelineExecutor
         ITranscriptCatalog transcriptCatalog,
         IWordAlignmentCatalog wordAlignmentCatalog,
         IQualityAssessmentCatalog qualityAssessmentCatalog,
-        ISegmentCatalog segmentCatalog,
         IServiceScopeFactory scopeFactory,
         VoiceFoundryPipelineOptions options)
     {
@@ -57,7 +55,6 @@ public sealed class AvailablePipelineExecutor
         _transcriptCatalog = transcriptCatalog;
         _wordAlignmentCatalog = wordAlignmentCatalog;
         _qualityAssessmentCatalog = qualityAssessmentCatalog;
-        _segmentCatalog = segmentCatalog;
         _scopeFactory = scopeFactory;
         _options = options;
     }
@@ -674,8 +671,6 @@ public sealed class AvailablePipelineExecutor
             Provenance = provenance, CompletedAt = finished,
         };
         await _qualityAssessmentCatalog.UpsertAsync(record, cancellationToken).ConfigureAwait(false);
-        foreach (var segment in record.Segments)
-            await _segmentCatalog.UpsertAsync(segment, cancellationToken).ConfigureAwait(false);
         return (record, stage);
     }
 

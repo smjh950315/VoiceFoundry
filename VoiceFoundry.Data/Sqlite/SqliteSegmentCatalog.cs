@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -22,7 +23,14 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
 
         await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadAsync(connection, null, sourceId, segmentId, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<VoiceSegment?> ReadAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        string sourceId, string segmentId, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT payload_json
             FROM segments
@@ -140,7 +148,32 @@ public sealed class SqliteSegmentCatalog : ISegmentCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(segment.Id);
 
         await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await WriteAsync(connection, null, segment, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<VoiceSegment> UpdateAsync(string sourceId, string segmentId, Func<VoiceSegment, VoiceSegment> update,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
+        ArgumentNullException.ThrowIfNull(update);
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        var current = await ReadAsync(connection, transaction, sourceId, segmentId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Segment '{segmentId}' was not found for source '{sourceId}'.");
+        var updated = update(current);
+        if (updated.SourceId != sourceId || updated.Id != segmentId)
+            throw new InvalidOperationException("A segment edit cannot change its identity.");
+        await WriteAsync(connection, transaction, updated, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return updated;
+    }
+
+    internal static async Task WriteAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        VoiceSegment segment, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO segments(source_id, segment_id, payload_json, pipeline_run_id)
             VALUES ($source_id, $segment_id, $payload_json, $pipeline_run_id)

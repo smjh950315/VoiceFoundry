@@ -18,7 +18,7 @@ public sealed class SegmentManagementService : ISegmentManagementService
     public Task<VoiceSegment?> GetAsync(string sourceId, string segmentId, CancellationToken cancellationToken = default) =>
         _segments.GetAsync(sourceId, segmentId, cancellationToken);
 
-    public async Task<VoiceSegment> SetReviewAsync(
+    public Task<VoiceSegment> SetReviewAsync(
         string sourceId,
         string segmentId,
         ReviewStatus status,
@@ -28,24 +28,19 @@ public sealed class SegmentManagementService : ISegmentManagementService
     {
         if (!Enum.IsDefined(status))
             throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown review status.");
-        var segment = await RequireSegmentAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false);
         var actor = RequireActor(reviewer);
-        var updated = segment with
+        var review = new ReviewDecision
         {
-            Review = new ReviewDecision
-            {
-                Status = status,
-                Reviewer = actor,
-                Notes = NormalizeText(notes, 2_000),
-                ReviewedAt = DateTimeOffset.UtcNow,
-            },
+            Status = status,
+            Reviewer = actor,
+            Notes = NormalizeText(notes, 2_000),
+            ReviewedAt = DateTimeOffset.UtcNow,
         };
-        updated = ClearEnrollmentWhenIneligible(updated, actor);
-        await _segments.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
-        return updated;
+        return _segments.UpdateAsync(sourceId, segmentId, segment =>
+            SegmentGateEvaluator.ClearEnrollmentWhenIneligible(segment with { Review = review }, actor), cancellationToken);
     }
 
-    public async Task<VoiceSegment> SetAuthorizationAsync(
+    public Task<VoiceSegment> SetAuthorizationAsync(
         string sourceId,
         string segmentId,
         AuthorizationStatus status,
@@ -55,24 +50,19 @@ public sealed class SegmentManagementService : ISegmentManagementService
     {
         if (!Enum.IsDefined(status))
             throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown authorization status.");
-        var segment = await RequireSegmentAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false);
         var actor = RequireActor(reviewer);
-        var updated = segment with
+        var authorization = new AuthorizationDecision
         {
-            Authorization = new AuthorizationDecision
-            {
-                Status = status,
-                Reviewer = actor,
-                Reason = NormalizeText(reason, 2_000),
-                DecidedAt = DateTimeOffset.UtcNow,
-            },
+            Status = status,
+            Reviewer = actor,
+            Reason = NormalizeText(reason, 2_000),
+            DecidedAt = DateTimeOffset.UtcNow,
         };
-        updated = ClearEnrollmentWhenIneligible(updated, actor);
-        await _segments.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
-        return updated;
+        return _segments.UpdateAsync(sourceId, segmentId, segment =>
+            SegmentGateEvaluator.ClearEnrollmentWhenIneligible(segment with { Authorization = authorization }, actor), cancellationToken);
     }
 
-    public async Task<VoiceSegment> SetEnrollmentAsync(
+    public Task<VoiceSegment> SetEnrollmentAsync(
         string sourceId,
         string segmentId,
         bool selected,
@@ -80,27 +70,24 @@ public sealed class SegmentManagementService : ISegmentManagementService
         string? notes,
         CancellationToken cancellationToken = default)
     {
-        var segment = await RequireSegmentAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false);
         var actor = RequireActor(reviewer);
-        if (selected)
+        var enrollment = new EnrollmentDecision
         {
-            var gate = SegmentGateEvaluator.Evaluate(segment);
-            if (!gate.Eligible)
-                throw new InvalidOperationException(gate.Message);
-        }
-
-        var updated = segment with
-        {
-            Enrollment = new EnrollmentDecision
-            {
-                Selected = selected,
-                SelectedBy = actor,
-                Notes = NormalizeText(notes, 2_000),
-                SelectedAt = DateTimeOffset.UtcNow,
-            },
+            Selected = selected,
+            SelectedBy = actor,
+            Notes = NormalizeText(notes, 2_000),
+            SelectedAt = DateTimeOffset.UtcNow,
         };
-        await _segments.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
-        return updated;
+        return _segments.UpdateAsync(sourceId, segmentId, segment =>
+        {
+            if (selected)
+            {
+                var gate = SegmentGateEvaluator.Evaluate(segment);
+                if (!gate.Eligible)
+                    throw new InvalidOperationException(gate.Message);
+            }
+            return segment with { Enrollment = enrollment };
+        }, cancellationToken);
     }
 
     public async Task<int> DeleteAsync(
@@ -122,22 +109,6 @@ public sealed class SegmentManagementService : ISegmentManagementService
         ArgumentException.ThrowIfNullOrWhiteSpace(segmentId);
         return await _segments.GetAsync(sourceId, segmentId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Segment '{segmentId}' was not found for source '{sourceId}'.");
-    }
-
-    private static VoiceSegment ClearEnrollmentWhenIneligible(VoiceSegment segment, string actor)
-    {
-        if (!segment.Enrollment.Selected || SegmentGateEvaluator.Evaluate(segment).Eligible)
-            return segment;
-        return segment with
-        {
-            Enrollment = new EnrollmentDecision
-            {
-                Selected = false,
-                SelectedBy = actor,
-                Notes = "Automatically cleared because an eligibility gate changed.",
-                SelectedAt = DateTimeOffset.UtcNow,
-            },
-        };
     }
 
     private static string RequireActor(string actor)

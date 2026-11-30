@@ -190,30 +190,36 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
         var job = await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
-        if (job is null)
-            return null;
-
-        if (job.Status == PipelineJobStatus.Queued)
+        if (job?.Status == PipelineJobStatus.Queued)
         {
+            var now = DateTimeOffset.UtcNow;
             var cancelled = job with
             {
                 Status = PipelineJobStatus.Cancelled,
-                FinishedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
+                FinishedAt = now,
+                UpdatedAt = now,
                 Message = "Cancelled before execution started.",
             };
-            await _jobCatalog.UpsertAsync(cancelled, cancellationToken).ConfigureAwait(false);
-            return cancelled;
+            if (await _jobCatalog.TryTransitionQueuedAsync(cancelled, cancellationToken).ConfigureAwait(false))
+                return cancelled;
+            job = await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
         }
 
-        if (job.Status == PipelineJobStatus.Running && _active.TryGetValue(jobId, out var source))
+        if (job?.Status == PipelineJobStatus.Running)
         {
-            source.Cancel();
-            return job with
+            if (_active.TryGetValue(jobId, out var source))
             {
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Message = "Cancellation requested.",
-            };
+                try
+                {
+                    source.Cancel();
+                    return job with { UpdatedAt = DateTimeOffset.UtcNow, Message = "Cancellation requested." };
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The worker finished and released its token after the registry lookup.
+                }
+            }
+            return await _jobCatalog.GetAsync(jobId, cancellationToken).ConfigureAwait(false);
         }
 
         return job;
@@ -270,44 +276,43 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
         if (job is null || job.Status != PipelineJobStatus.Queued)
             return;
 
-        var source = await _sourceCatalog.GetAsync(job.SourceId, stoppingToken).ConfigureAwait(false);
-        if (source is null)
-        {
-            await SaveFailureAsync(job, $"Source '{job.SourceId}' was not found.", stoppingToken).ConfigureAwait(false);
-            return;
-        }
-
         using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var jobToken = jobCancellation.Token;
+        // A caller observing Running must already be able to signal this worker.
         _active[jobId] = jobCancellation;
         try
         {
+            var source = await _sourceCatalog.GetAsync(job.SourceId, stoppingToken).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException($"Source '{job.SourceId}' was not found.");
+            var now = DateTimeOffset.UtcNow;
             var started = job with
             {
                 Status = PipelineJobStatus.Running,
-                StartedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
+                StartedAt = now,
+                UpdatedAt = now,
                 CurrentStage = job.RequestedStage ?? PipelineStage.Extract,
                 Message = "Pipeline execution started.",
             };
-            await _jobCatalog.UpsertAsync(started, stoppingToken).ConfigureAwait(false);
-
+            if (!await _jobCatalog.TryTransitionQueuedAsync(started, stoppingToken).ConfigureAwait(false))
+                return;
+            job = started;
             var result = job.RequestedStage is { } requestedStage
                 ? await _executor.ExecuteStageAsync(
                     source,
                     job.JobId,
                     requestedStage,
                     job.InputRunId,
-                    stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    stage => UpdateProgressAsync(job.JobId, stage, jobToken),
                     job.DiarizationConfiguration,
-                    jobCancellation.Token).ConfigureAwait(false)
+                    jobToken).ConfigureAwait(false)
                 : await _executor.ExecuteAsync(
                     source,
                     job.JobId,
-                    stage => UpdateProgressAsync(job.JobId, stage, jobCancellation.Token),
+                    stage => UpdateProgressAsync(job.JobId, stage, jobToken),
                     job.DiarizationConfiguration,
-                    jobCancellation.Token).ConfigureAwait(false);
+                    jobToken).ConfigureAwait(false);
 
-            var completed = started with
+            var completed = job with
             {
                 Status = PipelineJobStatus.Completed,
                 FinishedAt = DateTimeOffset.UtcNow,
@@ -320,12 +325,13 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             };
             await _jobCatalog.UpsertAsync(completed, stoppingToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (jobToken.IsCancellationRequested)
         {
+            if (job.Status == PipelineJobStatus.Queued)
+                return; // Host shutdown before the claim leaves the job available for recovery.
             var cancelled = job with
             {
                 Status = PipelineJobStatus.Cancelled,
-                StartedAt = job.StartedAt ?? DateTimeOffset.UtcNow,
                 FinishedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 CurrentStage = null,
@@ -390,6 +396,9 @@ public sealed class PipelineJobManager : BackgroundService, IPipelineJobService
             CurrentStage = null,
             Message = message,
         };
-        await _jobCatalog.UpsertAsync(failed, cancellationToken).ConfigureAwait(false);
+        if (job.Status == PipelineJobStatus.Queued)
+            await _jobCatalog.TryTransitionQueuedAsync(failed, cancellationToken).ConfigureAwait(false);
+        else
+            await _jobCatalog.UpsertAsync(failed, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -17,6 +17,9 @@ public interface IPipelineJobCatalog
     /// <summary>Creates or updates one job snapshot.</summary>
     Task UpsertAsync(PipelineJobRecord job, CancellationToken cancellationToken = default);
 
+    /// <summary>Claims, cancels, or fails a job during startup only if its stored status is still queued.</summary>
+    Task<bool> TryTransitionQueuedAsync(PipelineJobRecord job, CancellationToken cancellationToken = default);
+
     /// <summary>Atomically removes one durable job-history record and optionally its materialized segments.</summary>
     Task<PipelineJobDeletionResult> DeleteAsync(
         string jobId,

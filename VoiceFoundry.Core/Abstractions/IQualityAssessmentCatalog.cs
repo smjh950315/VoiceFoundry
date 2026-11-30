@@ -9,5 +9,6 @@ public interface IQualityAssessmentCatalog
 
     Task<QualityEvaluationRecord?> GetLatestBySourceAsync(string sourceId, CancellationToken cancellationToken = default);
 
+    /// <summary>Saves the worker result and updates its managed segments in one transaction.</summary>
     Task UpsertAsync(QualityEvaluationRecord quality, CancellationToken cancellationToken = default);
 }

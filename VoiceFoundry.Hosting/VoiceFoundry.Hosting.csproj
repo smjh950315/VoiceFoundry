@@ -10,6 +10,18 @@
     <ProjectReference Include="..\CyhOrtAdapter.Native\CyhOrtAdapter.Native.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.CommunityOnnx\VoiceFoundry.Processing.Diarization.CommunityOnnx.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.SingleSpeaker\VoiceFoundry.Processing.Diarization.SingleSpeaker.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Extraction.FFmpeg\VoiceFoundry.Processing.Extraction.FFmpeg.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Export.Wav\VoiceFoundry.Processing.Export.Wav.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Separation.CyhOrt\VoiceFoundry.Processing.Separation.CyhOrt.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Separation.DemucsPython\VoiceFoundry.Processing.Separation.DemucsPython.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx\VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Transcription.WhisperOnnx\VoiceFoundry.Processing.Transcription.WhisperOnnx.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Vad.Energy\VoiceFoundry.Processing.Vad.Energy.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Vad.SileroPython\VoiceFoundry.Processing.Vad.SileroPython.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Quality.Rules\VoiceFoundry.Processing.Quality.Rules.csproj" />
   </ItemGroup>
 
   <ItemGroup>

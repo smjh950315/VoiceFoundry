@@ -26,6 +26,13 @@ public interface ISegmentCatalog
         VoiceSegment segment,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Applies an edit to the latest stored segment under a write transaction.</summary>
+    Task<VoiceSegment> UpdateAsync(
+        string sourceId,
+        string segmentId,
+        Func<VoiceSegment, VoiceSegment> update,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Removes one segment identified by its source and segment identifiers.</summary>
     Task<bool> DeleteAsync(
         string sourceId,

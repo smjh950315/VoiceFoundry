@@ -26,6 +26,7 @@ internal static partial class Program
         try
         {
             VerifyOnnxSessionPolicy();
+            VerifyPipelineProviderRegistration();
             VerifySharedAudioResampling();
             VerifyBandlimitedAudioResampling();
             VerifyKaldiFilterBankParity();
@@ -42,6 +43,8 @@ internal static partial class Program
             await VerifyShortSegmentFilteringAsync(root, assets);
             await VerifyFailureAsync(root, assets);
             await VerifyCancellationAsync(root, assets);
+            await VerifyJobStartupCancellationAsync(root, assets, cancellationWins: true);
+            await VerifyJobStartupCancellationAsync(root, assets, cancellationWins: false);
             await VerifyInterruptedJobRecoveryAsync(root, assets);
             Console.WriteLine($"M14 workflow validation passed: {root}");
             return 0;
@@ -340,7 +343,7 @@ internal static partial class Program
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version;";
-            Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 2, "A newly initialized catalog did not persist schema version 2.");
+            Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 3, "A newly initialized catalog did not persist schema version 3.");
         }
 
         var legacyPath = Path.Combine(root, "schema-legacy.sqlite");
@@ -384,7 +387,7 @@ internal static partial class Program
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
-            command.CommandText = "PRAGMA user_version = 3;";
+            command.CommandText = "PRAGMA user_version = 4;";
             await command.ExecuteNonQueryAsync();
         }
 
@@ -618,6 +621,14 @@ internal static partial class Program
         await management.SetReviewAsync(segment.SourceId, segment.Id, ReviewStatus.Approved, "m14", "approved");
         var selected = await management.SetEnrollmentAsync(segment.SourceId, segment.Id, true, "m14", "selected");
         Assert(selected.Enrollment.Selected && SegmentGateEvaluator.Evaluate(selected).Eligible, "Eligible enrollment selection failed.");
+
+        await executor.ExecuteStageAsync(source, "reviewed-quality-rerun", PipelineStage.Quality, "alignment-rerun", _ => Task.CompletedTask);
+        var refreshed = await management.GetAsync(segment.SourceId, segment.Id);
+        Assert(refreshed?.PipelineRunId == "reviewed-quality-rerun" &&
+            refreshed.Review == selected.Review && refreshed.Authorization == selected.Authorization &&
+            refreshed.Enrollment == selected.Enrollment,
+            "Rerunning quality on the same reviewed segment lost its human decisions or run provenance.");
+        await VerifyQualityPersistenceAsync(root, qualityRecord!);
 
         await using var exportScope = services.CreateAsyncScope();
         var export = exportScope.ServiceProvider.GetRequiredService<IDatasetExportService>();

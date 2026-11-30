@@ -88,6 +88,27 @@ public sealed class SqlitePipelineJobCatalog : IPipelineJobCatalog
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> TryTransitionQueuedAsync(PipelineJobRecord job, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentException.ThrowIfNullOrWhiteSpace(job.JobId);
+        if (job.Status is not (PipelineJobStatus.Running or PipelineJobStatus.Cancelled or PipelineJobStatus.Failed))
+            throw new ArgumentException("A queued job can be claimed, cancelled, or failed during startup.", nameof(job));
+
+        await using var connection = await _store.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE pipeline_jobs SET status = $status, updated_at = $updated_at, payload_json = $payload_json
+            WHERE job_id = $job_id AND status = $queued;
+            """;
+        command.Parameters.AddWithValue("$job_id", job.JobId);
+        command.Parameters.AddWithValue("$queued", PipelineJobStatus.Queued.ToString());
+        command.Parameters.AddWithValue("$status", job.Status.ToString());
+        command.Parameters.AddWithValue("$updated_at", job.UpdatedAt.UtcDateTime.ToString("O"));
+        command.Parameters.AddWithValue("$payload_json", SqliteCatalogStore.Serialize(job));
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+    }
+
     public async Task<PipelineJobDeletionResult> DeleteAsync(
         string jobId,
         bool removeRelatedSegments,

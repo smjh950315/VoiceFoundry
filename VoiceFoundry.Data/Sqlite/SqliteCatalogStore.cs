@@ -5,7 +5,7 @@ namespace VoiceFoundry.Data.Sqlite;
 
 internal sealed class SqliteCatalogStore
 {
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _connectionString;
 
@@ -21,6 +21,7 @@ internal sealed class SqliteCatalogStore
             DataSource = fullPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
+            ForeignKeys = true,
         }.ToString();
     }
 
@@ -76,6 +77,15 @@ internal sealed class SqliteCatalogStore
                 payload_json TEXT NOT NULL,
                 PRIMARY KEY (source_id, segment_id)
             );
+            CREATE TABLE IF NOT EXISTS segment_decision_history (
+                source_id TEXT NOT NULL,
+                segment_id TEXT NOT NULL,
+                superseded_by_run_id TEXT NOT NULL,
+                input_audio_hash TEXT NULL,
+                payload_json TEXT NOT NULL,
+                FOREIGN KEY (source_id, segment_id) REFERENCES segments(source_id, segment_id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS ix_segment_decision_history_segment ON segment_decision_history(source_id, segment_id);
             CREATE TABLE IF NOT EXISTS datasets (
                 manifest_path TEXT NOT NULL PRIMARY KEY,
                 payload_json TEXT NOT NULL

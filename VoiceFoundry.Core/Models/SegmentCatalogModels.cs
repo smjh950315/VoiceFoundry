@@ -42,6 +42,22 @@ public sealed record SegmentGateStatus
 
 public static class SegmentGateEvaluator
 {
+    public static VoiceSegment ClearEnrollmentWhenIneligible(VoiceSegment segment, string actor)
+    {
+        if (!segment.Enrollment.Selected || Evaluate(segment).Eligible)
+            return segment;
+        return segment with
+        {
+            Enrollment = new EnrollmentDecision
+            {
+                Selected = false,
+                SelectedBy = actor,
+                Notes = "Automatically cleared because an eligibility gate changed.",
+                SelectedAt = DateTimeOffset.UtcNow,
+            },
+        };
+    }
+
     public static SegmentGateStatus Evaluate(VoiceSegment segment)
     {
         ArgumentNullException.ThrowIfNull(segment);

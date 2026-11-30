@@ -46,8 +46,8 @@ public sealed record ResolvedVoiceFoundryConfiguration
         var (onnxPolicy, executionPresets) = ResolveExecution(configuration);
         var stages = $"{Root}:Pipeline:Stages";
         var legacy = $"{Root}:Processing";
-        var vadBackend = Value(configuration, $"{stages}:Vad:Backend", $"{legacy}:VadBackend") ?? "energy";
-        var diarizationBackend = Value(configuration, $"{stages}:Diarization:Backend", $"{legacy}:DiarizationBackend") ?? "single_speaker";
+        var vadBackend = Value(configuration, $"{stages}:Vad:Backend", $"{legacy}:VadBackend")?.Trim() ?? "energy";
+        var diarizationBackend = Value(configuration, $"{stages}:Diarization:Backend", $"{legacy}:DiarizationBackend")?.Trim() ?? "single_speaker";
         var defaultSpeakerCount = string.Equals(diarizationBackend, "single_speaker", StringComparison.OrdinalIgnoreCase) ? 1 : (int?)null;
         var embeddingThreshold = ParseDouble(Value(configuration,
             $"{stages}:Diarization:EmbeddingDistanceThreshold",
@@ -77,7 +77,7 @@ public sealed record ResolvedVoiceFoundryConfiguration
             EnableSeparation = ParseBool(Value(configuration,
                 $"{stages}:Separation:Enabled", $"{legacy}:EnableSeparation"), false),
             SeparationBackend = Value(configuration,
-                $"{stages}:Separation:Backend", $"{legacy}:SeparationBackend") ?? "cyh_ort",
+                $"{stages}:Separation:Backend", $"{legacy}:SeparationBackend")?.Trim() ?? "cyh_ort",
             SeparationModelPath = ResolveOptionalPath(Value(configuration,
                 $"{stages}:Separation:ModelPath", $"{legacy}:Separation:ModelPath")),
             SeparationExecutablePath = ResolveOptionalPath(Value(configuration,

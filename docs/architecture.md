@@ -155,11 +155,15 @@ The stage interfaces allow adapters to wrap external processes or managed librar
 
 ## Composition example
 
-Both executable hosts register provider implementations, then use the shared
-Hosting composition and canonical executor:
+The managed CLI and Web pipelines use the same Hosting registration to select
+workers from the resolved configuration. Web also registers its ONNX readiness
+probes, per-job diarization factory, and execution-profile readiness service
+before adding management services.
 
 ```csharp
-services.AddVoiceFoundryManagement(configuration);
+var settings = ResolvedVoiceFoundryConfiguration.Resolve(configuration);
+services.AddVoiceFoundryPipelineProviders(settings.Pipeline);
+services.AddVoiceFoundryManagement(settings);
 
 var executor = serviceProvider.GetRequiredService<AvailablePipelineExecutor>();
 var result = await executor.ExecuteAsync(

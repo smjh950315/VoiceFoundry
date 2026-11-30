@@ -338,7 +338,6 @@ internal static class Program
                 await qualityCatalog.UpsertAsync(quality, cancellationToken);
                 var storedQuality = await qualityCatalog.GetAsync(quality.RunId, cancellationToken);
 
-                await segmentCatalog.UpsertAsync(assessedSegment, cancellationToken);
                 var management = new SegmentManagementService(segmentCatalog);
                 await management.SetReviewAsync(source.Id, segment.Id, ReviewStatus.Approved, "smoke-reviewer", "approved", cancellationToken);
                 await management.SetAuthorizationAsync(source.Id, segment.Id, AuthorizationStatus.Authorized, "smoke-reviewer", "authorized", cancellationToken);
@@ -460,7 +459,7 @@ internal static class Program
         var voiceFoundry = ResolvedVoiceFoundryConfiguration.Resolve(configuration);
 
         var services = new ServiceCollection();
-        RegisterManagedPipelineProviders(services, voiceFoundry.Pipeline);
+        services.AddVoiceFoundryPipelineProviders(voiceFoundry.Pipeline);
         services.AddVoiceFoundryManagement(voiceFoundry);
         await using var provider = services.BuildServiceProvider();
 
@@ -486,68 +485,6 @@ internal static class Program
             cancellationToken).ConfigureAwait(false);
         Console.WriteLine($"Pipeline run {result.RunId} completed through {provider.GetRequiredService<AvailablePipelineExecutor>().GetAutomaticCompletionStage()}.");
         return 0;
-    }
-
-    static void RegisterManagedPipelineProviders(
-        IServiceCollection services,
-        VoiceFoundryPipelineOptions options)
-    {
-        services.AddScoped<IAudioExtractor, FFmpegAudioExtractor>();
-
-        if (options.EnableSeparation)
-        {
-            var backend = options.SeparationBackend;
-            if (backend.Equals("python", StringComparison.OrdinalIgnoreCase))
-            {
-                if (string.IsNullOrWhiteSpace(options.SeparationExecutablePath))
-                    throw new InvalidOperationException("A separation executable path is required for the Python backend.");
-                services.AddScoped<IVocalSeparator>(_ => new DemucsPythonVocalSeparator(
-                    options.SeparationExecutablePath,
-                    options.SeparationWorkingDirectory,
-                    TimeSpan.FromSeconds(options.SeparationTimeoutSeconds)));
-            }
-            else if (backend.Equals("cyh_ort", StringComparison.OrdinalIgnoreCase))
-            {
-                services.AddScoped<IVocalSeparator, DemucsVocalSeparator>();
-            }
-            else
-            {
-                throw new InvalidOperationException($"Unsupported separation backend '{backend}'.");
-            }
-        }
-
-        var vadBackend = options.VadBackend;
-        if (vadBackend.Equals("silero_python", StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.IsNullOrWhiteSpace(options.VadExecutablePath))
-                throw new InvalidOperationException("A Silero VAD executable path is required for the Python backend.");
-            services.AddScoped<IVadWorker>(_ => new SileroVadPythonWorker(
-                options.VadExecutablePath,
-                options.VadWorkingDirectory,
-                TimeSpan.FromSeconds(options.VadTimeoutSeconds)));
-        }
-        else if (vadBackend.Equals("energy", StringComparison.OrdinalIgnoreCase))
-        {
-            services.AddScoped<IVadWorker, EnergyVadWorker>();
-        }
-        else
-        {
-            throw new InvalidOperationException($"Unsupported VAD backend '{vadBackend}'.");
-        }
-
-        var diarizationBackend = options.DiarizationBackend;
-        if (diarizationBackend.Equals("community1_onnx", StringComparison.OrdinalIgnoreCase))
-            services.AddScoped<IDiarizationWorker, CommunityOnnxDiarizationWorker>();
-        else if (diarizationBackend.Equals("single_speaker", StringComparison.OrdinalIgnoreCase))
-            services.AddScoped<IDiarizationWorker, SingleSpeakerDiarizationWorker>();
-        else
-            throw new InvalidOperationException($"Unsupported diarization backend '{diarizationBackend}'.");
-
-        services.AddScoped<ISpeakerIdentificationWorker, EcapaOnnxSpeakerIdentificationWorker>();
-        services.AddScoped<ITranscriptionWorker, WhisperOnnxTranscriptionWorker>();
-        services.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
-        services.AddScoped<IQualityWorker, RulesQualityWorker>();
-        services.AddScoped<IExportWorker, WavDatasetExportWorker>();
     }
 
     static async Task<int> ExecuteDatasetExportAsync(
