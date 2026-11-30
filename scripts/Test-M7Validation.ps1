@@ -20,18 +20,18 @@ function Invoke-M7Cli {
         [Parameter(Mandatory)] [string] $ReportPath
     )
 
-    $appDll = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\bin\Debug\net8.0\VoiceFoundry.App.dll')).Path
-    & dotnet $appDll --m7-evaluate $ManifestPath $ReportPath | ForEach-Object { Write-Host $_ }
+    $workflowDll = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.Validation.Workflow\bin\Debug\net8.0\VoiceFoundry.Validation.Workflow.dll')).Path
+    & dotnet $workflowDll --m7-evaluate $ManifestPath $ReportPath | ForEach-Object { Write-Host $_ }
     return $LASTEXITCODE
 }
 
 $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("VoiceFoundry-M7-" + [guid]::NewGuid().ToString('N'))
 try {
     if (-not $NoBuild) {
-        $appProject = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.App\VoiceFoundry.App.csproj')).Path
-        & dotnet build $appProject --nologo -m:1 --no-restore
+        $workflowProject = (Resolve-Path (Join-Path $PSScriptRoot '..\VoiceFoundry.Validation.Workflow\VoiceFoundry.Validation.Workflow.csproj')).Path
+        & dotnet build $workflowProject --nologo -m:1 --no-restore
         if ($LASTEXITCODE -ne 0) {
-            throw 'The App host must build before the M7 fixture can run.'
+            throw 'The workflow validator must build before the M7 fixture can run.'
         }
     }
 

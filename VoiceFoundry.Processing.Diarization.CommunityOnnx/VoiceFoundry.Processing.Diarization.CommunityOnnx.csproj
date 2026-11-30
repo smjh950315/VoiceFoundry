@@ -14,7 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="VoiceFoundry.Validation.Workflow" />
+    <InternalsVisibleTo Include="VoiceFoundry.Hosting" />
   </ItemGroup>
 
 </Project>

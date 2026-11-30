@@ -11,17 +11,21 @@ using VoiceFoundry.Data.Sqlite;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Configuration;
 using VoiceFoundry.Hosting.Pipeline;
-using VoiceFoundry.Processing.Alignment.Proportional;
-using VoiceFoundry.Processing.Diarization.CommunityOnnx;
-using VoiceFoundry.Processing.Export.Wav;
-using VoiceFoundry.Processing.Quality.Rules;
-using VoiceFoundry.Processing.Shared.Audio;
+using VoiceFoundry.Hosting.Stages;
 
 namespace VoiceFoundry.Validation.Workflow;
 
 internal static partial class Program
 {
     public static async Task<int> Main(string[] args)
+    {
+        if (args.Length == 0 || (args.Length == 1 && !args[0].StartsWith("-", StringComparison.Ordinal)))
+            return await RunWorkflowAsync(args.FirstOrDefault());
+
+        return await OfflineValidationCommands.RunAsync(args);
+    }
+
+    private static async Task<int> RunWorkflowAsync(string? workspace)
     {
         try
         {
@@ -32,7 +36,7 @@ internal static partial class Program
             VerifyKaldiFilterBankParity();
             VerifyMaskedEmbeddingFeatures();
             VerifySpeakerCountAdvisory();
-            var root = Path.Combine(Path.GetFullPath(args.Length == 1 ? args[0] : Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
+            var root = Path.Combine(Path.GetFullPath(workspace ?? Path.Combine(".dotnet", "m14-workflow")), $"run-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             await VerifyDatabaseSchemaVersionAsync(root);
             await VerifySourceRemovalAsync(root);
@@ -198,7 +202,7 @@ internal static partial class Program
         for (var index = 0; index < source.Length; index++)
             source[index] = index / (float)source.Length;
 
-        var resampled = WaveAudioReader.ResampleLinear(source, sourceRate, targetRate);
+        var resampled = ProviderDiagnostics.ResampleLinear(source, sourceRate, targetRate);
         Assert(resampled.Length == targetRate * seconds, "Long-audio resampling produced an incorrect sample count.");
         Assert(Math.Abs(resampled[^1] - source[^1]) < 0.001, "Long-audio resampling did not preserve the end of the waveform.");
     }
@@ -214,7 +218,7 @@ internal static partial class Program
                 0.00001 * (index % 101));
         }
 
-        var features = KaldiFilterBank.Compute(samples, 998);
+        var features = ProviderDiagnostics.ComputeKaldiFilterBank(samples, 998);
         var probes = new (int Frame, int Mel, double Expected)[]
         {
             (0, 0, -2.893674850463867),
@@ -251,7 +255,7 @@ internal static partial class Program
                 0.00001 * (index % 101));
         }
 
-        var resampled = WaveAudioReader.ResampleSincHann(samples, 44_100, 16_000);
+        var resampled = ProviderDiagnostics.ResampleSincHann(samples, 44_100, 16_000);
         Assert(resampled.Length == 16_000, "Bandlimited resampling returned the wrong sample count.");
         var probes = new (int Index, double Expected)[]
         {
@@ -296,13 +300,13 @@ internal static partial class Program
             MaximumSpeakerCount = 1,
         };
 
-        var diagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(turns, arguments);
+        var diagnostics = ProviderDiagnostics.AssessSpeakerCount(turns, arguments);
         Assert(
             diagnostics is [{ Code: "speaker_count_outside_expectation", IsError: false }] &&
             diagnostics[0].Message.Contains("Processing continued", StringComparison.Ordinal),
             "A speaker-count mismatch was not reported as a non-fatal advisory.");
 
-        var matchingDiagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(
+        var matchingDiagnostics = ProviderDiagnostics.AssessSpeakerCount(
             turns,
             arguments with { ExpectedSpeakerCount = 2, MaximumSpeakerCount = 2 });
         Assert(matchingDiagnostics.Count == 0, "A matching speaker count produced an advisory.");
@@ -317,7 +321,7 @@ internal static partial class Program
                 features[frame * 80 + mel] = frame;
         }
 
-        var selected = CommunityOnnxDiarizationWorker.SelectMaskedFeatureFrames(
+        var selected = ProviderDiagnostics.SelectMaskedFeatureFrames(
             features,
             featureFrameCount: 4,
             activity: new[] { true, false });
@@ -911,7 +915,9 @@ internal static partial class Program
             ["VoiceFoundry:Export:OutputPath"] = Path.Combine(outputRoot, "datasets"),
             ["VoiceFoundry:Validation:LatestM7ReportPath"] = m7ReportPath,
         }).Build();
+        var settings = ResolvedVoiceFoundryConfiguration.Resolve(configuration);
         var collection = new ServiceCollection();
+        collection.AddVoiceFoundryPipelineProviders(settings.Pipeline);
         collection.AddScoped<IAudioExtractor, FixtureExtractor>();
         collection.AddScoped<IVadWorker>(_ => blockVad ? new BlockingVadWorker() : new FixtureVadWorker());
         collection.AddScoped<IDiarizationWorker>(_ => new FixtureDiarizationWorker(shortSegments?.Turns));
@@ -925,15 +931,12 @@ internal static partial class Program
             if (shortSegments is not null) shortSegments.TranscriptionResolutions++;
             return new FixtureTranscriptionWorker(shortSegments);
         });
-        collection.AddScoped<IWordAlignmentWorker, ProportionalWordAlignmentWorker>();
         if (failQuality) collection.AddScoped<IQualityWorker, FailingQualityWorker>();
-        else collection.AddScoped<IQualityWorker, RulesQualityWorker>();
-        collection.AddScoped<IExportWorker, WavDatasetExportWorker>();
         foreach (var probe in readinessProbes ?? Array.Empty<IPipelineStageReadinessProbe>())
             collection.AddSingleton<IPipelineStageReadinessProbe>(probe);
         collection.AddSingleton<IDiarizationExecutionProfileReadinessService>(
             new FixtureDiarizationExecutionProfileReadinessService(!rejectDiarizationProfile));
-        collection.AddVoiceFoundryManagement(configuration);
+        collection.AddVoiceFoundryManagement(settings);
         return collection.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -1058,7 +1061,7 @@ internal static partial class Program
             {
                 Status = WorkerStatus.Completed,
                 Output = output,
-                Diagnostics = CommunityOnnxDiarizationWorker.AssessSpeakerCount(output, arguments),
+                Diagnostics = ProviderDiagnostics.AssessSpeakerCount(output, arguments),
             };
         }
     }

@@ -1,17 +1,69 @@
 using System.Text;
 using CyhOrtAdapter.Native;
-using VoiceFoundry.App.Host;
+using Microsoft.Extensions.DependencyInjection;
+using VoiceFoundry.Core.Abstractions;
+using VoiceFoundry.Hosting;
+using VoiceFoundry.Hosting.Stages;
 using VoiceFoundry.Application.Management;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
-using VoiceFoundry.Processing.Export.Wav;
 using VoiceFoundry.Validation.M7;
 
-namespace VoiceFoundry.App.Commands;
+namespace VoiceFoundry.Validation.Workflow;
 
 internal static class OfflineValidationCommands
 {
-    internal static async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
+    internal static async Task<int> RunAsync(string[] args)
+    {
+        using var shutdown = new CancellationTokenSource();
+        void Cancel(object? sender, ConsoleCancelEventArgs eventArgs)
+        {
+            eventArgs.Cancel = true;
+            shutdown.Cancel();
+        }
+
+        Console.CancelKeyPress += Cancel;
+        try
+        {
+            var result = await TryRunAsync(args, shutdown.Token);
+            if (result.HasValue)
+                return result.Value;
+
+            Console.WriteLine("VoiceFoundry offline validation commands:");
+            Console.WriteLine("  [workspaceDirectory]  Run the M14 workflow regression suite.");
+            Console.WriteLine("  --extract-smoke <databasePath> <workspaceDirectory>");
+            Console.WriteLine("  --vad-smoke <databasePath> <workspaceDirectory> [configPath]");
+            Console.WriteLine("  --separate-smoke <databasePath> <workspaceDirectory> <modelPath> [configPath]");
+            Console.WriteLine("  --diarize-smoke <databasePath> <workspaceDirectory> [configPath]");
+            Console.WriteLine("  --diarize-onnx-smoke <databasePath> <workspaceDirectory> <segmentationModelPath> <embeddingModelPath> [configPath]");
+            Console.WriteLine("  --identify-onnx-smoke <databasePath> <workspaceDirectory> <modelPath> [configPath]");
+            Console.WriteLine("  --transcribe-onnx-smoke <databasePath> <workspaceDirectory> <modelDirectory>");
+            Console.WriteLine("  --inspect-onnx <modelPath> [cpu|openvino] [CPU|GPU]");
+            Console.WriteLine("  --data-smoke <databasePath>");
+            Console.WriteLine("  --m7-evaluate <manifestPath> [reportPath]");
+            Console.WriteLine("  --export-smoke <databasePath> <workspaceDirectory>");
+            if (args is ["--help"] or ["-h"])
+                return 0;
+            Console.Error.WriteLine("Unknown validation command or invalid arguments.");
+            return 2;
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("VoiceFoundry operation cancelled.");
+            return 130;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 1;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= Cancel;
+        }
+    }
+
+    private static async Task<int?> TryRunAsync(string[] args, CancellationToken cancellationToken)
     {
         switch (args.Length)
         {
@@ -358,7 +410,12 @@ internal static class OfflineValidationCommands
         var datasetCatalog = new SqliteDatasetCatalog(databasePath);
         await sourceCatalog.UpsertAsync(source, cancellationToken);
         await segmentCatalog.UpsertAsync(segment, cancellationToken);
-        var service = new DatasetExportService(segmentCatalog, sourceCatalog, datasetCatalog, new WavDatasetExportWorker());
+        await using var providers = new ServiceCollection()
+            .AddVoiceFoundryPipelineProviders(new VoiceFoundryPipelineOptions(workspace))
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = providers.CreateAsyncScope();
+        var worker = scope.ServiceProvider.GetRequiredService<IExportWorker>();
+        var service = new DatasetExportService(segmentCatalog, sourceCatalog, datasetCatalog, worker);
         var outputRoot = Path.Combine(workspace, "datasets");
         var first = await service.ExportSelectedAsync("smoke-dataset", outputRoot, "smoke", cancellationToken);
         var second = await service.ExportSelectedAsync("smoke-dataset", outputRoot, "smoke", cancellationToken);

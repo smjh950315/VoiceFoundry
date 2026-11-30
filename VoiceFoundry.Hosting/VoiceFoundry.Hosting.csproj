@@ -11,6 +11,7 @@
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.CommunityOnnx\VoiceFoundry.Processing.Diarization.CommunityOnnx.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.SingleSpeaker\VoiceFoundry.Processing.Diarization.SingleSpeaker.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Extraction.FFmpeg\VoiceFoundry.Processing.Extraction.FFmpeg.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Export.Wav\VoiceFoundry.Processing.Export.Wav.csproj" />
@@ -26,6 +27,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="VoiceFoundry.Validation.Workflow" />
   </ItemGroup>
 
 </Project>

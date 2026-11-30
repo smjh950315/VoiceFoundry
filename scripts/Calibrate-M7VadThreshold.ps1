@@ -31,6 +31,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $appProjectPath = Join-Path $repoRoot 'VoiceFoundry.App\VoiceFoundry.App.csproj'
+$workflowProjectPath = Join-Path $repoRoot 'VoiceFoundry.Validation.Workflow\VoiceFoundry.Validation.Workflow.csproj'
 $env:DOTNET_CLI_HOME = Join-Path $repoRoot '.dotnet'
 
 function Resolve-RequiredFile {
@@ -50,12 +51,12 @@ function Resolve-RelativePath {
 }
 
 function Invoke-VoiceFoundry {
-    param([string[]]$Arguments, [string]$LogPath, [int[]]$AcceptedExitCodes = @(0))
+    param([string]$ProjectPath, [string[]]$Arguments, [string]$LogPath, [int[]]$AcceptedExitCodes = @(0))
 
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $output = & dotnet run --project $appProjectPath --no-build --no-restore -- @Arguments 2>&1
+        $output = & dotnet run --project $ProjectPath --no-build --no-restore -- @Arguments 2>&1
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -120,9 +121,11 @@ if (Test-Path -LiteralPath $outputFullPath) {
 New-Item -ItemType Directory -Path $outputFullPath | Out-Null
 
 if (-not $NoBuild) {
-    & dotnet build $appProjectPath --nologo -m:1 --no-restore -p:NuGetAudit=false
-    if ($LASTEXITCODE -ne 0) {
-        throw "VoiceFoundry.App build failed with exit code $LASTEXITCODE."
+    foreach ($project in $appProjectPath, $workflowProjectPath) {
+        & dotnet build $project --nologo -m:1 --no-restore -p:NuGetAudit=false
+        if ($LASTEXITCODE -ne 0) {
+            throw "$project build failed with exit code $LASTEXITCODE."
+        }
     }
 }
 
@@ -151,7 +154,7 @@ foreach ($threshold in $Thresholds) {
     $hostOptions | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $configurationPath -Encoding utf8
 
     $vadPath = Join-Path $thresholdDirectory 'vad.json'
-    Invoke-VoiceFoundry -Arguments @(
+    Invoke-VoiceFoundry -ProjectPath $appProjectPath -Arguments @(
         '--vad-audio', $audioFullPath, $audioOutputDirectory, $databasePath, $vadPath, $configurationPath
     ) -LogPath (Join-Path $thresholdDirectory 'vad.log') | Out-Null
 
@@ -181,7 +184,7 @@ foreach ($threshold in $Thresholds) {
         })
     } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $sweepManifestPath -Encoding utf8
 
-    Invoke-VoiceFoundry -Arguments @('--m7-evaluate', $sweepManifestPath, $reportPath) `
+    Invoke-VoiceFoundry -ProjectPath $workflowProjectPath -Arguments @('--m7-evaluate', $sweepManifestPath, $reportPath) `
         -LogPath (Join-Path $thresholdDirectory 'm7.log') -AcceptedExitCodes @(0, 1) | Out-Null
     if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
         throw "M7 did not produce a report for threshold $thresholdText."

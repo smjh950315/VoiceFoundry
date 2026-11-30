@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Processing.Shared.Audio;
-using VoiceFoundry.Validation.M7;
+using VoiceFoundry.Validation.Reports;
 
 namespace VoiceFoundry.Web.Pages.Validation;
 

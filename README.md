@@ -72,7 +72,13 @@ SileroVAD.Python/
   VAD executable.
 
 VoiceFoundry.App/
-  Application composition root, cancellation handling, and smoke host
+  CLI for pipeline execution, individual stages, and dataset export
+
+VoiceFoundry.Validation.Workflow/
+  Offline smoke commands, model inspection, M7 evaluation, and M14 workflow regression
+
+VoiceFoundry.Validation.Reports/
+  M7 report types shared by the evaluator and the read-only Web report viewer
 
 VoiceFoundry.Validation.M7/
   Versioned manifest/profile/label evaluator for persisted M1-M6 artifacts
@@ -101,13 +107,13 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --extract-audio <sour
 For a self-contained M1 runtime probe, use:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --extract-smoke .dotnet\smoke\m1.sqlite .dotnet\smoke\m1-workspace
+dotnet run --project VoiceFoundry.Validation.Workflow -- --extract-smoke .dotnet\smoke\m1.sqlite .dotnet\smoke\m1-workspace
 ```
 
 For the M2 extraction-to-VAD probe, use:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --vad-smoke .dotnet\smoke\m2.sqlite .dotnet\smoke\m2-workspace
+dotnet run --project VoiceFoundry.Validation.Workflow -- --vad-smoke .dotnet\smoke\m2.sqlite .dotnet\smoke\m2-workspace
 ```
 
 `CyhFFmpeg.NET` supplies the managed binding and x64 native runtime assets. Run or publish the application for `win-x64` so the package's native assets are selected. The requested sample rate, channels, and PCM codec are passed through the `FFMpegAdaptor.Native` boundary.
@@ -138,7 +144,7 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-audio <sou
 For a deterministic local model probe:
 
 ```powershell
-dotnet run --project VoiceFoundry.App --runtime win-x64 -- --separate-smoke <database-path> <workspace-directory> <model-path>
+dotnet run --project VoiceFoundry.Validation.Workflow --runtime win-x64 -- --separate-smoke <database-path> <workspace-directory> <model-path>
 ```
 
 The default local model path is `models/separation/htdemucs/htdemucs.onnx`. Its large binary remains outside ordinary source history; see the [local model guide](models/README.md).
@@ -146,7 +152,7 @@ The default local model path is `models/separation/htdemucs/htdemucs.onnx`. Its 
 M3 provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --diarize-smoke <database-path> <workspace-directory> [config-path]
+dotnet run --project VoiceFoundry.Validation.Workflow -- --diarize-smoke <database-path> <workspace-directory> [config-path]
 ```
 
 The optional JSON configuration selects the diarization backend/model and speaker-count expectations. For Community-1, a mismatch is recorded as a non-fatal review diagnostic and processing continues with the detected speakers. `single_speaker` is intentionally not a real diarization model.
@@ -160,7 +166,7 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-audio 
 For a deterministic model-contract and persistence probe:
 
 ```powershell
-dotnet run --project VoiceFoundry.App --runtime win-x64 -- --diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>
+dotnet run --project VoiceFoundry.Validation.Workflow --runtime win-x64 -- --diarize-onnx-smoke <database-path> <workspace-directory> <segmentation-model-path> <embedding-model-path>
 ```
 
 The smoke command uses a synthetic tone, so a successful exit proves model loading, segmentation inference, result serialization, and catalog persistence—not embedding quality or diarization accuracy. Representative speech evaluation with known speaker intervals is still required before treating M4 as quality-validated. The ONNX artifacts are external model assets and should be stored through the repository's model-artifact policy, not ordinary source history.
@@ -184,7 +190,7 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-audio
 For a deterministic model and persistence probe:
 
 ```powershell
-dotnet run --project VoiceFoundry.App --runtime win-x64 -- --identify-onnx-smoke <database-path> <workspace-directory> <model-path>
+dotnet run --project VoiceFoundry.Validation.Workflow --runtime win-x64 -- --identify-onnx-smoke <database-path> <workspace-directory> <model-path>
 ```
 
 The losfen repository provides `preprocess_config.json` with 16 kHz audio,
@@ -210,7 +216,7 @@ dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-aud
 For a deterministic model-graph and persistence probe:
 
 ```powershell
-dotnet run --project VoiceFoundry.App --runtime win-x64 -- --transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>
+dotnet run --project VoiceFoundry.Validation.Workflow --runtime win-x64 -- --transcribe-onnx-smoke <database-path> <workspace-directory> <model-directory>
 ```
 
 M6 returns one coarse transcript segment per supplied speaker turn and persists `TranscriptionRecord`. It loads and resamples the input once, uses the model's Slaney-normalized 128-bin feature contract, and batches encoder and greedy-decoder calls through the models' dynamic batch dimensions. `VoiceFoundry:Pipeline:Stages:Transcription:BatchSize` defaults to `4` and is bounded to `1..16` by the worker. Partial segments are written atomically to a content-addressed checkpoint under the pipeline output root and are reused after cancellation or process interruption only when the audio, turn list, model files, language, token limit, preprocessing/decoder version, and selected encoder/decoder providers still match. A completed final output removes its checkpoint.
@@ -229,7 +235,7 @@ The decoder prompt explicitly selects no-timestamp transcription. Permanent and 
 M7 evaluates completed M1-M6 runs against user-provided reference labels. It does not rerun processing or change thresholds. Each manifest case explicitly selects `full_diarization` or `target_extraction`, while each label file declares `full_speakers` or `target_speaker` scope. Full-diarization mode scores ordinary VAD and all speakers; target-extraction mode instead scores target-speaker activity from diarization plus speaker-match artifacts, so other speakers are not incorrectly counted as VAD false alarms. The manifest also separates calibration cases from locked-test cases and points to each case's persisted JSON/audio/database artifacts:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --m7-evaluate <validation-root>\manifest.json [report-path]
+dotnet run --project VoiceFoundry.Validation.Workflow -- --m7-evaluate <validation-root>\manifest.json [report-path]
 ```
 
 The evaluator writes a machine-readable report, a Markdown summary, and per-case `metrics.json` files. It checks persistence, strict single-run artifact lineage, VAD speech-timeline precision/recall, collar-aware diarization error rate and speaker count, target-speaker precision/recall, and both boundary-independent and time-constrained transcript CER. Report schema version 3 hashes every evaluated artifact and preserves M4 missed-speech, false-alarm, and speaker-confusion intervals, one-to-one speaker mappings, and aggregated matched/unmatched recognized/reference transcript intervals. Configure `VoiceFoundry:Validation:LatestM7ReportPath` and open the Web host's Validation page to listen to the exact intervals and compare the two text sources. The ready-to-copy structure and snake_case examples are in [`docs/examples/m7-validation`](docs/examples/m7-validation). Use [`scripts/Test-M7Validation.ps1`](scripts/Test-M7Validation.ps1) for a synthetic evaluator-only pass/fail probe; add `-NoBuild` only after building the App. The fixture does not claim model quality.
@@ -284,7 +290,7 @@ The default configuration stops automatically after M3. Raising `VoiceFoundry:Pi
 
 M11 adds the durable human-decision boundary. The management host exposes a separate segment catalog with server-side filtering, allowlisted sorting, paging, exact-interval WAV preview, audited review and authorization decisions, and enrollment selection. Enrollment eligibility is evaluated from the current persisted segment and requires authorization, accepted quality, approved review, and a target-speaker match; changing a gate clears an existing enrollment selection.
 
-M12 adds authorized dataset export. The `wav.dataset` provider exports only explicitly selected segments that still pass all four gates, clips only their stored intervals, writes per-artifact and manifest hashes, records run/requester/configuration/input provenance, uses an atomic staging directory, and reuses an existing byte-identical package on retry. Run the focused probe with `--export-smoke <database-path> <workspace-directory>`, or export current catalog selections with `--export-dataset <database-path> <output-root> <dataset-name>`.
+M12 adds authorized dataset export. The `wav.dataset` provider exports only explicitly selected segments that still pass all four gates, clips only their stored intervals, writes per-artifact and manifest hashes, records run/requester/configuration/input provenance, uses an atomic staging directory, and reuses an existing byte-identical package on retry. Run the focused probe in VoiceFoundry.Validation.Workflow with `--export-smoke <database-path> <workspace-directory>`, or export current catalog selections with `--export-dataset <database-path> <output-root> <dataset-name>`.
 
 M13 makes Web readiness configuration-aware. `/health/live` reports only process liveness; `/health/ready` verifies the database, output roots, every provider required through `MaximumAutomaticStage`, and the configured model/executable/enrollment files. For ONNX stages it also creates sessions through the selected CPU/OpenVINO profile and validates the HT-Demucs, Community-1 segmentation/embedding, ECAPA, and Whisper encoder/decoder graph contracts. Every selectable Web M4 profile is preflighted with its exact two role/provider/device settings and shown as ready or unavailable; the default profile alone determines M4 stage readiness. Session checks are cached by model length/modification time/provider/device. The `/Readiness` page displays required, optional, and manual stages separately, so an intentionally minimal M3 profile stays ready while an incomplete or EP-incompatible later profile returns HTTP 503 with the exact failing stage and model role. It separately displays the resolved M4 backend, threshold, speaker bounds, provider/device roles, and an optional representative M7 report; M7 failure does not masquerade as a runtime-readiness failure. Configure `VoiceFoundry:Validation:LatestM7ReportPath` with a completed report when that status should be exposed.
 
@@ -310,7 +316,7 @@ To verify the SQLite data-management path:
 ```powershell
 $taskDotnetHome = (Resolve-Path .dotnet).Path
 $env:DOTNET_CLI_HOME = $taskDotnetHome
-dotnet run --project VoiceFoundry.App --no-restore -- --data-smoke .dotnet\smoke\catalog.sqlite
+dotnet run --project VoiceFoundry.Validation.Workflow --no-restore -- --data-smoke .dotnet\smoke\catalog.sqlite
 ```
 
 To run the milestone smoke tests, use the project-local PowerShell runner. It

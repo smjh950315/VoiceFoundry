@@ -5,6 +5,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,11 +14,8 @@
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Hosting\VoiceFoundry.Hosting.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Processing.Alignment.Proportional\VoiceFoundry.Processing.Alignment.Proportional.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.CommunityOnnx\VoiceFoundry.Processing.Diarization.CommunityOnnx.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Processing.Quality.Rules\VoiceFoundry.Processing.Quality.Rules.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Processing.Export.Wav\VoiceFoundry.Processing.Export.Wav.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.M7\VoiceFoundry.Validation.M7.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.Reports\VoiceFoundry.Validation.Reports.csproj" />
   </ItemGroup>
 
   <ItemGroup>

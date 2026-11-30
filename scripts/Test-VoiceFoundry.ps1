@@ -32,7 +32,7 @@ if ([string]::IsNullOrWhiteSpace($ValidationRoot)) {
 $ValidationRoot = [IO.Path]::GetFullPath($ValidationRoot)
 $dotnetHome = Join-Path $repoRoot '.dotnet'
 $solutionPath = Join-Path $repoRoot 'VoiceFoundry.sln'
-$appProjectPath = Join-Path $repoRoot 'VoiceFoundry.App\VoiceFoundry.App.csproj'
+$workflowProjectPath = Join-Path $repoRoot 'VoiceFoundry.Validation.Workflow\VoiceFoundry.Validation.Workflow.csproj'
 
 New-Item -ItemType Directory -Force -Path $ValidationRoot | Out-Null
 $env:DOTNET_CLI_HOME = $dotnetHome
@@ -88,7 +88,7 @@ function Invoke-Dotnet {
     }
 }
 
-function Invoke-AppSmoke {
+function Invoke-ValidationCommand {
     param(
         [Parameter(Mandatory)]
         [string]$Description,
@@ -99,7 +99,7 @@ function Invoke-AppSmoke {
 
     $arguments = @(
         'run',
-        '--project', $appProjectPath,
+        '--project', $workflowProjectPath,
         '--no-restore',
         '--no-build',
         '--'
@@ -163,7 +163,7 @@ function Get-MilestoneDirectory {
 function Test-M0 {
     $directory = Get-MilestoneDirectory 'M0'
     $database = Join-Path $directory 'catalog.sqlite'
-    Invoke-AppSmoke -Description 'M0 data catalog smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M0 data catalog smoke' -CommandArguments @(
         '--data-smoke', $database
     )
     Assert-PathExists -Path $database -Description 'M0 SQLite database'
@@ -174,7 +174,7 @@ function Test-M1 {
     $directory = Get-MilestoneDirectory 'M1'
     $database = Join-Path $directory 'extraction.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    Invoke-AppSmoke -Description 'M1 extraction smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M1 extraction smoke' -CommandArguments @(
         '--extract-smoke', $database, $workspace
     )
     Assert-PathExists -Path $database -Description 'M1 SQLite database'
@@ -186,7 +186,7 @@ function Test-M2 {
     $directory = Get-MilestoneDirectory 'M2'
     $database = Join-Path $directory 'vad.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    Invoke-AppSmoke -Description 'M2 VAD smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M2 VAD smoke' -CommandArguments @(
         '--vad-smoke', $database, $workspace
     )
     Assert-PathExists -Path (Join-Path $workspace 'vad.json') -Description 'M2 VAD JSON'
@@ -199,7 +199,7 @@ function Test-M2b {
     $workspace = Join-Path $directory 'workspace'
     $model = Resolve-RepositoryPath $M2bModelPath 'models\separation\htdemucs\htdemucs.onnx'
     Require-Model -Path $model -Description 'M2b HT-Demucs'
-    Invoke-AppSmoke -Description 'M2b separation smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M2b separation smoke' -CommandArguments @(
         '--separate-smoke', $database, $workspace, $model
     )
     Assert-AnyFile -Directory $workspace -Filter '*.wav' -Description 'M2b separated WAV'
@@ -210,7 +210,7 @@ function Test-M3 {
     $directory = Get-MilestoneDirectory 'M3'
     $database = Join-Path $directory 'diarization.sqlite'
     $workspace = Join-Path $directory 'workspace'
-    Invoke-AppSmoke -Description 'M3 diarization smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M3 diarization smoke' -CommandArguments @(
         '--diarize-smoke', $database, $workspace
     )
     Assert-PathExists -Path (Join-Path $workspace 'diarization.json') -Description 'M3 diarization JSON'
@@ -231,7 +231,7 @@ function Test-M4 {
         MinimumSpeakerCount = $null
         MaximumSpeakerCount = $null
     } | ConvertTo-Json | Set-Content -LiteralPath $configuration -Encoding utf8
-    Invoke-AppSmoke -Description 'M4 Community-1 ONNX diarization smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M4 Community-1 ONNX diarization smoke' -CommandArguments @(
         '--diarize-onnx-smoke', $database, $workspace, $segmentationModel, $embeddingModel, $configuration
     )
     Assert-PathExists -Path (Join-Path $workspace 'diarization.json') -Description 'M4 diarization JSON'
@@ -244,7 +244,7 @@ function Test-M5 {
     $workspace = Join-Path $directory 'workspace'
     $model = Resolve-RepositoryPath $M5ModelPath 'models\speaker-identification\ecapa\ecapa-speaker-v1.onnx'
     Require-Model -Path $model -Description 'M5 ECAPA two-input'
-    Invoke-AppSmoke -Description 'M5 ECAPA ONNX identification smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M5 ECAPA ONNX identification smoke' -CommandArguments @(
         '--identify-onnx-smoke', $database, $workspace, $model
     )
     Assert-PathExists -Path (Join-Path $workspace 'speaker-matches.json') -Description 'M5 speaker-match JSON'
@@ -256,7 +256,7 @@ function Test-M5 {
         SpeakerIdentificationScoringMode = 'cluster_mean'
         SpeakerIdentificationMinimumScoringDurationSeconds = 1.0
     } | ConvertTo-Json | Set-Content -LiteralPath $clusterConfiguration -Encoding utf8
-    Invoke-AppSmoke -Description 'M5 ECAPA ONNX cluster-mean identification smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M5 ECAPA ONNX cluster-mean identification smoke' -CommandArguments @(
         '--identify-onnx-smoke', $clusterDatabase, $clusterWorkspace, $model, $clusterConfiguration
     )
     Assert-PathExists -Path (Join-Path $clusterWorkspace 'speaker-matches.json') -Description 'M5 cluster-mean speaker-match JSON'
@@ -272,7 +272,7 @@ function Test-M6 {
     Require-Model -Path (Join-Path $modelDirectory 'onnx\decoder_model.onnx') -Description 'M6 Whisper decoder'
     Require-Model -Path (Join-Path $modelDirectory 'vocab.json') -Description 'M6 Whisper vocabulary'
     Require-Model -Path (Join-Path $modelDirectory 'generation_config.json') -Description 'M6 Whisper generation config'
-    Invoke-AppSmoke -Description 'M6 Whisper ONNX transcription smoke' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M6 Whisper ONNX transcription smoke' -CommandArguments @(
         '--transcribe-onnx-smoke', $database, $workspace, $modelDirectory
     )
     Assert-PathExists -Path (Join-Path $workspace 'transcription.json') -Description 'M6 transcription JSON'
@@ -296,7 +296,7 @@ function Test-M7 {
     }
     $reportPath = Join-Path $manifestDirectory (Join-Path $reportsDirectory 'm7-report.json')
 
-    Invoke-AppSmoke -Description 'M7 validation evaluation' -CommandArguments @(
+    Invoke-ValidationCommand -Description 'M7 validation evaluation' -CommandArguments @(
         '--m7-evaluate', $manifestPath
     )
     Assert-PathExists -Path $reportPath -Description 'M7 JSON report'

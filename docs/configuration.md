@@ -2,7 +2,7 @@
 
 This document is the configuration reference for the durable pipeline used by
 `VoiceFoundry.Web` and `VoiceFoundry.App --run-pipeline`. It also explains the
-smaller, flat JSON contract accepted by direct single-stage App commands.
+flat JSON contract shared by direct App stage commands and Workflow smoke commands.
 
 ## Choose the correct configuration contract
 
@@ -12,7 +12,7 @@ VoiceFoundry has two configuration shapes. They are intentionally separate.
 | --- | --- | --- |
 | Web management host | Standard `appsettings.json`, environment-specific appsettings, and optional structured overlays | [`VoiceFoundry.Web/appsettings.json`](../VoiceFoundry.Web/appsettings.json), [`VoiceFoundry.Web/appsettings.Development.json`](../VoiceFoundry.Web/appsettings.Development.json), [`VoiceFoundry.Web/appsettings.local.json`](../VoiceFoundry.Web/appsettings.local.json) |
 | `--run-pipeline` | Portable base plus an optional structured overlay below `VoiceFoundry` | [`voicefoundry.base.json`](../config/voicefoundry.base.json), [`quality.example.json`](../config/profiles/quality.example.json) |
-| Direct single-stage App commands such as `--vad-audio` and `--diarize-smoke` | Flat `VoiceFoundryHostOptions` JSON | [`python-backends.json`](examples/python-backends.json), [`m3-diarization.json`](examples/m3-diarization.json) |
+| App stage commands such as `--vad-audio` and Workflow smoke commands such as `--diarize-smoke` | Flat `VoiceFoundryHostOptions` JSON | [`python-backends.json`](examples/python-backends.json), [`m3-diarization.json`](examples/m3-diarization.json) |
 
 The durable hosts use reusable presets below `VoiceFoundry:Execution`. Direct
 single-stage commands continue to accept the legacy `VoiceFoundry:Onnx` shape
@@ -319,7 +319,7 @@ catalog entries and exported datasets are not retroactively removed. M7 referenc
 labels are not changed by this filter; evaluate retained duration and extraction
 recall alongside quality when choosing a threshold.
 
-## Direct single-stage App configuration
+## Direct stage and smoke command configuration
 
 Commands such as `--vad-audio`, `--vad-smoke`, `--diarize-smoke`, and
 `--separate-audio` use a flat JSON object for provider-specific tuning:

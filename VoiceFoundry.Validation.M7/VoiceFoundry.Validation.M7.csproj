@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VoiceFoundry.Core\VoiceFoundry.Core.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.Reports\VoiceFoundry.Validation.Reports.csproj" />
   </ItemGroup>
 
 </Project>

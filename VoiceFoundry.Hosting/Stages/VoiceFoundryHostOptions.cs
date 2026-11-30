@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace VoiceFoundry.App.Host;
+namespace VoiceFoundry.Hosting.Stages;
 
 /// <summary>Host-owned configuration for development and provider adapter selection.</summary>
 public sealed record VoiceFoundryHostOptions

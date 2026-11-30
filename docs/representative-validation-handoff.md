@@ -39,13 +39,13 @@ dotnet run --project VoiceFoundry.App -- --run-pipeline <source-path> <database-
 Build an M7 package from the persisted M1-M6 artifacts and reference labels, following `docs/examples/m7-validation`. First evaluate calibration cases and adjust thresholds only from those results:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --m7-evaluate <calibration-root>\manifest.json <calibration-report.json>
+dotnet run --project VoiceFoundry.Validation.Workflow -- --m7-evaluate <calibration-root>\manifest.json <calibration-report.json>
 ```
 
 Freeze the configuration and profile, then run the locked test once without tuning against its outcome:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --m7-evaluate <locked-test-root>\manifest.json <locked-test-report.json>
+dotnet run --project VoiceFoundry.Validation.Workflow -- --m7-evaluate <locked-test-root>\manifest.json <locked-test-report.json>
 ```
 
 ## Evidence to retain

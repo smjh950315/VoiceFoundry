@@ -16,7 +16,7 @@
     <ProjectReference Include="..\VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx\VoiceFoundry.Processing.SpeakerIdentification.EcapaOnnx.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Transcription.WhisperOnnx\VoiceFoundry.Processing.Transcription.WhisperOnnx.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Shared\VoiceFoundry.Processing.Shared.csproj" />
-    <ProjectReference Include="..\VoiceFoundry.Validation.M7\VoiceFoundry.Validation.M7.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.Validation.Reports\VoiceFoundry.Validation.Reports.csproj" />
   </ItemGroup>
 
 </Project>

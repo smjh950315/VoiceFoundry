@@ -1,6 +1,6 @@
-namespace VoiceFoundry.App.Host;
+namespace VoiceFoundry.Hosting.Stages;
 
-/// <summary>App-owned deployment settings for one packaged Python backend.</summary>
+/// <summary>Deployment settings for one packaged Python backend.</summary>
 public sealed record PythonBackendOptions
 {
     public string? ExecutablePath { get; init; }

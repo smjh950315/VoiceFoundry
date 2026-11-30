@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using CyhOrtAdapter.Native;
-using VoiceFoundry.App.Host;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
@@ -16,11 +15,11 @@ using VoiceFoundry.Processing.Transcription.WhisperOnnx;
 using VoiceFoundry.Processing.Vad.Energy;
 using VoiceFoundry.Processing.Vad.SileroPython;
 
-namespace VoiceFoundry.App.Commands;
+namespace VoiceFoundry.Hosting.Stages;
 
-internal static class StageExecution
+public static class StageExecution
 {
-    internal static async Task<int> ExecuteExtractionAsync(
+    public static async Task<int> ExecuteExtractionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -38,7 +37,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<int> ExecuteVadAsync(
+    public static async Task<int> ExecuteVadAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -104,7 +103,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<int> ExecuteDiarizationAsync(
+    public static async Task<int> ExecuteDiarizationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -204,7 +203,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<int> ExecuteOnnxDiarizationAsync(
+    public static async Task<int> ExecuteOnnxDiarizationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -322,7 +321,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
+    public static async Task<int> ExecuteOnnxSpeakerIdentificationAsync(
         (SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error) extraction,
         string databasePath,
         string outputPath,
@@ -395,7 +394,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<int> ExecuteOnnxTranscriptionAsync(
+    public static async Task<int> ExecuteOnnxTranscriptionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -502,7 +501,7 @@ internal static class StageExecution
         return parsed;
     }
 
-    internal static async Task<int> ExecuteSeparationAsync(
+    public static async Task<int> ExecuteSeparationAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,
@@ -571,7 +570,7 @@ internal static class StageExecution
         return 0;
     }
 
-    internal static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
+    public static async Task<(SourceMedia Source, string RunId, AudioArtifact? Artifact, string? Error)> RunExtractionAsync(
         string sourcePathArgument,
         string outputDirectoryArgument,
         string databasePath,

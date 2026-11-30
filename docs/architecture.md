@@ -11,9 +11,12 @@ The architecture is intentionally dependency-light. A worker may be implemented 
 ```mermaid
 flowchart LR
     App[VoiceFoundry.App] --> Hosting[VoiceFoundry.Hosting]
-    App --> M7[VoiceFoundry.Validation.M7]
     WorkflowValidation[VoiceFoundry.Validation.Workflow] --> Hosting
+    WorkflowValidation --> M7[VoiceFoundry.Validation.M7]
+    M7 --> Reports[VoiceFoundry.Validation.Reports]
+    WorkflowValidation --> Reports
     Web[VoiceFoundry.Web] --> Hosting
+    Web --> Reports
     Hosting --> Application[VoiceFoundry.Application]
     Hosting --> Core[VoiceFoundry.Core]
     Hosting --> Data[VoiceFoundry.Data]
@@ -48,7 +51,6 @@ flowchart LR
     Data --> Core
     Processing --> Core
     M7 --> Core
-    WorkflowValidation --> Processing
 ```
 
 - `VoiceFoundry.Core` has no project dependency.
@@ -72,7 +74,7 @@ flowchart LR
 - `PipelineReadinessService` evaluates the effective host profile rather than a hard-coded maximum: database/output checks and only stages required through the configured automatic maximum affect readiness, while optional disabled and manual stages remain visible without making the default profile unhealthy.
 - `VoiceFoundry.Validation.M7` is an evaluation boundary around persisted M1-M6 artifacts. It loads a versioned manifest, profile, and reference labels, computes stage metrics, and writes reports without invoking workers, mutating thresholds, or silently rerunning upstream stages.
 - `scripts/Run-Community1Reference.ps1` is an offline research/reference boundary around an explicitly supplied official pyannote Community-1 checkout and Python environment. It produces comparable regular and exclusive speaker-turn JSON with artifact/runtime provenance and can capture segmentation/embedding diagnostics. Direct-App-only cache capture/replay plus hash-bound external cluster assignments support controlled intermediate experiments; they are not part of managed Web job snapshots and cannot silently replace the production ONNX provider.
-- `VoiceFoundry.Validation.Workflow` is the deterministic M14 regression boundary. It composes the production executor, catalogs, management services, rules-based alignment/quality, and WAV export with controlled fixture stage workers to verify success, exact-stage reruns, human gates, retry idempotency, failure rollback, and cancellation without requiring external models.
+- `VoiceFoundry.Validation.Workflow` owns the offline validation commands and the deterministic M14 regression suite. It obtains production workers through Hosting and overrides selected stages with fixture workers. Alignment, quality, and export checks exercise the registered providers. Numerical checks use Hosting to obtain intermediate provider results and compare them against reference values in Workflow.
 - `VoiceFoundry.Application` owns management use cases and read models while depending only on Core contracts.
 - `Demucs.Python` and `SileroVAD.Python` are Visual Studio Python projects. Their `build-exe.ps1` scripts package Python dependencies and entrypoints into standalone Windows executables; the corresponding processing provider projects launch those executables without importing Python packages.
 - Core must not depend on a database provider, ML package, UI framework, process runner, or network client.
@@ -181,9 +183,9 @@ bounds, and execution-provider roles with a configuration hash. The executor con
 for M4, and child/rerun jobs inherit it, so later host-setting changes do not
 silently rewrite the diarization policy recorded for an existing job.
 
-`VoiceFoundry.App` is a single CLI executable. `ExecutionCommands` handles `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]`, the individual stage commands, and `--export-dataset`. The pipeline command uses the durable executor shared with Web. `OfflineValidationCommands` handles smoke fixtures, `--inspect-onnx`, and `--m7-evaluate <manifest-path> [report-path]`. Both groups use the same stage routines where their work overlaps. Ctrl+C cancels the active operation and returns exit code 130.
+`VoiceFoundry.App` is the pipeline execution CLI. `ExecutionCommands` handles `--run-pipeline <source-path> <database-path> <output-root> [configuration-path]`, the individual stage commands, and `--export-dataset`. The pipeline command uses the durable executor shared with Web. `VoiceFoundry.Validation.Workflow` handles smoke fixtures, `--inspect-onnx`, and `--m7-evaluate <manifest-path> [report-path]`. Both executables call the standalone stage routines in `VoiceFoundry.Hosting.Stages`. Run Workflow without arguments (or with a workspace path) for the M14 regression suite. Use `--help` on either executable for its commands.
 
-The M7 evaluator writes a report from completed artifacts and a validation manifest. During readiness checks, `M7ReportSummaryReader` reads the configured report and summarizes its diarization metrics. The readiness response presents that summary alongside the runtime provider checks. A missing, invalid, or failed M7 report is advisory.
+Web uses the shared report contracts to display saved evidence for review. The M7 evaluator writes a report from completed artifacts and a validation manifest. During readiness checks, `M7ReportSummaryReader` reads the configured report and summarizes its diarization metrics. The readiness response presents that summary alongside the runtime provider checks. A missing, invalid, or failed M7 report is advisory.
 
 ## Design constraints
 

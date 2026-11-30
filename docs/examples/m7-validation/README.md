@@ -28,7 +28,7 @@ of that speaker was actually recovered.
 Run it from the repository root after the M1-M6 artifacts exist:
 
 ```powershell
-dotnet run --project VoiceFoundry.App -- --m7-evaluate <validation-root>\manifest.json
+dotnet run --project VoiceFoundry.Validation.Workflow -- --m7-evaluate <validation-root>\manifest.json
 ```
 
 Calibration cases may be used to select thresholds. Do not tune the profile

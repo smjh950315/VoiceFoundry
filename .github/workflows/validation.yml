@@ -36,6 +36,7 @@ jobs:
       - name: Run semantic validation fixtures
         shell: pwsh
         run: |
+          & .\scripts\Test-HostBoundaries.ps1
           & .\scripts\Test-M7Validation.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\scripts\Test-M8Alignment.ps1

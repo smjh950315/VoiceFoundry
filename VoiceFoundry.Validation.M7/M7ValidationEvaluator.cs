@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using VoiceFoundry.Core.Models;
+using VoiceFoundry.Validation.Reports;
 
 namespace VoiceFoundry.Validation.M7;
 
