@@ -1,4 +1,5 @@
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Hosting.Pipeline;
 
@@ -29,7 +30,7 @@ internal static class DiarizationSessionFactoryBuilder
         if (providers.Count != requiredRoles.Length)
             throw new InvalidOperationException("The M4 execution profile contains unsupported model roles.");
 
-        return new ConfiguredOnnxSessionFactory(
+        return CyhOrtSessionFactory.ForPolicy(
             new OnnxSessionPolicy(OnnxExecutionProviderOptions.Cpu, providers));
     }
 }

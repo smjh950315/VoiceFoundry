@@ -45,8 +45,12 @@ VoiceFoundry.Hosting/
 FFMpegAdaptor.Native/
   NativeAudioDecoder.cs  Managed boundary around CyhFFmpeg.NET
 
-CyhOrtAdapter.Native/
-  CyhOrtModelSession.cs   Managed boundary around CyhOrt.NET
+VoiceFoundry.OrtAdapter/
+  Shared ONNX tensor, session, and execution-profile contracts
+VoiceFoundry.OrtAdapter.Implementation.Cyh/
+  Default worker backend using CyhOrt.NET
+VoiceFoundry.OrtAdapter.Implementation.Microsoft/
+  Microsoft.ML.OnnxRuntime backend
 
 03 Processing/
   Shared/                         Shared WAV, filter-bank, and process helpers
@@ -92,9 +96,9 @@ hosts. `Microsoft.Data.Sqlite` is declared by `VoiceFoundry.Data`; its
 `Microsoft.Data.Sqlite.Core 8.0.8` dependency is restored from the configured
 external NuGet source. `.dotnet/nuget-packages` is only an ignored project-local
 cache when `NUGET_PACKAGES` is set;
-`CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; and `CyhOrt.NET` 2.0.0
-is declared only by `CyhOrtAdapter.Native`. The adapter owns an environment and
-a separate model session, using the package's matching ABI 2 native runtime.
+`CyhFFmpeg.NET` is declared only by `FFMpegAdaptor.Native`; the ONNX workers use
+`VoiceFoundry.OrtAdapter.Implementation.Cyh` with `CyhOrt.NET` 2.0.0 and its
+matching ABI 2 native runtime. The offline model inspector reads native metadata through the same CyhOrt backend.
 The `CyhOrt.NET` source checkout is
 used for API inspection only and is not referenced by this solution.
 
@@ -122,7 +126,7 @@ dotnet run --project VoiceFoundry.Validation.Workflow -- --vad-smoke .dotnet\smo
 
 M2's `energy` backend is an explicit dependency-free development backend that reads normalized PCM/IEEE-float WAV data. `SileroVadPythonWorker` provides the `silero_python` backend by launching the packaged `SileroVAD.Python.exe`; no installed package is selected implicitly.
 
-M2b's `cyh_ort` backend runs the local HT-Demucs ONNX model through `CyhOrtAdapter.Native`. It currently requires the model's 44.1 kHz stereo contract and writes the selected stem as a WAV artifact. The model path is explicit; it is never discovered from installed packages or selected implicitly.
+M2b's `cyh_ort` backend runs the local HT-Demucs ONNX model through `VoiceFoundry.OrtAdapter`. It currently requires the model's 44.1 kHz stereo contract and writes the selected stem as a WAV artifact. The model path is explicit; it is never discovered from installed packages or selected implicitly.
 
 `DemucsPythonVocalSeparator` provides the `python` backend by launching `Demucs.Python.exe`. Build the Python executable in its project directory after installing that project's `requirements.txt` into the chosen Python environment:
 

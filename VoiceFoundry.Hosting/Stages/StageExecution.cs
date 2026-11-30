@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Data.Sqlite;
@@ -257,7 +258,7 @@ public static class StageExecution
         await vadCatalog.UpsertAsync(detection, cancellationToken);
 
         var result = await new CommunityOnnxDiarizationWorker(
-            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath)),
+            CyhOrtSessionFactory.ForPolicy(LoadOnnxSessionPolicy(configurationPath)),
             new CommunityOnnxDiagnosticOptions
             {
                 WriteEmbeddingCachePath = ResolveOptionalConfiguredPath(
@@ -339,7 +340,7 @@ public static class StageExecution
             return 1;
 
         var result = await new EcapaOnnxSpeakerIdentificationWorker(
-            new ConfiguredOnnxSessionFactory(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new SpeakerIdentificationArguments
+            CyhOrtSessionFactory.ForPolicy(LoadOnnxSessionPolicy(configurationPath))).RunAsync(new SpeakerIdentificationArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,
@@ -439,7 +440,7 @@ public static class StageExecution
                 "Transcription maximum tokens");
         }
 
-        var result = await new WhisperOnnxTranscriptionWorker(new ConfiguredOnnxSessionFactory(sessionPolicy)).RunAsync(new TranscriptionArguments
+        var result = await new WhisperOnnxTranscriptionWorker(CyhOrtSessionFactory.ForPolicy(sessionPolicy)).RunAsync(new TranscriptionArguments
         {
             RunId = extraction.RunId,
             Source = extraction.Source,

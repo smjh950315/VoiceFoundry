@@ -1,4 +1,5 @@
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -10,7 +11,7 @@ public sealed class EcapaOnnxReadinessProbe : IPipelineStageReadinessProbe
     private readonly OnnxModelContractProbe _probe;
 
     public EcapaOnnxReadinessProbe(string? modelPath)
-        : this(modelPath, new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+        : this(modelPath, CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
     {
     }
 

@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;

@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using VoiceFoundry.Core.Abstractions;
+using VoiceFoundry.OrtAdapter;
 using VoiceFoundry.Hosting;
 using VoiceFoundry.Hosting.Configuration;
 using VoiceFoundry.Hosting.Pipeline;
@@ -176,7 +177,7 @@ public static class Program
             var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
             return new DemucsOnnxReadinessProbe(
                 options.SeparationModelPath,
-                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+                provider.GetRequiredService<IOnnxSessionFactory>());
         });
         services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
         {
@@ -184,21 +185,21 @@ public static class Program
             return new CommunityOnnxReadinessProbe(
                 options.DiarizationSegmentationModelPath,
                 options.DiarizationEmbeddingModelPath,
-                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+                provider.GetRequiredService<IOnnxSessionFactory>());
         });
         services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
         {
             var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
             return new EcapaOnnxReadinessProbe(
                 options.SpeakerIdentificationModelPath,
-                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+                provider.GetRequiredService<IOnnxSessionFactory>());
         });
         services.AddSingleton<IPipelineStageReadinessProbe>(provider =>
         {
             var options = provider.GetRequiredService<VoiceFoundryPipelineOptions>();
             return new WhisperOnnxReadinessProbe(
                 options.TranscriptionModelPath,
-                provider.GetRequiredService<CyhOrtAdapter.Native.IOnnxSessionFactory>());
+                provider.GetRequiredService<IOnnxSessionFactory>());
         });
     }
 }

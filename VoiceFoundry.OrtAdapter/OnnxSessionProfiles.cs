@@ -1,4 +1,4 @@
-namespace CyhOrtAdapter.Native;
+namespace VoiceFoundry.OrtAdapter;
 
 /// <summary>Stable profile names for independently configurable VoiceFoundry ONNX model roles.</summary>
 public static class OnnxSessionProfiles

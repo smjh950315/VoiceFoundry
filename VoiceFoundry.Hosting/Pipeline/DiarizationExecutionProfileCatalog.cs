@@ -1,4 +1,4 @@
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
 using Microsoft.Extensions.Configuration;
 using VoiceFoundry.Core.Models;
 

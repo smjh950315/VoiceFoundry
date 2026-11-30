@@ -1,5 +1,6 @@
 using System.Text.Json;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Processing.Shared.Audio;
@@ -37,7 +38,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     private readonly CommunityOnnxDiagnosticOptions _diagnostics;
 
     public CommunityOnnxDiarizationWorker()
-        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly), null)
+        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly), null)
     {
     }
 
@@ -167,31 +168,31 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             throw new ArgumentOutOfRangeException(nameof(arguments.EmbeddingDistanceThreshold));
     }
 
-    internal static void ValidateSegmentationModel(CyhOrtModelSession session)
+    internal static void ValidateSegmentationModel(IOrtSession session)
     {
         if (session.Inputs.Count != 1)
             throw new InvalidDataException($"The Community-1 segmentation model must have exactly one input; found {session.Inputs.Count}.");
 
         var input = session.Inputs[0];
-        if (input.ElementType != NativeTensorElementType.Float32 || input.Shape.Count != 3)
+        if (input.ElementType != typeof(float) || input.Shape.Count != 3)
             throw new InvalidDataException("The Community-1 segmentation input must be a float32 rank-three tensor.");
 
         var output = session.Outputs.FirstOrDefault(value => value.Shape.Count == 3 && value.Shape[^1] == PowersetClasses);
-        if (output is null || output.ElementType != NativeTensorElementType.Float32)
+        if (output is null || output.ElementType != typeof(float))
             throw new InvalidDataException("The Community-1 segmentation output must be a float32 [batch,frames,7] tensor.");
     }
 
-    internal static void ValidateEmbeddingModel(CyhOrtModelSession session)
+    internal static void ValidateEmbeddingModel(IOrtSession session)
     {
         if (session.Inputs.Count != 1)
             throw new InvalidDataException($"The Community-1 embedding model must have exactly one input; found {session.Inputs.Count}.");
 
         var input = session.Inputs[0];
-        if (input.ElementType != NativeTensorElementType.Float32 || input.Shape.Count != 3 || input.Shape[^1] != 80)
+        if (input.ElementType != typeof(float) || input.Shape.Count != 3 || input.Shape[^1] != 80)
             throw new InvalidDataException("The Community-1 embedding input must be a float32 [batch,frames,80] tensor.");
 
         var output = session.Outputs.FirstOrDefault(value => value.Shape.Count == 2 && value.Shape[^1] == EmbeddingSize);
-        if (output is null || output.ElementType != NativeTensorElementType.Float32)
+        if (output is null || output.ElementType != typeof(float))
             throw new InvalidDataException("The Community-1 embedding output must be a float32 [batch,256] tensor.");
     }
 
@@ -211,7 +212,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     }
 
     private static DetectionResult DetectTracks(
-        CyhOrtModelSession session,
+        IOrtSession session,
         float[] samples,
         CancellationToken cancellationToken)
     {
@@ -231,10 +232,10 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
             var start = windowIndex * SegmentationStride;
             Array.Clear(input);
             Array.Copy(samples, start, input, 0, Math.Min(SegmentationSamples, samples.Length - start));
-            var result = session.RunFloat32(input, inputShape);
+            var result = session.RunFirstOutput([new OrtTensor(input, inputShape)]).GetData<float>();
             var output = session.Outputs.First(value => value.Shape.Count == 3 && value.Shape[^1] == PowersetClasses);
             var frames = output.Shape[1] > 0 ? checked((int)output.Shape[1]) : SegmentationFrames;
-            if (result.Data.Length != frames * PowersetClasses)
+            if (result.Length != frames * PowersetClasses)
                 throw new InvalidDataException("The segmentation output has an unexpected element count.");
 
             var windowTracks = Enumerable.Range(0, 3)
@@ -242,7 +243,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 .ToArray();
             for (var frame = 0; frame < frames; frame++)
             {
-                var classIndex = ArgMax(result.Data, frame * PowersetClasses, PowersetClasses);
+                var classIndex = ArgMax(result, frame * PowersetClasses, PowersetClasses);
                 var activeSpeakers = PowersetSpeakers[classIndex];
                 var frameStart = start / (double)SampleRate + frame * (SegmentationSamples / (double)SampleRate) / frames;
                 var frameEnd = start / (double)SampleRate + (frame + 1) * (SegmentationSamples / (double)SampleRate) / frames;
@@ -271,7 +272,7 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
     }
 
     private static IReadOnlyList<EmbeddedTrack> EmbedTracks(
-        CyhOrtModelSession session,
+        IOrtSession session,
         IReadOnlyList<LocalTrack> tracks,
         float[] samples,
         CancellationToken cancellationToken)
@@ -296,11 +297,11 @@ public sealed class CommunityOnnxDiarizationWorker : IDiarizationWorker
                 EmbeddingFeatureFrames,
                 track.CleanActivity);
             var inputShape = new long[] { 1, features.Length / 80, 80 };
-            var result = session.RunFloat32(features, inputShape);
-            if (result.Data.Length < EmbeddingSize)
+            var result = session.RunFirstOutput([new OrtTensor(features, inputShape)]).GetData<float>();
+            if (result.Length < EmbeddingSize)
                 throw new InvalidDataException("The embedding output has fewer than 256 values.");
 
-            var vector = result.Data[..EmbeddingSize].ToArray();
+            var vector = result[..EmbeddingSize].ToArray();
             Normalize(vector);
             embedded.Add(new EmbeddedTrack(track.WindowIndex, track.Segments, vector));
         }

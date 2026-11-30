@@ -7,7 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CyhOrtAdapter.Native\CyhOrtAdapter.Native.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.OrtAdapter\VoiceFoundry.OrtAdapter.csproj" />
+    <ProjectReference Include="..\VoiceFoundry.OrtAdapter.Implementation.Cyh\VoiceFoundry.OrtAdapter.Implementation.Cyh.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Application\VoiceFoundry.Application.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Data\VoiceFoundry.Data.csproj" />
     <ProjectReference Include="..\VoiceFoundry.Processing.Diarization.CommunityOnnx\VoiceFoundry.Processing.Diarization.CommunityOnnx.csproj" />

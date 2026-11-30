@@ -17,4 +17,7 @@ public interface IOrtSession : IDisposable
     /// <summary>Supplies tensors in Inputs order and returns managed tensors in Outputs order.
     /// Each result remains valid after the session is disposed. Use one call at a time per session.</summary>
     IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs);
+
+    /// <summary>Returns the first model output. Workers use this to avoid copying auxiliary outputs.</summary>
+    OrtTensor RunFirstOutput(IReadOnlyList<OrtTensor> inputs) => Run(inputs)[0];
 }

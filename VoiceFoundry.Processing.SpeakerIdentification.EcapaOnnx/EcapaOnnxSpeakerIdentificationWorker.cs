@@ -1,5 +1,6 @@
 using System.Text.Json;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 using VoiceFoundry.Processing.Shared.Audio;
@@ -17,7 +18,7 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
     private readonly IOnnxSessionFactory _sessionFactory;
 
     public EcapaOnnxSpeakerIdentificationWorker()
-        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
     {
     }
 
@@ -156,19 +157,19 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
         }
     }
 
-    internal static int ValidateModel(CyhOrtModelSession session)
+    internal static int ValidateModel(IOrtSession session)
     {
         if (session.Inputs.Count != 2)
             throw new InvalidDataException($"The ECAPA ONNX model must have two inputs; found {session.Inputs.Count}.");
 
         var featureInput = session.Inputs[0];
         var lengthInput = session.Inputs[1];
-        if (featureInput.ElementType != NativeTensorElementType.Float32 || featureInput.Shape.Count != 3 || featureInput.Shape[^1] != MelBins)
+        if (featureInput.ElementType != typeof(float) || featureInput.Shape.Count != 3 || featureInput.Shape[^1] != MelBins)
             throw new InvalidDataException("The ECAPA ONNX input must be a float32 [batch,frames,80] tensor.");
-        if (lengthInput.ElementType != NativeTensorElementType.Float32 || lengthInput.Shape.Count != 1)
+        if (lengthInput.ElementType != typeof(float) || lengthInput.Shape.Count != 1)
             throw new InvalidDataException("The ECAPA ONNX length input must be a float32 [batch] tensor.");
 
-        var output = session.Outputs.FirstOrDefault(value => value.ElementType == NativeTensorElementType.Float32 && value.Shape.Count >= 2);
+        var output = session.Outputs.FirstOrDefault(value => value.ElementType == typeof(float) && value.Shape.Count >= 2);
         if (output is null)
             throw new InvalidDataException("The ECAPA ONNX model has no usable float32 embedding output.");
 
@@ -203,19 +204,18 @@ public sealed class EcapaOnnxSpeakerIdentificationWorker : ISpeakerIdentificatio
         return clip;
     }
 
-    private static float[] Embed(CyhOrtModelSession session, float[] samples, int outputSize)
+    private static float[] Embed(IOrtSession session, float[] samples, int outputSize)
     {
         var features = SpeechBrainFilterBank.Compute(samples);
         var frames = features.Length / MelBins;
-        var result = session.RunFloat32(new[]
-        {
-            new NativeFloatTensorInput(new long[] { 1, frames, MelBins }, features),
-            new NativeFloatTensorInput(new long[] { 1 }, new[] { 1f }),
-        });
-        if (result.Data.Length < outputSize)
-            throw new InvalidDataException($"The ECAPA ONNX model returned {result.Data.Length} values; expected at least {outputSize}.");
+        var result = session.RunFirstOutput([
+            new OrtTensor(features, 1, frames, MelBins),
+            new OrtTensor(new[] { 1f }, 1),
+        ]).GetData<float>();
+        if (result.Length < outputSize)
+            throw new InvalidDataException($"The ECAPA ONNX model returned {result.Length} values; expected at least {outputSize}.");
 
-        var embedding = result.Data[..outputSize].ToArray();
+        var embedding = result[..outputSize].ToArray();
         Normalize(embedding);
         return embedding;
     }

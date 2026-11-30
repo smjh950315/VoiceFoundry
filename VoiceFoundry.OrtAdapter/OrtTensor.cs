@@ -23,4 +23,7 @@ public sealed class OrtTensor
 
     public IReadOnlyList<long> Shape { get; }
     public Array Data { get; }
+
+    public T[] GetData<T>() where T : unmanaged => Data as T[] ??
+        throw new InvalidDataException($"Expected {typeof(T).Name} tensor data but received {Data.GetType().GetElementType()!.Name}.");
 }

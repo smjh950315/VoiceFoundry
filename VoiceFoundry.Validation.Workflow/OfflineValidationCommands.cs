@@ -1,5 +1,7 @@
 using System.Text;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
+using CyhOrt;
 using Microsoft.Extensions.DependencyInjection;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Hosting;
@@ -175,17 +177,32 @@ internal static class OfflineValidationCommands
                 args[2],
                 args.Length == 4 ? args[3] : null,
                 "--inspect-onnx");
-        using var session = new CyhOrtModelSession(args[1], executionProvider);
+        var (inputs, outputs) = new CyhOrtSessionFactory(executionProvider.Device).Inspect(args[1]);
+        if (inputs.Count == 0 || outputs.Count == 0)
+            throw new InvalidDataException("The ONNX model has no tensor inputs or outputs.");
         Console.WriteLine($"Model: {Path.GetFullPath(args[1])}");
-        Console.WriteLine($"Execution provider: {session.ExecutionProvider.ProviderName}" +
-            (session.ExecutionProvider.Device is null ? string.Empty : $"/{session.ExecutionProvider.Device}"));
-        Console.WriteLine("Inputs:");
-        foreach (var input in session.Inputs)
-            Console.WriteLine($"  {input.Name}: {input.ElementType} [{string.Join(',', input.Shape)}] {input.TypeName}");
-        Console.WriteLine("Outputs:");
-        foreach (var output in session.Outputs)
-            Console.WriteLine($"  {output.Name}: {output.ElementType} [{string.Join(',', output.Shape)}] {output.TypeName}");
+        Console.WriteLine($"Execution provider: {executionProvider.ProviderName}" +
+            (executionProvider.Device is null ? string.Empty : $"/{executionProvider.Device}"));
+        WriteModelValues("Inputs:", inputs);
+        WriteModelValues("Outputs:", outputs);
         return 0;
+    }
+
+    private static void WriteModelValues(string heading, IReadOnlyList<CyhOrtValueInfo> values)
+    {
+        Console.WriteLine(heading);
+        foreach (var value in values)
+        {
+            var elementType = value.ElementType switch
+            {
+                CyhOrtTensorElementType.Float => "Float32",
+                CyhOrtTensorElementType.Int64 => "Int64",
+                CyhOrtTensorElementType.Bool => "Bool",
+                _ => "Undefined",
+            };
+            var shape = value.Shape.Select(d => !d.IsSymbolic && d.Length > 0 ? d.Length : -1);
+            Console.WriteLine($"  {value.Name}: {elementType} [{string.Join(',', shape)}] {value.TypeName}");
+        }
     }
 
     private static async Task<int> ExecuteDataSmokeAsync(string databasePath, CancellationToken cancellationToken)

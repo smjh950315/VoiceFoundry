@@ -66,7 +66,7 @@ main 的音訊檢查掃描靜音、相對音量變化、clipping、空音訊及�
 | audio.cpp 原生引擎 | Windows 有 CPU、Vulkan、CUDA 預編譯；Vulkan 是 AMD／Intel 顯示卡值得實測的候選路徑，依已安裝 binary 的 device list 決定 |
 | VoiceFoundry | 當前 provider 是 CPU／OpenVINO；移植 Python 模型不會自動保留既有 OpenVINO GPU 執行方式 |
 
-Windows 安裝文件仍保留舊 Tauri 內容及「僅 NVIDIA」概述，必須和目前引擎文件、實作一起閱讀。來源：[Python 套件來源][pyproject]、[WhisperX][whisperx-guide]、[裝置解析及 pyannote 載入][model-source]、[audio.cpp 平台矩陣][audio-cpp]、本地 [`OnnxExecutionProviderOptions`](../CyhOrtAdapter.Native/OnnxExecutionProviderOptions.cs)。
+Windows 安裝文件仍保留舊 Tauri 內容及「僅 NVIDIA」概述，必須和目前引擎文件、實作一起閱讀。來源：[Python 套件來源][pyproject]、[WhisperX][whisperx-guide]、[裝置解析及 pyannote 載入][model-source]、[audio.cpp 平台矩陣][audio-cpp]、本地 [`OnnxExecutionProviderOptions`](../VoiceFoundry.OrtAdapter/OnnxExecutionProviderOptions.cs)。
 
 授權必須拆成應用、模型程式、權重及其他資產：
 

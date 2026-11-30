@@ -5,15 +5,19 @@ using CyhOrt.Extension;
 namespace VoiceFoundry.OrtAdapter.Implementation.Cyh;
 
 /// <summary>Uses CPU by default. Supply an OpenVINO device name to enable OpenVINO.</summary>
-public sealed class CyhOrtSessionFactory(string? openVinoDevice = null) : IOrtSessionFactory
+public sealed class CyhOrtSessionFactory(string? openVinoDevice = null, string? applicationId = null) : IOrtSessionFactory
 {
+    public static IOnnxSessionFactory ForPolicy(OnnxSessionPolicy policy) =>
+        new ConfiguredOnnxSessionFactory(policy, (options, appId) => options.Provider switch
+        {
+            OnnxExecutionProviderKind.Cpu => new CyhOrtSessionFactory(applicationId: appId),
+            OnnxExecutionProviderKind.OpenVino => new CyhOrtSessionFactory(options.Device, appId),
+            _ => throw new NotSupportedException($"Unsupported CyhOrt provider '{options.Provider}'."),
+        });
+
     public IOrtSession Create(string modelPath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
-        using var environment = new CyhOrtEnvironment("VoiceFoundry", CyhOrtLoggingLevel.Error);
-        var session = openVinoDevice is null
-            ? environment.CreateSession(modelPath)
-            : environment.CreateSession_OpenVINO(modelPath, openVinoDevice);
+        var session = OpenSession(modelPath);
         try
         {
             return new CyhModelSession(session);
@@ -24,6 +28,25 @@ public sealed class CyhOrtSessionFactory(string? openVinoDevice = null) : IOrtSe
             throw;
         }
     }
+
+    /// <summary>Reads native model metadata, including value types outside the inference contract.</summary>
+    public (IReadOnlyList<CyhOrtValueInfo> Inputs, IReadOnlyList<CyhOrtValueInfo> Outputs) Inspect(string modelPath)
+    {
+        using var session = OpenSession(modelPath);
+        return (session.GetInputInfo(), session.GetOutputInfo());
+    }
+
+    private CyhOrtSession OpenSession(string modelPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
+        var fullPath = Path.GetFullPath(modelPath);
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException("The ONNX model was not found.", fullPath);
+        using var environment = new CyhOrtEnvironment(applicationId ?? "VoiceFoundry", CyhOrtLoggingLevel.Fatal);
+        return openVinoDevice is null
+            ? environment.CreateSession(fullPath)
+            : environment.CreateSession_OpenVINO(fullPath, openVinoDevice);
+    }
 }
 
 internal sealed class CyhModelSession(CyhOrtSession session) : IOrtSession
@@ -31,7 +54,11 @@ internal sealed class CyhModelSession(CyhOrtSession session) : IOrtSession
     public IReadOnlyList<OrtTensorInfo> Inputs { get; } = ReadMetadata(session.GetInputInfo());
     public IReadOnlyList<OrtTensorInfo> Outputs { get; } = ReadMetadata(session.GetOutputInfo());
 
-    public IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs)
+    public IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs) => Run(inputs, Outputs.Count);
+
+    public OrtTensor RunFirstOutput(IReadOnlyList<OrtTensor> inputs) => Run(inputs, 1)[0];
+
+    private IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs, int outputCount)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         if (inputs.Count != Inputs.Count)
@@ -59,7 +86,7 @@ internal sealed class CyhModelSession(CyhOrtSession session) : IOrtSession
         }
 
         using var outputs = session.Run(nativeInputs);
-        var results = new OrtTensor[outputs.Count];
+        var results = new OrtTensor[outputCount];
         for (var index = 0; index < results.Length; index++)
         {
             using var output = outputs.GetTensor(index);

@@ -1,4 +1,4 @@
-namespace CyhOrtAdapter.Native;
+namespace VoiceFoundry.OrtAdapter;
 
 /// <summary>Resolves a default execution provider with optional per-model-role overrides.</summary>
 public sealed class OnnxSessionPolicy

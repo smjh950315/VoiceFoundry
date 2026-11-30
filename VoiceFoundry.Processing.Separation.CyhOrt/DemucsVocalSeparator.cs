@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -19,7 +20,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
     private readonly IOnnxSessionFactory _sessionFactory;
 
     public DemucsVocalSeparator()
-        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
     {
     }
 
@@ -136,14 +137,14 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
                 nameof(arguments.Target));
     }
 
-    internal static void ValidateModel(CyhOrtModelSession session)
+    internal static void ValidateModel(IOrtSession session)
     {
         if (session.Inputs.Count != 1)
             throw new InvalidDataException($"The HT-Demucs ONNX model must have exactly one input; found {session.Inputs.Count}.");
 
         var input = session.Inputs[0];
         if (!string.Equals(input.Name, "mix", StringComparison.Ordinal) ||
-            input.ElementType != NativeTensorElementType.Float32 ||
+            input.ElementType != typeof(float) ||
             !input.Shape.SequenceEqual(new long[] { 1, ModelChannels, ModelSamples }))
         {
             throw new InvalidDataException(
@@ -152,7 +153,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
 
         var output = session.Outputs.FirstOrDefault(value => string.Equals(value.Name, "stems", StringComparison.Ordinal));
         if (output is null ||
-            output.ElementType != NativeTensorElementType.Float32 ||
+            output.ElementType != typeof(float) ||
             !output.Shape.SequenceEqual(new long[] { 1, StemCount, ModelChannels, ModelSamples }))
         {
             throw new InvalidDataException("The ONNX output contract is not the expected htdemucs stems tensor.");
@@ -160,7 +161,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
     }
 
     private static float[] Separate(
-        CyhOrtModelSession session,
+        IOrtSession session,
         float[] mix,
         int sampleCount,
         string target,
@@ -191,9 +192,9 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
                     chunkLength);
             }
 
-            var result = session.RunFloat32(input, inputShape);
+            var result = session.RunFirstOutput([new OrtTensor(input, inputShape)]).GetData<float>();
             var expectedOutputLength = StemCount * ModelChannels * ModelSamples;
-            if (result.Data.Length != expectedOutputLength)
+            if (result.Length != expectedOutputLength)
                 throw new InvalidDataException("The ONNX stems output has an unexpected element count.");
 
             for (var sample = 0; sample < chunkLength; sample++)
@@ -203,7 +204,7 @@ public sealed class DemucsVocalSeparator : IVocalSeparator
                 for (var channel = 0; channel < ModelChannels; channel++)
                 {
                     var sourceIndex = ((targetIndex * ModelChannels + channel) * ModelSamples) + sample;
-                    separated[channel * sampleCount + start + sample] += result.Data[sourceIndex] * weight;
+                    separated[channel * sampleCount + start + sample] += result[sourceIndex] * weight;
                 }
             }
         }

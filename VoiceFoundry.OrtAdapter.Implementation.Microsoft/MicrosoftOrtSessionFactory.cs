@@ -37,7 +37,11 @@ internal sealed class MicrosoftModelSession(InferenceSession session) : IOrtSess
     public IReadOnlyList<OrtTensorInfo> Inputs { get; } = ReadMetadata(session.InputNames, session.InputMetadata);
     public IReadOnlyList<OrtTensorInfo> Outputs { get; } = ReadMetadata(session.OutputNames, session.OutputMetadata);
 
-    public IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs)
+    public IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs) => Run(inputs, session.OutputNames);
+
+    public OrtTensor RunFirstOutput(IReadOnlyList<OrtTensor> inputs) => Run(inputs, [Outputs[0].Name])[0];
+
+    private IReadOnlyList<OrtTensor> Run(IReadOnlyList<OrtTensor> inputs, IReadOnlyCollection<string> outputNames)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(inputs);
@@ -61,7 +65,7 @@ internal sealed class MicrosoftModelSession(InferenceSession session) : IOrtSess
             }
 
             using var options = new RunOptions();
-            using var outputs = session.Run(options, session.InputNames, values, session.OutputNames);
+            using var outputs = session.Run(options, session.InputNames, values, outputNames);
             return outputs.Select(ReadOutput).ToArray();
         }
         finally

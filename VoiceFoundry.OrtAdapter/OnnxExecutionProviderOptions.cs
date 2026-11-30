@@ -1,4 +1,4 @@
-namespace CyhOrtAdapter.Native;
+namespace VoiceFoundry.OrtAdapter;
 
 /// <summary>Execution providers supported by the VoiceFoundry CyhOrt adapter.</summary>
 public enum OnnxExecutionProviderKind

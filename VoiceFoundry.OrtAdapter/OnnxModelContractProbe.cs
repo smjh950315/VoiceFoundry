@@ -1,4 +1,4 @@
-namespace CyhOrtAdapter.Native;
+namespace VoiceFoundry.OrtAdapter;
 
 /// <summary>Result of validating one model through its configured execution provider.</summary>
 public sealed record OnnxModelContractProbeResult(bool Ready, string Message);
@@ -14,7 +14,7 @@ public sealed class OnnxModelContractProbe
     private readonly string _profile;
     private readonly string _applicationId;
     private readonly IOnnxSessionFactory _sessionFactory;
-    private readonly Action<CyhOrtModelSession> _validate;
+    private readonly Action<IOrtSession> _validate;
     private readonly object _sync = new();
     private long _cachedLength = -1;
     private DateTime _cachedLastWriteUtc;
@@ -28,7 +28,7 @@ public sealed class OnnxModelContractProbe
         string profile,
         string applicationId,
         IOnnxSessionFactory sessionFactory,
-        Action<CyhOrtModelSession> validate)
+        Action<IOrtSession> validate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         ArgumentException.ThrowIfNullOrWhiteSpace(profile);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using VoiceFoundry.Core.Abstractions;
 using VoiceFoundry.Core.Models;
 
@@ -17,7 +18,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     private readonly IOnnxSessionFactory _sessionFactory;
 
     public WhisperOnnxTranscriptionWorker()
-        : this(new ConfiguredOnnxSessionFactory(OnnxSessionPolicy.CpuOnly))
+        : this(CyhOrtSessionFactory.ForPolicy(OnnxSessionPolicy.CpuOnly))
     {
     }
 
@@ -64,7 +65,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
                 }
                 : arguments.SpeakerTurns;
 
-            var checkpoint = await CreateCheckpointAsync(arguments, layout, encoder, decoder, turns, cancellationToken)
+            var checkpoint = await CreateCheckpointAsync(arguments, layout, turns, cancellationToken)
                 .ConfigureAwait(false);
             var transcripts = checkpoint is null
                 ? new List<TranscriptSegment>(turns.Count)
@@ -89,10 +90,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
                         batchIndex * MelBins * EncoderFrames);
                 }
 
-                var encoderOutput = encoder.RunFloat32(new[]
-                {
-                    NativeTensorInput.Float32(new long[] { batchCount, MelBins, EncoderFrames }, features),
-                });
+                var encoderOutput = encoder.RunFirstOutput([new OrtTensor(features, batchCount, MelBins, EncoderFrames)]);
                 ValidateEncoderOutput(encoderOutput, batchCount);
                 var batchTokenIds = GenerateBatch(
                     decoder,
@@ -169,33 +167,33 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
         }
     }
 
-    internal static void ValidateEncoder(CyhOrtModelSession session)
+    internal static void ValidateEncoder(IOrtSession session)
     {
         if (session.Inputs.Count != 1 || session.Inputs[0].Name != "input_features" ||
-            session.Inputs[0].ElementType != NativeTensorElementType.Float32 ||
+            session.Inputs[0].ElementType != typeof(float) ||
             session.Inputs[0].Shape.Count != 3)
             throw new InvalidDataException("The Whisper encoder must accept float32 input_features with rank 3.");
 
-        var output = session.Outputs.FirstOrDefault(value => value.ElementType == NativeTensorElementType.Float32);
+        var output = session.Outputs.FirstOrDefault(value => value.ElementType == typeof(float));
         if (output is null || output.Shape.Count != 3)
             throw new InvalidDataException("The Whisper encoder has no rank-3 float32 hidden-state output.");
     }
 
-    internal static int ValidateDecoder(CyhOrtModelSession session)
+    internal static int ValidateDecoder(IOrtSession session)
     {
         var inputIds = session.Inputs.FirstOrDefault(value => value.Name == "input_ids");
         var hiddenStates = session.Inputs.FirstOrDefault(value => value.Name == "encoder_hidden_states");
-        if (inputIds is null || inputIds.ElementType != NativeTensorElementType.Int64 ||
-            hiddenStates is null || hiddenStates.ElementType != NativeTensorElementType.Float32)
+        if (inputIds is null || inputIds.ElementType != typeof(long) ||
+            hiddenStates is null || hiddenStates.ElementType != typeof(float))
             throw new InvalidDataException("The Whisper decoder must accept int64 input_ids and float32 encoder_hidden_states.");
 
         var logits = session.Outputs.FirstOrDefault(value => value.Name == "logits");
-        if (logits is null || logits.ElementType != NativeTensorElementType.Float32 || logits.Shape.Count != 3)
+        if (logits is null || logits.ElementType != typeof(float) || logits.Shape.Count != 3)
             throw new InvalidDataException("The Whisper decoder has no rank-3 float32 logits output.");
         return logits.Shape[^1] > 0 ? checked((int)logits.Shape[^1]) : 51_866;
     }
 
-    private static void ValidateEncoderOutput(NativeFloatTensor output, int batchCount)
+    private static void ValidateEncoderOutput(OrtTensor output, int batchCount)
     {
         if (output.Shape.Count != 3 || output.Shape[0] != batchCount || output.Shape[2] != EncoderHiddenSize)
             throw new InvalidDataException(
@@ -206,8 +204,8 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
     }
 
     private static IReadOnlyList<IReadOnlyList<int>> GenerateBatch(
-        CyhOrtModelSession decoder,
-        NativeFloatTensor encoderOutput,
+        IOrtSession decoder,
+        OrtTensor encoderOutput,
         WhisperTokenizer tokenizer,
         string language,
         int maxTokens,
@@ -231,16 +229,17 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             }
             var inputs = decoder.Inputs.Select(input => input.Name switch
             {
-                "input_ids" => NativeTensorInput.Int64(new long[] { batchCount, inputLength }, inputIds),
-                "encoder_hidden_states" => NativeTensorInput.Float32(encoderOutput.Shape, encoderOutput.Data),
+                "input_ids" => new OrtTensor(inputIds, batchCount, inputLength),
+                "encoder_hidden_states" => encoderOutput,
                 _ => throw new InvalidDataException($"The non-merged Whisper decoder has unexpected input '{input.Name}'."),
             }).ToArray();
-            var result = decoder.RunFloat32(inputs);
+            var result = decoder.RunFirstOutput(inputs);
+            var logits = result.GetData<float>();
             if (result.Shape.Count != 3 || result.Shape[0] != batchCount || result.Shape[2] != vocabularySize)
                 throw new InvalidDataException(
                     $"The Whisper decoder returned [{string.Join(',', result.Shape)}], expected [{batchCount},*,{vocabularySize}].");
             var sequenceLength = checked((int)result.Shape[1]);
-            if (sequenceLength < inputLength || result.Data.Length < batchCount * sequenceLength * vocabularySize)
+            if (sequenceLength < inputLength || logits.Length < batchCount * sequenceLength * vocabularySize)
                 throw new InvalidDataException("The Whisper decoder returned fewer logits than its declared shape.");
 
             for (var batchIndex = 0; batchIndex < batchCount; batchIndex++)
@@ -253,7 +252,7 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
 
                 var offset = checked((batchIndex * sequenceLength + sequenceLength - 1) * vocabularySize);
                 var nextToken = ArgMax(
-                    result.Data,
+                    logits,
                     offset,
                     vocabularySize,
                     tokenizer.SuppressedTokens,
@@ -308,17 +307,17 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             $"Whisper ONNX produced {transcripts.Count} coarse transcript segment(s) with encoder batch size {arguments.BatchSize}.{resumeMessage} Word alignment remains an explicit follow-up stage.");
     }
 
-    private static async Task<TranscriptionCheckpoint?> CreateCheckpointAsync(
+    private async Task<TranscriptionCheckpoint?> CreateCheckpointAsync(
         TranscriptionArguments arguments,
         WhisperModelLayout layout,
-        CyhOrtModelSession encoder,
-        CyhOrtModelSession decoder,
         IReadOnlyList<SpeakerTurn> turns,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(arguments.CheckpointDirectory))
             return null;
 
+        var encoder = _sessionFactory.GetOptions(OnnxSessionProfiles.TranscriptionEncoder);
+        var decoder = _sessionFactory.GetOptions(OnnxSessionProfiles.TranscriptionDecoder);
         var identitySource = new
         {
             Version = CheckpointVersion,
@@ -326,8 +325,8 @@ public sealed class WhisperOnnxTranscriptionWorker : ITranscriptionWorker
             Decoding = "greedy-no-timestamps-v2",
             Audio = await CreateAudioFingerprintAsync(arguments.InputAudio, cancellationToken).ConfigureAwait(false),
             Models = GetModelFiles(layout).Select(CreateFileFingerprint).ToArray(),
-            EncoderProvider = new { encoder.ExecutionProvider.ProviderName, encoder.ExecutionProvider.Device },
-            DecoderProvider = new { decoder.ExecutionProvider.ProviderName, decoder.ExecutionProvider.Device },
+            EncoderProvider = new { encoder.ProviderName, encoder.Device },
+            DecoderProvider = new { decoder.ProviderName, decoder.Device },
             arguments.Language,
             arguments.BatchSize,
             arguments.MaxTokens,

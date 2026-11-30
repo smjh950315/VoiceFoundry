@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
 using VoiceFoundry.Core.Models;
 
 namespace VoiceFoundry.Hosting.Pipeline;

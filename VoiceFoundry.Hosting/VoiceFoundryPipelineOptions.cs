@@ -1,4 +1,4 @@
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
 using VoiceFoundry.Core.Models;
 
 namespace VoiceFoundry.Hosting;

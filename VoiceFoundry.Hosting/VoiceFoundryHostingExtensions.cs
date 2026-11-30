@@ -1,4 +1,5 @@
-using CyhOrtAdapter.Native;
+using VoiceFoundry.OrtAdapter;
+using VoiceFoundry.OrtAdapter.Implementation.Cyh;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -50,7 +51,7 @@ public static class VoiceFoundryHostingExtensions
         services.AddSingleton(configuration.Validation);
         services.AddSingleton<IPipelineReadinessService, PipelineReadinessService>();
         services.AddSingleton(configuration.OnnxSessionPolicy);
-        services.AddSingleton<IOnnxSessionFactory>(new ConfiguredOnnxSessionFactory(configuration.OnnxSessionPolicy));
+        services.AddSingleton<IOnnxSessionFactory>(CyhOrtSessionFactory.ForPolicy(configuration.OnnxSessionPolicy));
         services.AddSingleton(configuration.DiarizationProfiles);
         services.AddSingleton(pipeline);
         services.AddSingleton<PipelineJobDiarizationConfigurationFactory>();
