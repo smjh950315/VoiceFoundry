@@ -13,6 +13,7 @@ overlays supplied with `--voicefoundry-config`.
 - `quality.example.json` shows every machine-specific value required through
   Quality. Copy it outside source control before replacing example paths.
 
-Machine-local overlays may be stored under `config/local`; that directory is
-ignored by Git. Passwords should remain in environment variables or a secret
-store rather than JSON.
+Git ignores `config/local/`. See [local assets](../docs/local-assets.md)
+for the PowerShell root in `local/assets-root.txt` and the separate App and
+Web overlay in `local/voicefoundry.assets.json`. Store passwords in
+environment variables or a secret store.

@@ -73,7 +73,7 @@ The detailed Chinese comparison and original notes are in the latest Batch 1
 - Baseline: `short-min1-20260924-001` inherited audio and raw M4 turns.
 - Parent experiment: `short-fragment-batch1-20260924-004` and human review
   `20260924-38eb5ec04965` (37 decisions).
-- Output: `.dotnet/representative-validation/calibration/experiments/short-fragment-batch2-20260924-001/`.
+- The archived experiment is under `representative-validation/calibration/experiments/short-fragment-batch2-20260924-001/` in the [asset store](local-assets.md).
 - `protocol.json` records the original inputs, model files, reference runner,
   execution settings, candidate limits, and review focus. Its hash was recorded in
   `protocol.freeze.json` before the reference runs completed.
@@ -193,14 +193,15 @@ and local model assets; do not edit their contents to substitute another dataset
 Use a new protocol and batch identifier for different inputs or settings.
 
 ```powershell
+$assets = & .\scripts\Get-VoiceFoundryAssetRoot.ps1
 $batch2Output = 'ABSOLUTE-PATH-TO-NEW-EXPERIMENT'
 $env:OMP_NUM_THREADS = '4'
 $env:MKL_NUM_THREADS = '4'
 foreach ($caseId in @('case-001', 'case-002')) {
     & .dotnet/pyannote-community1/.venv/Scripts/python.exe -X utf8 `
       scripts/community1_reference.py `
-      --pipeline-directory models/pyannote-speaker-diarization-community-1 `
-      --audio ".dotnet/representative-validation/calibration/runs/$caseId/short-min1-20260924-001/inherited/audio.wav" `
+      --pipeline-directory "$assets/models/pyannote-speaker-diarization-community-1" `
+      --audio "$assets/representative-validation/calibration/runs/$caseId/short-min1-20260924-001/inherited/audio.wav" `
       --output-directory "$batch2Output/references/$caseId" `
       --device cpu --trust-pipeline-checkpoints
     if ($LASTEXITCODE -ne 0) { throw "Reference failed: $caseId" }

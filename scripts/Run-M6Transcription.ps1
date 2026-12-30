@@ -174,7 +174,8 @@ function Show-RunState {
 $audioFullPath = Resolve-InputPath -Path $AudioPath -Description 'Input audio'
 $turnsFullPath = Resolve-InputPath -Path $SpeakerTurnsPath -Description 'Speaker-turn JSON'
 $modelFullPath = if ([string]::IsNullOrWhiteSpace($ModelDirectory)) {
-    Join-Path $repoRoot 'models\transcription\whisper-large-v3-turbo'
+    $assetRoot = & (Join-Path $PSScriptRoot 'Get-VoiceFoundryAssetRoot.ps1')
+    Join-Path $assetRoot 'models\transcription\whisper-large-v3-turbo'
 }
 else {
     [IO.Path]::GetFullPath($ModelDirectory)

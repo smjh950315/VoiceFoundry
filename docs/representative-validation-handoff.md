@@ -4,6 +4,8 @@ The planned repository implementation through M14 is complete, but deterministic
 
 ## Required private inputs
 
+For a migrated store, follow the [asset layout and evidence preservation steps](local-assets.md#preserve-validation-evidence) before evaluating archived runs.
+
 - Representative source audio covering expected speakers, languages, noise, overlap, duration, and recording conditions.
 - Separate target-speaker enrollment recordings that are authorized for this use.
 - Time-aligned reference speech intervals, speaker labels, target-speaker labels, and transcripts for M7.

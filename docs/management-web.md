@@ -114,8 +114,10 @@ higher precedence:
 
 ```powershell
 dotnet run --project VoiceFoundry.Web\VoiceFoundry.Web.csproj -- `
-  --voicefoundry-config .dotnet\representative-validation\voicefoundry.representative.local.json
+  --voicefoundry-config config\local\voicefoundry.assets.json
 ```
+
+See [local assets](local-assets.md) for private overlay setup and storage scope.
 
 Provider selection is explicit; the host never chooses an implementation by probing installed packages. Use `VoiceFoundry:Pipeline:Stages:Vad:Backend` (`energy` or `silero_python`), `VoiceFoundry:Pipeline:Stages:Diarization:Backend` (`single_speaker` or `community1_onnx`), and `VoiceFoundry:Pipeline:Stages:Separation:Enabled` for optional separation. Continuing through quality additionally requires a compatible ECAPA model, enrollment audio and target-speaker name, a Whisper model directory, the proportional alignment backend, and quality rules. Use absolute model and enrollment paths in shared host configuration, and use the verified sources and ECAPA tensor contract in the [local model guide](../models/README.md). The readiness endpoint loads ECAPA metadata once per model file revision and rejects graphs whose input or embedding-output contract is incompatible.
 

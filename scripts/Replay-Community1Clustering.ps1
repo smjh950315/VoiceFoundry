@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)] [string] $CachePath,
     [Parameter(Mandatory)] [string] $OutputPath,
-    [string] $ModelDirectory = (Join-Path $PSScriptRoot '..\models\pyannote-speaker-diarization-community-1'),
+    [string] $ModelDirectory = '',
     [string] $PythonExecutable = (Join-Path $PSScriptRoot '..\.dotnet\pyannote-community1\.venv\Scripts\python.exe')
 )
 
@@ -11,6 +11,10 @@ $ErrorActionPreference = 'Stop'
 
 $cache = [IO.Path]::GetFullPath($CachePath)
 $output = [IO.Path]::GetFullPath($OutputPath)
+if ([string]::IsNullOrWhiteSpace($ModelDirectory)) {
+    $assetRoot = & (Join-Path $PSScriptRoot 'Get-VoiceFoundryAssetRoot.ps1')
+    $ModelDirectory = Join-Path $assetRoot 'models\pyannote-speaker-diarization-community-1'
+}
 $modelRoot = [IO.Path]::GetFullPath($ModelDirectory)
 $transform = Join-Path $modelRoot 'plda\xvec_transform.npz'
 $plda = Join-Path $modelRoot 'plda\plda.npz'

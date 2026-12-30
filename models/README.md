@@ -1,10 +1,11 @@
 # Local model store
 
-This directory is the project-local location for manually downloaded model
-artifacts. Its contents are ignored by Git except for this README and the
-`.gitkeep` files that preserve the directory structure.
+Download model artifacts to `models/` under the
+[configured asset root](../docs/local-assets.md). The PowerShell tools use the
+repository root when no override is set. Git tracks only this guide and the
+`.gitkeep` files in the repository's model directory.
 
-Expected layout:
+Keep this layout relative to the asset root.
 
 ```text
 models/

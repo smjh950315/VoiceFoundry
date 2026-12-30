@@ -153,7 +153,7 @@ For a deterministic local model probe:
 dotnet run --project VoiceFoundry.Validation.Workflow --runtime win-x64 -- --separate-smoke <database-path> <workspace-directory> <model-path>
 ```
 
-The default local model path is `models/separation/htdemucs/htdemucs.onnx`. Its large binary remains outside ordinary source history; see the [local model guide](models/README.md).
+The smoke runner looks for `models/separation/htdemucs/htdemucs.onnx` under the [configured asset root](docs/local-assets.md). See the [local model guide](models/README.md) for download and layout details.
 
 M3 provides a dependency-free one-speaker development backend. It validates the diarization contract, writes speaker turns as JSON, and persists the result in SQLite:
 
@@ -338,7 +338,9 @@ Run one milestone without rebuilding, for example:
 .\scripts\Test-VoiceFoundry.ps1 -Milestone M4 -NoBuild
 ```
 
-The runner defaults to the documented paths under `models/`. Any model path can
+The runner uses `models/` under the [asset root](docs/local-assets.md).
+Set `VOICEFOUNDRY_ASSETS_ROOT` or use `config/local/assets-root.txt` for
+external storage. Without either setting it uses the repository root. Any model path can
 be overridden explicitly with `-M2bModelPath`, `-M4SegmentationModelPath`,
 `-M4EmbeddingModelPath`, `-M5ModelPath`, or `-M6ModelDirectory`. Verified ECAPA
 sources and hashes are listed in [the local model guide](models/README.md):

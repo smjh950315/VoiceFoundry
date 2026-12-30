@@ -12,7 +12,7 @@ configuration, database, or previous case result was changed, and M1–M9 were n
 - Cases: case-001 and case-002, calibration only.
 - Baseline: `short-min1-20260924-001`, reusing its exact audio, M4 turns, and frozen
   `evaluation/labels.json`. Editable subtitle annotations are not evaluation truth.
-- Final experiment: `.dotnet/representative-validation/calibration/experiments/short-fragment-batch1-20260924-004/`.
+- The archived experiment is under `representative-validation/calibration/experiments/short-fragment-batch1-20260924-004/` in the [asset store](local-assets.md).
 - Artifacts: `manifest.json`, `frozen-inputs.json`, `candidates.json`, `results.json`,
   `requirements.lock.txt`, `report.md`, `review.html`, `review-assets.json`,
   `clips/`, and `context-clips/`.
@@ -211,26 +211,29 @@ combination does not qualify as an automatic assembly decision.
 Use a project-local Python environment. The exact resolved packages are in the
 experiment's `requirements.lock.txt`; no global installation is required. Model
 files must be supplied explicitly in the local model directory. Runtime inference
-sets Hugging Face and Transformers to offline mode.
+sets Hugging Face and Transformers to offline mode. Choose a fresh working
+directory for each run and keep the archived evidence intact.
 
 ```powershell
+$assets = & .\scripts\Get-VoiceFoundryAssetRoot.ps1
+$output = Join-Path $assets 'working/NEW-RUN'
 python -X utf8 scripts/short_fragment_batch.py prepare `
-  --calibration-root .dotnet/representative-validation/calibration `
+  --calibration-root "$assets/representative-validation/calibration" `
   --baseline-run short-min1-20260924-001 `
-  --model-directory models/turn-detection/smart-turn-v3.2 `
-  --output .dotnet/representative-validation/calibration/experiments/NEW-RUN
+  --model-directory "$assets/models/turn-detection/smart-turn-v3.2" `
+  --output $output
 
 & .dotnet/short-fragment-batch1/.venv/Scripts/python.exe -X utf8 `
   scripts/short_fragment_batch.py run `
-  --output .dotnet/representative-validation/calibration/experiments/NEW-RUN
+  --output $output
 
 python -X utf8 scripts/render_short_fragment_review.py `
-  --directory .dotnet/representative-validation/calibration/experiments/NEW-RUN
+  --directory $output
 
 python -X utf8 scripts/evaluate_short_fragment_review.py `
-  --directory .dotnet/representative-validation/calibration/experiments/NEW-RUN `
+  --directory $output `
   --review PATH-TO-EXPORTED-REVIEW.json `
-  --output .dotnet/representative-validation/calibration/experiments/NEW-RUN/human-review/NEW-REVIEW
+  --output "$output/human-review/NEW-REVIEW"
 
 python -X utf8 -m unittest discover -s scripts -p 'test_short_fragment*.py'
 ```

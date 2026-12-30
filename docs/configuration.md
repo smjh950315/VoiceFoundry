@@ -212,9 +212,9 @@ drifting away from their stage objects.
 | `Separation:Python:TimeoutSeconds` | `7200` | Positive Python process timeout. |
 | `Separation:Target` | `vocals` | Stem written by the separator. |
 
-The checked-in model location is
-`models/separation/htdemucs/htdemucs.onnx`, but model binaries are ignored by
-Git and must be provisioned separately.
+Provision `models/separation/htdemucs/htdemucs.onnx` under the
+[asset root](local-assets.md). Set the absolute file path in the host overlay.
+The PowerShell asset root only affects script defaults.
 
 ### VAD
 

@@ -45,7 +45,8 @@ function Resolve-RepositoryPath {
     )
 
     $path = if ([string]::IsNullOrWhiteSpace($ConfiguredPath)) {
-        Join-Path $repoRoot $DefaultRelativePath
+        $assetRoot = & (Join-Path $PSScriptRoot 'Get-VoiceFoundryAssetRoot.ps1')
+        Join-Path $assetRoot $DefaultRelativePath
     }
     elseif ([IO.Path]::IsPathRooted($ConfiguredPath)) {
         $ConfiguredPath
